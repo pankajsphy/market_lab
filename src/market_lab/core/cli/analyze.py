@@ -35,7 +35,7 @@ import mplfinance as mpf
 
 from market_lab.core import pd_array
 from market_lab.core.cli.base import BaseCommand, ChartTypeArgMixin, KtypeArgMixin
-from market_lab.core.data.moomoo import MoomooClient
+from market_lab.data.moomoo_client import MoomooClient
 from market_lab.core.indicators import anchored_vwap, ema, macd, rsi, sma, summary_stats, vwap
 from market_lab.core.periods import MAX_COUNT_FOR_PERIOD, PERIOD_CHOICES, resolve_period
 from market_lab.core.structure import StructureEvent, SwingPoint, analyze_structure, plot_structure_on_axis

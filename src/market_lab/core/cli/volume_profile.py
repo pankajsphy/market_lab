@@ -15,7 +15,7 @@ from __future__ import annotations
 import argparse
 
 from market_lab.core.cli.base import BaseCommand, ChartTypeArgMixin, KtypeArgMixin
-from market_lab.core.data.moomoo import MoomooClient
+from market_lab.data.moomoo_client import MoomooClient
 from market_lab.core.volume_profile import (
     classify_relative_to_profile,
     compute_volume_profile,

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import sys
 
-from market_lab.core.data.moomoo import MoomooClient
+from market_lab.data.moomoo_client import MoomooClient
 
 
 def main(codes: list[str]) -> None:

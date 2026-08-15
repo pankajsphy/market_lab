@@ -44,7 +44,7 @@ import pandas as pd
 
 from market_lab.core import pd_array, structure
 from market_lab.core.cli.base import BaseCommand, ChartTypeArgMixin
-from market_lab.core.data.moomoo import MoomooClient
+from market_lab.data.moomoo_client import MoomooClient
 from market_lab.core.ktypes import MINUTES_PER_BAR, resolve_ktype
 
 # Standard interval ladder, finest -> coarsest. Used both to auto-pick

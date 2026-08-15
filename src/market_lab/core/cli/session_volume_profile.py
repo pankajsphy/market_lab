@@ -28,7 +28,7 @@ import datetime as dt
 import pandas as pd
 
 from market_lab.core.cli.base import BaseCommand, KtypeArgMixin
-from market_lab.core.data.moomoo import MoomooClient
+from market_lab.data.moomoo_client import MoomooClient
 from market_lab.core.indicators import anchored_vwap_bands
 from market_lab.core.ktypes import MINUTES_PER_BAR
 from market_lab.core.session_volume_profile import (

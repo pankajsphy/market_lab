@@ -7,7 +7,7 @@ so it requires:
   3. `pip install -r requirements.txt` run in this folder.
 
 Usage:
-    from market_lab.core.data.moomoo import MoomooClient
+    from market_lab.data.moomoo_client import MoomooClient
 
     with MoomooClient() as client:
         quotes = client.get_stock_quote(["US.AAPL"])
