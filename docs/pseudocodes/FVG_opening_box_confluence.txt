@@ -1,0 +1,178 @@
+FUNCTION FVGOpeningBoxConfluenceStrategy():
+    // Timeframe and session setup
+    chart = SetChart("5-minute")
+    WaitForTime("09:30 EST")
+
+    // STEP 0: Build opening box from first 15 minutes (3 x 5m candles)
+    openingBars = GetCandlesBetween("09:30 EST", "09:45 EST", "5-minute")
+    IF Count(openingBars) < 3:
+        RETURN "No trade - insufficient opening data"
+
+    openingBoxHigh = Max(openingBars.high)
+    openingBoxLow = Min(openingBars.low)
+    openingBoxSize = openingBoxHigh - openingBoxLow
+
+    IF openingBoxSize <= 0:
+        RETURN "No trade - invalid opening box"
+
+    longStop = openingBoxLow
+    shortStop = openingBoxHigh
+
+    direction = null
+    signalCandleIndex = null
+
+    // Keep rolling event memory on 5-minute candles
+    bullishFVGEvents = []
+    bearishFVGEvents = []
+    bullishEngulfingEvents = []
+    bearishEngulfingEvents = []
+
+    WHILE direction == null AND time < TRADING_SESSION_END:
+        WaitForNextCandle("5-minute")
+        c0, c1, c2 = GetLastThreeCandles()  // c0 oldest, c2 newest
+        prev, curr = GetLastTwoCandles()    // prev older, curr newest
+
+        // STEP 1: Detect FVG events
+        // Bullish FVG if candle3 low > candle1 high
+        IF c2.low > c0.high:
+            Append(bullishFVGEvents, {
+                "index": CurrentCandleIndex(),
+                "bottom": c0.high,
+                "top": c2.low
+            })
+
+        // Bearish FVG if candle3 high < candle1 low
+        IF c2.high < c0.low:
+            Append(bearishFVGEvents, {
+                "index": CurrentCandleIndex(),
+                "bottom": c2.high,
+                "top": c0.low
+            })
+
+        // STEP 2: Detect engulfing events
+        IF IsBullishEngulfing(prev, curr):
+            Append(bullishEngulfingEvents, {"index": CurrentCandleIndex()})
+
+        IF IsBearishEngulfing(prev, curr):
+            Append(bearishEngulfingEvents, {"index": CurrentCandleIndex()})
+
+        // STEP 3: Long trigger rules
+        // 3a) Two overlapping or consecutive bullish FVG
+        IF HasTwoOverlappingOrConsecutiveFVG(bullishFVGEvents):
+            direction = "LONG"
+            signalCandleIndex = CurrentCandleIndex()
+            BREAK
+
+        // 3b) Bullish FVG + bullish engulfing same candle or within 4 candles
+        IF HasFVGAndEngulfingWithinBars(
+            fvgEvents=bullishFVGEvents,
+            engulfingEvents=bullishEngulfingEvents,
+            maxBars=4
+        ):
+            direction = "LONG"
+            signalCandleIndex = CurrentCandleIndex()
+            BREAK
+
+        // STEP 4: Short trigger rules
+        // 4a) Two overlapping or consecutive bearish FVG
+        IF HasTwoOverlappingOrConsecutiveFVG(bearishFVGEvents):
+            direction = "SHORT"
+            signalCandleIndex = CurrentCandleIndex()
+            BREAK
+
+        // 4b) Bearish FVG + bearish engulfing same candle or within 4 candles
+        IF HasFVGAndEngulfingWithinBars(
+            fvgEvents=bearishFVGEvents,
+            engulfingEvents=bearishEngulfingEvents,
+            maxBars=4
+        ):
+            direction = "SHORT"
+            signalCandleIndex = CurrentCandleIndex()
+            BREAK
+
+    IF direction == null:
+        RETURN "No trade - no valid confluence signal"
+
+    // STEP 5: Entry, SL, TP using opening-box-based risk model
+    entryCandle = GetCandleByIndex(signalCandleIndex + 1)
+    IF entryCandle == null:
+        RETURN "No trade - no next candle for entry"
+
+    entry = entryCandle.open
+
+    IF direction == "LONG":
+        stopLoss = longStop
+        target = entry + 2 * openingBoxSize
+        ExecuteTrade("BUY", entry, stopLoss, target)
+
+    ELSE IF direction == "SHORT":
+        stopLoss = shortStop
+        target = entry - 2 * openingBoxSize
+        ExecuteTrade("SELL", entry, stopLoss, target)
+
+    // Let trade run to TP or SL
+    ManageTradeAutomatically()
+
+
+FUNCTION HasTwoOverlappingOrConsecutiveFVG(events):
+    IF Count(events) < 2:
+        RETURN FALSE
+
+    last = events[Count(events) - 1]
+    prev = events[Count(events) - 2]
+
+    // consecutive FVG events (adjacent event indices)
+    IF last.index == prev.index + 1:
+        RETURN TRUE
+
+    // overlapping FVG price boxes
+    overlapBottom = Max(last.bottom, prev.bottom)
+    overlapTop = Min(last.top, prev.top)
+    IF overlapBottom <= overlapTop:
+        RETURN TRUE
+
+    RETURN FALSE
+
+
+FUNCTION HasFVGAndEngulfingWithinBars(fvgEvents, engulfingEvents, maxBars):
+    IF Count(fvgEvents) == 0 OR Count(engulfingEvents) == 0:
+        RETURN FALSE
+
+    latestFVG = fvgEvents[Count(fvgEvents) - 1]
+    latestEngulf = engulfingEvents[Count(engulfingEvents) - 1]
+
+    barDistance = Abs(latestFVG.index - latestEngulf.index)
+    RETURN barDistance <= maxBars
+
+
+FUNCTION IsBullishEngulfing(prev, curr):
+    RETURN (
+        curr.close > curr.open AND
+        prev.close < prev.open AND
+        curr.open < prev.close AND
+        curr.close > prev.open
+    )
+
+
+FUNCTION IsBearishEngulfing(prev, curr):
+    RETURN (
+        curr.close < curr.open AND
+        prev.close > prev.open AND
+        curr.open > prev.close AND
+        curr.close < prev.open
+    )
+
+
+FUNCTION ExecuteTrade(side, entry, stopLoss, target):
+    IF side == "BUY":
+        PlaceMarketOrder("BUY", entry)
+    ELSE:
+        PlaceMarketOrder("SELL", entry)
+
+    SetStopLoss(stopLoss)
+    SetTakeProfit(target)
+
+
+FUNCTION ManageTradeAutomatically():
+    WHILE positionIsOpen:
+        Sleep(1000)

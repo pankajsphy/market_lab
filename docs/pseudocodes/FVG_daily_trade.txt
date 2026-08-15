@@ -1,0 +1,117 @@
+FUNCTION DayTradingStrategy():
+    // STEP 1: Identify Key Levels
+    chart = SetChart("15-minute")
+    WaitForTime("09:30 EST")
+    firstCandle = GetCandle("09:30 - 09:45 EST")
+    resistanceLevel = firstCandle.high
+    supportLevel = firstCandle.low
+    
+    // Draw trend lines at high and low
+    
+    // STEP 2: Confirm Direction
+    chart = SetChart("5-minute")
+    direction = null
+    
+    WHILE direction == null AND time < TRADING_SESSION_END:
+        WaitForPriceAction()
+        
+        // Check for FVG break through key level
+        IF PriceBreaksLevel(resistanceLevel):
+            IF FairValueGapFound():
+                direction = "BULLISH"
+                fvgPattern = GetLastThreeCandles()  // Store for entry
+            ELSE:
+                Continue waiting
+                
+        IF PriceBreaksLevel(supportLevel):
+            IF FairValueGapFound():
+                direction = "BEARISH"
+                fvgPattern = GetLastThreeCandles()
+            ELSE:
+                Continue waiting
+    
+    // STEP 3: Limit Order Entry
+    IF direction == "BULLISH":
+        // Set limit order at FVG retest
+        entryPrice = fvgPattern[2].high  // First candle in FVG pattern
+        stopLoss = fvgPattern[0].low - 1 tick  // Below first candle low
+        
+        // Set limit order - will execute when price retests FVG
+        limitOrder = SetLimitOrder("BUY", entryPrice)
+        
+        target = entryPrice + (entryPrice - stopLoss) * 2  // 2:1 ratio
+        
+        IF limitOrder.executed:
+            SetStopLoss(stopLoss)
+            SetTakeProfit(target)
+            
+    ELSE IF direction == "BEARISH":
+        entryPrice = fvgPattern[2].low  // First candle in FVG pattern
+        stopLoss = fvgPattern[0].high + 1 tick
+        
+        limitOrder = SetLimitOrder("SELL", entryPrice)
+        
+        target = entryPrice - (stopLoss - entryPrice) * 2  // 2:1 ratio
+        
+        IF limitOrder.executed:
+            SetStopLoss(stopLoss)
+            SetTakeProfit(target)
+    
+    // No micro-management - let trade run to target or stop
+    ManageTradeAutomatically()
+
+// Helper fucntion
+    FUNCTION SetLimitOrder(direction, price):
+    // Place limit order at specified price
+    // Order will execute when market trades back to this level
+    IF direction == "BUY":
+        order = PlaceBuyLimitOrder(price)
+    ELSE:
+        order = PlaceSellLimitOrder(price)
+    
+    RETURN order
+
+
+    FUNCTION PriceBreaksLevel(level):
+    // Check if price crosses the key level
+    currentPrice = GetCurrentPrice()
+    
+    IF currentPrice > level OR currentPrice < level:
+        RETURN TRUE
+    RETURN FALSE
+
+FUNCTION PriceRetestsFVG(fairValueGap):
+    currentPrice = GetCurrentPrice()
+    
+    IF currentPrice >= fairValueGap.bottom AND 
+       currentPrice <= fairValueGap.top:
+        RETURN TRUE
+    RETURN FALSE
+
+FUNCTION GetLastThreeCandles():
+    // Return array of last 3 candles
+    RETURN GetCandles(3)
+
+FUNCTION GetCurrentPrice():
+    RETURN LatestCandle().close
+
+FUNCTION ExecuteTrade(direction, entry, stop, target):
+    // Place market order with SL and TP
+    IF direction == "LONG":
+        PlaceMarketOrder("BUY", entry)
+        SetStopLoss(stop)
+        SetTakeProfit(target)
+    ELSE:
+        PlaceMarketOrder("SELL", entry)
+        SetStopLoss(stop)
+        SetTakeProfit(target)
+
+FUNCTION ManageTradeAutomatically():
+    // No action - let trade run to SL or TP
+    // Monitor only for safety
+    WHILE positionIsOpen:
+        Sleep(1000)  // Check every second
+        
+        // Alert if nearing stop loss (optional)
+        IF DistanceToStopLoss() < 5:
+            SendAlert("Trade nearing stop loss")

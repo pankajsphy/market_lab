@@ -216,3 +216,125 @@ def summary_stats(df: pd.DataFrame, close_col: str = "close") -> SummaryStats:
         max_drawdown_pct=max_drawdown(closes) * 100,
         avg_daily_volume=float(df["volume"].mean()) if "volume" in df else None,
     )
+
+
+# ---------------------------------------------------------------------------
+# Merged from finance/trading_indicators (Phase 4 consolidation) -- the
+# duplicate sma/ema/rsi/atr/vwap implementations there were dropped in favor
+# of this module's own versions above; only the genuinely new functions
+# (session-based VWAP bands, volume delta/CVD) were kept.
+# ---------------------------------------------------------------------------
+
+
+def _vwap_price_source(high: pd.Series, low: pd.Series, close: pd.Series, source: str) -> pd.Series:
+    source_norm = source.lower().strip()
+    if source_norm in {"typical", "hlc3"}:
+        return (high + low + close) / 3.0
+    if source_norm in {"close", "c"}:
+        return close
+    if source_norm in {"hl2"}:
+        return (high + low) / 2.0
+    raise ValueError("source must be one of: typical, hlc3, close, c, hl2")
+
+
+def _period_groups(index: pd.Index, period: str | None) -> pd.Series:
+    if period is None:
+        return pd.Series(0, index=index)
+    if not isinstance(index, pd.DatetimeIndex):
+        raise ValueError("period/anchor requires a DatetimeIndex")
+    if period.lower() in {"session", "day", "d"}:
+        return pd.Series(index.normalize(), index=index)
+    return pd.Series(index.to_period(period), index=index)
+
+
+def vwap_bands(
+    high: pd.Series,
+    low: pd.Series,
+    close: pd.Series,
+    volume: pd.Series,
+    std_mult: float = 1.0,
+    source: str = "typical",
+    reset_period: str | None = "D",
+) -> pd.DataFrame:
+    """VWAP with +/- standard-deviation bands, volume-weighted and computed
+    cumulatively inside each `reset_period` group (distinct from
+    `anchored_vwap_bands` above, which anchors from a single fixed point
+    rather than resetting every session/period).
+    """
+    if std_mult < 0:
+        raise ValueError("std_mult must be >= 0")
+
+    price = _vwap_price_source(high=high, low=low, close=close, source=source)
+    frame = pd.DataFrame({"price": price, "volume": volume})
+    groups = _period_groups(frame.index, reset_period)
+
+    pv = frame["price"] * frame["volume"]
+    p2v = (frame["price"] ** 2) * frame["volume"]
+
+    cum_v = frame["volume"].groupby(groups).cumsum().replace(0, np.nan)
+    mean = pv.groupby(groups).cumsum() / cum_v
+    mean_sq = p2v.groupby(groups).cumsum() / cum_v
+
+    variance = (mean_sq - (mean**2)).clip(lower=0)
+    std = variance.pow(0.5)
+
+    out = pd.DataFrame(index=frame.index)
+    out["vwap"] = mean
+    out["upper"] = mean + std_mult * std
+    out["lower"] = mean - std_mult * std
+    out["std"] = std
+    return out
+
+
+def volume_delta(
+    volume: pd.Series | None = None,
+    close: pd.Series | None = None,
+    open_price: pd.Series | None = None,
+    buy_volume: pd.Series | None = None,
+    sell_volume: pd.Series | None = None,
+) -> pd.Series:
+    """Per-bar volume delta.
+
+    Preferred mode: provide `buy_volume`/`sell_volume` for true order-flow
+    delta. Approximation mode: provide `volume` with `close` (and optional
+    `open_price` -- if given, sign is close-open; else sign is close.diff()).
+    """
+    if buy_volume is not None or sell_volume is not None:
+        if buy_volume is None or sell_volume is None:
+            raise ValueError("Provide both buy_volume and sell_volume together")
+        return (buy_volume - sell_volume).rename("volume_delta")
+
+    if volume is None or close is None:
+        raise ValueError("Provide either (buy_volume and sell_volume) or (volume and close)")
+
+    if open_price is not None:
+        direction = pd.Series(np.sign((close - open_price).to_numpy()), index=close.index)
+    else:
+        direction = pd.Series(np.sign(close.diff().to_numpy()), index=close.index).fillna(0)
+
+    return (volume * direction).rename("volume_delta")
+
+
+def cumulative_volume_delta(delta: pd.Series, anchor: str | None = "D", start_value: float = 0.0) -> pd.Series:
+    """Anchored cumulative volume delta -- `anchor="D"` resets each session,
+    `anchor=None` runs cumulative across the full series.
+    """
+    groups = _period_groups(delta.index, anchor)
+    return (delta.groupby(groups).cumsum() + start_value).rename("cvd")
+
+
+def volume_delta_with_cvd(
+    volume: pd.Series | None = None,
+    close: pd.Series | None = None,
+    open_price: pd.Series | None = None,
+    buy_volume: pd.Series | None = None,
+    sell_volume: pd.Series | None = None,
+    anchor: str | None = "D",
+    start_value: float = 0.0,
+) -> pd.DataFrame:
+    """`volume_delta` and its anchored `cumulative_volume_delta` in one call."""
+    delta = volume_delta(
+        volume=volume, close=close, open_price=open_price, buy_volume=buy_volume, sell_volume=sell_volume
+    )
+    cvd = cumulative_volume_delta(delta=delta, anchor=anchor, start_value=start_value)
+    return pd.concat([delta.rename("volume_delta"), cvd.rename("cvd")], axis=1)

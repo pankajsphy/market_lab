@@ -1,0 +1,106 @@
+FUNCTION ScalpingStrategy():
+    // STEP 1: Identify Key Levels
+    chart = SetChart("5-minute")
+    WaitForTime("09:30 EST")
+    firstCandle = GetCandle("09:30 - 09:35 EST")
+    resistanceLevel = firstCandle.high
+    supportLevel = firstCandle.low
+    
+    // Draw trend lines at high and low
+    
+    // STEP 2: Confirm Direction
+    chart = SetChart("1-minute")
+    direction = null
+    
+    WHILE direction == null AND time < TRADING_SESSION_END:
+        WaitForPriceAction()
+        
+        // Check for FVG break through key level
+        IF PriceBreaksLevel(resistanceLevel):
+            IF FairValueGapFound():
+                direction = "BULLISH"
+                // FVG indicates buyers are in control
+            ELSE:
+                Continue waiting
+                
+        IF PriceBreaksLevel(supportLevel):
+            IF FairValueGapFound():
+                direction = "BEARISH"
+                // FVG indicates sellers are in control
+            ELSE:
+                Continue waiting
+    
+    // STEP 3: Entry, Stop Loss, Target
+    IF direction == "BULLISH":
+        // Wait for retest of FVG
+        WHILE NOT PriceRetestsFVG(fairValueGap):
+            Wait()
+        
+        // Wait for engulfing candle
+        WHILE NOT EngulfingCandleFound():
+            Wait()
+        
+        // Entry signal confirmed
+        entryPrice = CurrentPrice()
+        stopLoss = LowestPriceInFVGRetest() - 1 tick
+        target = entryPrice + (entryPrice - stopLoss) * 3  // 3:1 ratio
+        
+        ExecuteTrade("LONG", entryPrice, stopLoss, target)
+        
+    ELSE IF direction == "BEARISH":
+        WHILE NOT PriceRetestsFVG(fairValueGap):
+            Wait()
+        
+        WHILE NOT EngulfingCandleFound():
+            Wait()
+        
+        entryPrice = CurrentPrice()
+        stopLoss = HighestPriceInFVGRetest() + 1 tick
+        target = entryPrice - (stopLoss - entryPrice) * 3  // 3:1 ratio
+        
+        ExecuteTrade("SHORT", entryPrice, stopLoss, target)
+    
+    // No micro-management - let trade run to target or stop
+    ManageTradeAutomatically()
+
+    // Helper Functions
+    
+    FUNCTION FairValueGapFound():
+    // Three-candle formation where gap exists between 
+    // first wick and third wick
+    candles = GetLastThreeCandles()
+    
+    IF candles[2].high < candles[0].low:  // Bullish FVG gap
+        fairValueGap = {
+            top: candles[2].high,
+            bottom: candles[0].low,
+            middleCandle: candles[1]
+        }
+        RETURN TRUE
+    
+    IF candles[2].low > candles[0].high:  // Bearish FVG gap
+        fairValueGap = {
+            top: candles[0].high,
+            bottom: candles[2].low,
+            middleCandle: candles[1]
+        }
+        RETURN TRUE
+    
+    RETURN FALSE
+
+FUNCTION EngulfingCandleFound():
+    candles = GetLastTwoCandles()
+    previousCandle = candles[0]
+    currentCandle = candles[1]
+    
+    // Bullish engulfing (body completely covers previous body)
+    IF currentCandle.close > previousCandle.open AND 
+       currentCandle.open < previousCandle.close:
+        RETURN TRUE
+        
+    // Bearish engulfing
+    IF currentCandle.close < previousCandle.open AND 
+       currentCandle.open > previousCandle.close:
+        RETURN TRUE
+        
+    RETURN FALSE

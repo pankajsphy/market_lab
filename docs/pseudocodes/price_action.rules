@@ -1,0 +1,88 @@
+The Price Action Trading Algorithm
+
+This algorithm combines five core rules to identify, validate, and execute high-probability trades.
+Rule 1: The Trend Line Rule (Structure & Bias)
+
+Purpose: To determine the market's primary structure (Uptrend, Downtrend, or Trading Range) and to know when a trend is potentially over.
+
+    Action:
+
+        Identify the Trend: Draw trend lines to define the current market structure. A valid trend has at least 3 touches (points of contact).
+
+        On a Break of the Trend Line: When price closes outside the trend line, do not assume a reversal.
+
+        Expect a "New Extreme": After a trend line break, the algorithm expects price to make one final push to a new high (in an uptrend) or a new low (in a downtrend).
+
+        The Signal: Only after this "new extreme" is formed and a correction or reversal pattern appears can you consider trading against the prior trend. Until then, continue to trade in the direction of the original trend.
+
+Key Insight: A trend line break is a sign of momentum loss, not an immediate reversal signal. The trend is considered "alive" until a new extreme is made.
+Rule 2: The Don't Counter-Trend Trade Rule
+
+Purpose: To prevent traders from picking tops and bottoms, which is a low-probability strategy.
+
+    Action:
+
+        Follow the Bias: As determined by Rule 1, you must trade in the direction of the established trend (or overall bias).
+
+        No Exceptions: Do not enter trades against the trend, regardless of how good a single signal bar looks.
+
+        Identify False Breakouts: Rallies in a downtrend or pullbacks in an uptrend are often "reversal attempts" that fail. These are traps for beginner traders.
+
+        Wait for Confirmation: You can only look for entries in the opposite direction after a new trend is proven (e.g., after a break of a trend line, a new extreme, and a reversal pattern, as per Rule 1).
+
+Key Insight: Markets are designed to make counter-trend entries look favorable and with-trend pullbacks look sketchy. Always side with the trend's probabilities.
+Rule 3: The Trading Range Rule
+
+Purpose: To safely navigate consolidation and range-bound markets.
+
+    Action:
+
+        Identify the Range: Define clear support and resistance levels.
+
+        Do Not Trade Breakouts: Most breakouts from trading ranges will fail, at least temporarily.
+
+        Fade the Breakout: The algorithm looks for opportunities to trade back into the range. If price breaks below support, look for a buy setup. If it breaks above resistance, look for a sell setup.
+
+        Buy Low, Sell High: Look for entries near the bottom of the range to buy and near the top to sell.
+
+        Avoid the Middle: Stay away from trading in the middle of the range, where price is indecisive and congested. This is a low-probability zone.
+
+Key Insight: The first breakout is often a fakeout. The high-probability trade is to take the opposite side of the initial breakout, anticipating a pullback into the range.
+Rule 4: The High Probability Setup Rule (Entry Criteria)
+
+Purpose: To identify the specific price levels and patterns that offer the highest chance of success.
+
+    Action:
+
+        Identify the Key Entry Point: Price must be at a key level. These are:
+
+            A trend line (support/resistance).
+
+            The 21-bar Exponential Moving Average (EMA) - used only as a supportive tool.
+
+        Look for a "Two-Leg Pullback": Price moves in pairs. The pattern is: a move in the direction of the trend, a pullback (leg 1), a move back toward the trend direction, and a second pullback (leg 2).
+
+        Enter on the Second Entry: The high-probability entry is on the second pullback (leg 2) to the key entry point.
+
+        Look for Failure Setups: A "failed second entry" against the trend is a high-probability signal for the trend. For example, in an uptrend, a failed second entry short is a signal to go long.
+
+Key Insight: The highest probability setup is a second pullback to a key level (EMA or trend line) in the direction of the trend.
+Rule 5: The Signal Bar Rule (Entry Execution)
+
+Purpose: To refine the entry, ensuring the specific candle on the chart confirms the trade's momentum.
+
+    Action:
+
+        Use Confirming Signal Bars:
+
+            For a Long entry: The signal bar must be bullish. Enter the trade above the high of this bar.
+
+            For a Short entry: The signal bar must be bearish. Enter the trade below the low of this bar.
+
+        Wait for Confirmation: Do not enter below bearish bars for long trades or above bullish bars for short trades.
+
+        Context Matters: In a very strong trend (with a powerful "context"), the quality of the signal bar can be less important. However, as a general rule, always prefer a strong, clear signal bar.
+
+        Combine with Rule 4: The signal bar rule must be combined with the high-probability setup rule. You are looking for a good signal bar that appears at the key entry point during a two-leg pullback.
+
+Key Insight: The signal bar is the trigger. It provides the final confirmation of momentum and direction. You never enter without a proper signal bar, unless the trend is exceptionally strong.

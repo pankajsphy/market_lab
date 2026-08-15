@@ -1,0 +1,59 @@
+1. INITIALIZATION
+   - Define asset symbol, date range, and timezone (US/Eastern).
+   - Fetch 1-minute OHLCV data for the asset over the date range.
+   - Fetch Daily OHLCV data for the same period to calculate ATR.
+
+2. DATA PREPARATION
+   - Filter intraday data to only Regular Trading Hours (RTH: 9:30 AM – 4:00 PM ET).
+   - Resample 1-minute data into 15-minute bars and 5-minute bars.
+
+3. CALCULATE DAILY ATR (14-day)
+   - Compute True Range for each daily bar.
+   - Compute 14-day moving average of True Range.
+   - (Ensure ATR is calculated using data prior to the trading day to avoid look-ahead bias.)
+
+4. MAIN BACKTEST LOOP (Iterate over each trading day)
+   a. Check if the 9:30 AM 15-minute candle exists.
+   b. Define the "Box" (Opening Range Candle):
+      - Box_High = High of 9:30-9:45 candle.
+      - Box_Low = Low of 9:30-9:45 candle.
+      - Box_Close = Close of the candle.
+      - Box_Open = Open of the candle.
+   c. Validate Liquidity Candle:
+      - Candle_Range = Box_High - Box_Low.
+      - If Candle_Range < 0.25 * ATR_14: SKIP DAY (not enough manipulation).
+   d. Determine Bias:
+      - If Box_Close > Box_Open: Candle is BULLISH. We look for BEARISH reversals ABOVE Box_High.
+      - Else: Candle is BEARISH. We look for BULLISH reversals BELOW Box_Low.
+   e. Scan for Entries (from 9:45 AM to 11:00 AM ET using 5-minute bars):
+      - For each 5-minute bar (curr) and its previous bar (prev):
+        - If BULLISH Box (looking for SHORT):
+            - If curr.High > Box_High:
+                - Check for Bearish Reversal Signal:
+                   a) Inverted Hammer (upper wick >= 2 * body AND close < open)
+                   b) Bearish Engulfing (curr.Open > prev.Close AND curr.Close < prev.Open)
+                - If Signal Found:
+                    - Entry = Next 5-min bar's Open.
+                    - Stop Loss = curr.High.
+                    - Take Profit = Box_Low.
+                    - Execute trade, break loop for the day.
+        - If BEARISH Box (looking for LONG):
+            - If curr.Low < Box_Low:
+                - Check for Bullish Reversal Signal:
+                   a) Hammer (lower wick >= 2 * body AND close > open)
+                   b) Bullish Engulfing (curr.Open < prev.Close AND curr.Close > prev.Open)
+                - If Signal Found:
+                    - Entry = Next 5-min bar's Open.
+                    - Stop Loss = curr.Low.
+                    - Take Profit = Box_High.
+                    - Execute trade, break loop for the day.
+
+5. POSITION MANAGEMENT
+   - Once in a trade, iterate through subsequent 5-minute bars.
+   - If price hits Stop Loss -> Record loss, close trade.
+   - If price hits Take Profit -> Record profit, close trade.
+   - If neither is hit by 4:00 PM ET -> Close at the closing price.
+
+6. REPORTING
+   - Compile all trades into a DataFrame.
+   - Print Total P&L, Win Rate, Total Trades, and Average Risk/Reward.
