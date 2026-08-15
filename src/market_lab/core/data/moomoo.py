@@ -1,0 +1,185 @@
+"""Thin wrapper around the moomoo-api SDK for connecting to a local OpenD gateway.
+
+This talks directly to OpenD (the same gateway the moomoo-api-mcp server uses),
+so it requires:
+  1. Moomoo OpenD running and logged in on this machine.
+  2. OpenD's listening port reachable (default 127.0.0.1:11111).
+  3. `pip install -r requirements.txt` run in this folder.
+
+Usage:
+    from market_lab.core.data.moomoo import MoomooClient
+
+    with MoomooClient() as client:
+        quotes = client.get_stock_quote(["US.AAPL"])
+        klines = client.get_historical_klines("US.AAPL", max_count=180)
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import math
+
+import pandas as pd
+from moomoo import AuType, KLType, OpenQuoteContext, RET_OK, SubType
+
+from market_lab.core.ktypes import MINUTES_PER_BAR
+
+# Rough US-equities trading calendar, used only to estimate how many calendar
+# days back to look for a given bar count when no explicit `start` is given
+# (see _estimate_calendar_days). Deliberately conservative (fewer trading
+# minutes/days than reality) so the estimate errs short rather than long --
+# see that function's docstring for why erring long is the failure mode to avoid.
+_TRADING_MINUTES_PER_DAY = 6.5 * 60
+_TRADING_DAYS_PER_WEEK = 5
+
+
+def _estimate_calendar_days(ktype: str, max_count: int) -> int:
+    """Estimate how many calendar days back to look for roughly `max_count`
+    bars of `ktype`, ending "today".
+
+    Moomoo's `request_history_kline` paginates *forward* from `start` (or
+    the earliest cached bar, if `start` is also omitted) -- it does not
+    paginate backward from `end`. So a request with only `max_count` set
+    can return an arbitrary *old* window if more than `max_count` bars
+    exist in the full cached history, instead of the most recent ones.
+
+    The fix is to always pass an explicit `start`, estimated from this
+    function. It errs toward too *short* a window: erring short is safe (it
+    just returns fewer bars than asked for, still ending at `end`); erring
+    long reproduces the original bug (more than `max_count` real bars would
+    fall inside the window, so the API truncates from `start` forward again,
+    short of `end`). get_historical_klines()'s caller retries with a wider
+    window if a short estimate happens to land entirely on a weekend/holiday
+    gap (a real risk for fine intraday ktypes, where the estimated window
+    can be just a day or two).
+    """
+    minutes_per_bar = MINUTES_PER_BAR.get(ktype, 1440)
+    if minutes_per_bar >= 1440:
+        # Day-or-coarser: bars land on trading days, ~5/7 of calendar days.
+        calendar_days = max_count * (minutes_per_bar / 1440) * (7 / _TRADING_DAYS_PER_WEEK)
+    else:
+        trading_days = max_count * minutes_per_bar / _TRADING_MINUTES_PER_DAY
+        calendar_days = trading_days * (7 / _TRADING_DAYS_PER_WEEK)
+
+    return max(math.ceil(calendar_days), 1)
+
+
+class MoomooClient:
+    """Small convenience client wrapping OpenQuoteContext."""
+
+    def __init__(self, host: str = "127.0.0.1", port: int = 11111):
+        self.host = host
+        self.port = port
+        self.quote_ctx: OpenQuoteContext | None = None
+
+    def __enter__(self) -> "MoomooClient":
+        self.connect()
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
+        self.close()
+
+    def connect(self) -> None:
+        self.quote_ctx = OpenQuoteContext(host=self.host, port=self.port)
+
+    def close(self) -> None:
+        if self.quote_ctx:
+            self.quote_ctx.close()
+            self.quote_ctx = None
+
+    def _require_ctx(self) -> OpenQuoteContext:
+        if not self.quote_ctx:
+            raise RuntimeError("Not connected. Call connect() or use `with MoomooClient() as c:`.")
+        return self.quote_ctx
+
+    def get_stock_quote(self, codes: list[str]) -> list[dict]:
+        """Real-time quote(s) for one or more codes, e.g. ['US.AAPL']."""
+        ctx = self._require_ctx()
+
+        ret, err = ctx.subscribe(codes, [SubType.QUOTE], subscribe_push=False)
+        if ret != RET_OK:
+            raise RuntimeError(f"subscribe failed: {err}")
+
+        ret, data = ctx.get_stock_quote(codes)
+        if ret != RET_OK:
+            raise RuntimeError(f"get_stock_quote failed: {data}")
+
+        return data.to_dict("records")
+
+    def get_historical_klines(
+        self,
+        code: str,
+        ktype: str = "K_DAY",
+        start: str | None = None,
+        end: str | None = None,
+        max_count: int = 180,
+        autype: str = "QFQ",
+    ) -> pd.DataFrame:
+        """Historical candlesticks as a DataFrame indexed by date.
+
+        Args:
+            code: e.g. 'US.AAPL'.
+            ktype: K_1M, K_5M, K_15M, K_30M, K_60M, K_DAY, K_WEEK, K_MON, etc.
+            start/end: 'YYYY-MM-DD'. If `start` is omitted, one is estimated
+                from `max_count` so the window still ends at the most recent
+                available bar (see _estimate_calendar_days) -- Moomoo's API
+                paginates *forward* from `start`, not backward from `end`,
+                so leaving `start` unset can otherwise return an arbitrary
+                old window instead of the latest `max_count` bars. Pass
+                `start` explicitly for an exact historical range instead.
+            max_count: max number of bars to return.
+            autype: QFQ (forward-adjusted), HFQ (backward-adjusted), or NONE.
+        """
+        ctx = self._require_ctx()
+
+        ktype_enum = getattr(KLType, ktype, KLType.K_DAY)
+        autype_enum = getattr(AuType, autype, AuType.QFQ)
+
+        if start is not None:
+            ret, data, _ = ctx.request_history_kline(
+                code=code, start=start, end=end, ktype=ktype_enum, autype=autype_enum, max_count=max_count,
+            )
+            if ret != RET_OK:
+                raise RuntimeError(f"request_history_kline failed: {data}")
+            df = data.copy()
+            df["time_key"] = pd.to_datetime(df["time_key"])
+            df = df.set_index("time_key").sort_index()
+            df.index.name = "date"
+            return df
+
+        # `end=None` only resolves to "today" when `start` is *also* None --
+        # as soon as `start` is explicit (below), an unset `end` silently
+        # resolves to something else (observed: an old, unrelated date). So
+        # both must be explicit once we're computing `start` ourselves.
+        end = end or dt.date.today().isoformat()
+        end_date = dt.date.fromisoformat(end)
+        fetch_max_count = max_count * 3  # safety margin -- see _estimate_calendar_days
+
+        days_back = _estimate_calendar_days(ktype, max_count)
+        data = None
+        for attempt in range(4):
+            start = (end_date - dt.timedelta(days=days_back)).isoformat()
+            ret, data, _ = ctx.request_history_kline(
+                code=code, start=start, end=end, ktype=ktype_enum, autype=autype_enum, max_count=fetch_max_count,
+            )
+            if ret != RET_OK:
+                raise RuntimeError(f"request_history_kline failed: {data}")
+            if len(data) >= min(max_count, 5) or attempt == 3:
+                break
+            days_back *= 3  # likely landed entirely on a weekend/holiday gap -- widen and retry
+
+        df = data.copy()
+        df["time_key"] = pd.to_datetime(df["time_key"])
+        df = df.set_index("time_key").sort_index()
+        df.index.name = "date"
+        return df.tail(max_count)
+
+    def get_market_snapshot(self, codes: list[str]) -> list[dict]:
+        """Batch snapshot for up to 400 codes, no subscription required."""
+        ctx = self._require_ctx()
+
+        ret, data = ctx.get_market_snapshot(codes)
+        if ret != RET_OK:
+            raise RuntimeError(f"get_market_snapshot failed: {data}")
+
+        return data.to_dict("records")

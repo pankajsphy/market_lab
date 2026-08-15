@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Environments
+.venv/
+.python-version
+
+# Lockfiles are kept, build artifacts are not
+build/
+dist/
+
+# Generated research/output artifacts -- never source, never committed
+outputs/
+scripts/outputs/
+*.parquet
+
+# OS
+.DS_Store
+
+# Defense-in-depth: never let sensitive/copyrighted files sneak into this repo,
+# even if someone drops a copy back in during migration.
+*.pdf
+*transactions*.csv

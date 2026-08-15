@@ -1,0 +1,163 @@
+"""Bar-by-bar trade simulation: walk each TradeLevel forward to its entry
+(the first bar, after the level became known, whose range touches the
+level's price -- "no need to wait for any sort of confirmation," per the
+book), then apply an exit rule from `exit_rules.py` bar by bar until it
+exits or the data runs out.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Callable
+
+import pandas as pd
+
+from market_lab.scanning.risk import fixed_distance
+from ..setups.base import TradeLevel
+from .exit_rules import ExitState, FixedExitRule
+
+StopFn = Callable[[pd.DataFrame, pd.Series, TradeLevel, float], float]
+TargetFn = Callable[[pd.DataFrame, pd.Series, TradeLevel, float], float]
+
+
+def default_stop_fn(df: pd.DataFrame, atr: pd.Series, level: TradeLevel, entry_price: float, *, atr_mult: float = 1.0) -> float:
+    """Fixed ATR-based Stop-loss: `atr_mult` * ATR (at the entry bar) away
+    from the entry, against the trade direction.
+    """
+    entry_atr = atr.loc[level.timestamp]
+    distance = fixed_distance(entry_atr, atr_mult)
+    return entry_price - distance if level.direction == "long" else entry_price + distance
+
+
+def default_target_fn(df: pd.DataFrame, atr: pd.Series, level: TradeLevel, entry_price: float, *, atr_mult: float = 1.0) -> float:
+    """Fixed ATR-based Profit Target: `atr_mult` * ATR (at the entry bar)
+    away from the entry, in the trade direction -- a 1:1 planned RRR by
+    default when paired with `default_stop_fn`'s own default, matching the
+    book's own stated preference ("my personal preference is RRR close to
+    1:1").
+    """
+    entry_atr = atr.loc[level.timestamp]
+    distance = fixed_distance(entry_atr, atr_mult)
+    return entry_price + distance if level.direction == "long" else entry_price - distance
+
+
+@dataclass(kw_only=True)
+class Trade:
+    level: TradeLevel
+    entry_date: object | None
+    entry_price: float | None
+    initial_stop_price: float | None
+    target_price: float | None
+    exit_date: object | None
+    exit_price: float | None
+    exit_reason: str | None  # "target" | "stop" | "timeout" | "no_entry"
+    r_multiple: float | None
+
+
+def _find_entry_index(df: pd.DataFrame, level: TradeLevel, positions: dict, max_wait_bars: int | None) -> int | None:
+    start = positions.get(level.timestamp)
+    if start is None:
+        return None
+    end = len(df) if max_wait_bars is None else min(start + 1 + max_wait_bars, len(df))
+
+    for i in range(start + 1, end):
+        if df["low"].iloc[i] <= level.price <= df["high"].iloc[i]:
+            return i
+    return None
+
+
+def simulate_trades(
+    df: pd.DataFrame,
+    levels: list[TradeLevel],
+    atr: pd.Series,
+    *,
+    exit_rule=None,
+    stop_fn: StopFn = default_stop_fn,
+    target_fn: TargetFn = default_target_fn,
+    max_wait_bars: int | None = None,
+    max_hold_bars: int | None = None,
+) -> list[Trade]:
+    """Simulate every level in `levels` independently (trades don't share
+    capital/exposure in this simulator -- see `report.py` for aggregate
+    stats across however many trades actually overlap).
+
+    Args:
+        df: OHLCV DataFrame the levels were detected on.
+        levels: TradeLevels from any setup detector (or several concatenated).
+        atr: `market_lab.core.indicators.atr(df)`.
+        exit_rule: an `exit_rules` instance (defaults to `FixedExitRule()`).
+        stop_fn/target_fn: `(df, atr, level, entry_price) -> price`,
+            called once at entry to set the trade's initial SL/PT.
+        max_wait_bars: give up waiting for entry after this many bars past
+            the level's timestamp (None = wait indefinitely).
+        max_hold_bars: force-close at market (the bar's close) after this
+            many bars in the trade (None = hold until the exit rule fires
+            or the data runs out).
+
+    Returns:
+        One Trade per level, in the same order (including levels that
+        never got an entry, `exit_reason="no_entry"`).
+    """
+    exit_rule = exit_rule or FixedExitRule()
+    positions = {date: i for i, date in enumerate(df.index)}
+    n = len(df)
+    trades: list[Trade] = []
+
+    for level in levels:
+        entry_index = _find_entry_index(df, level, positions, max_wait_bars)
+        if entry_index is None:
+            trades.append(
+                Trade(
+                    level=level,
+                    entry_date=None,
+                    entry_price=None,
+                    initial_stop_price=None,
+                    target_price=None,
+                    exit_date=None,
+                    exit_price=None,
+                    exit_reason="no_entry",
+                    r_multiple=None,
+                )
+            )
+            continue
+
+        entry_price = level.price
+        stop_price = stop_fn(df, atr, level, entry_price)
+        target_price = target_fn(df, atr, level, entry_price)
+        state = ExitState(entry_price=entry_price, direction=level.direction, stop_price=stop_price, target_price=target_price)
+
+        end = n if max_hold_bars is None else min(entry_index + 1 + max_hold_bars, n)
+        exit_date, exit_price, exit_reason = None, None, None
+        for i in range(entry_index + 1, end):
+            bar = df.iloc[i]
+            result = exit_rule.check(state, bar)
+            if result is not None:
+                exit_date = df.index[i]
+                exit_price = state.target_price if result == "target" else state.stop_price
+                exit_reason = result
+                break
+
+        if exit_reason is None:
+            exit_date = df.index[end - 1]
+            exit_price = float(df["close"].iloc[end - 1])
+            exit_reason = "timeout"
+
+        risk_amount = abs(entry_price - stop_price)
+        signed_pnl = (exit_price - entry_price) if level.direction == "long" else (entry_price - exit_price)
+        r_multiple = signed_pnl / risk_amount if risk_amount else None
+
+        trades.append(
+            Trade(
+                level=level,
+                entry_date=df.index[entry_index],
+                entry_price=entry_price,
+                initial_stop_price=stop_price,
+                target_price=target_price,
+                exit_date=exit_date,
+                exit_price=exit_price,
+                exit_reason=exit_reason,
+                r_multiple=r_multiple,
+            )
+        )
+
+    return trades
