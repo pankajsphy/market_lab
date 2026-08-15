@@ -5,6 +5,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from market_lab.core.pd_array import find_fair_value_gaps
+
 
 def quantify_fvg_and_engulfing(
     open_price: pd.Series,
@@ -48,14 +50,29 @@ def quantify_fvg_and_engulfing(
     ).max(axis=1)
     atr = tr.ewm(alpha=1 / atr_period, adjust=False).mean().replace(0, np.nan)
 
-    c0_high = df["high"].shift(2)
-    c0_low = df["low"].shift(2)
-
-    bullish_gap = (df["low"] - c0_high).clip(lower=0)
-    bearish_gap = (c0_low - df["high"]).clip(lower=0)
-
-    bullish_fvg_value = (bullish_gap / atr).fillna(0.0)
-    bearish_fvg_value = (bearish_gap / atr).fillna(0.0)
+    # Gap detection itself now comes from the canonical `core.pd_array`
+    # detector rather than a second inline `low - high.shift(2)` check --
+    # `gap.formed_at` is the *middle* of the 3-candle window, so the bar this
+    # module scores the gap on (the one whose low/high completed it, i.e.
+    # `df["low"] - df["high"].shift(2)`'s own indexing) is one position later.
+    bullish_fvg_value = pd.Series(0.0, index=df.index)
+    bearish_fvg_value = pd.Series(0.0, index=df.index)
+    position_of = {date: i for i, date in enumerate(df.index)}
+    # find_fair_value_gaps defaults to the most recent 15 gaps per side (a
+    # chart-display limit) -- this needs every gap across the whole series.
+    for gap in find_fair_value_gaps(df, max_gaps_per_side=len(df)):
+        mid_pos = position_of.get(gap.formed_at)
+        if mid_pos is None or mid_pos + 1 >= len(df):
+            continue
+        complete_pos = mid_pos + 1
+        bar_atr = atr.iloc[complete_pos]
+        if pd.isna(bar_atr) or bar_atr <= 0:
+            continue
+        value = (gap.top - gap.bottom) / bar_atr
+        if gap.type == "bullish":
+            bullish_fvg_value.iloc[complete_pos] = value
+        else:
+            bearish_fvg_value.iloc[complete_pos] = value
 
     prev_open = df["open"].shift(1)
     prev_body = (df["close"].shift(1) - prev_open).abs().replace(0, np.nan)

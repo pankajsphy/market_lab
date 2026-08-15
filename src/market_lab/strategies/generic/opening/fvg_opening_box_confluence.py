@@ -93,6 +93,11 @@ class FVGOpeningBoxConfluenceStrategy(Strategy):
                 c2_low = float(c2["Low"])
                 c2_high = float(c2["High"])
 
+                # Verified equivalent to `market_lab.core.pd_array.
+                # find_fair_value_gaps`'s 3-candle condition (Phase 5
+                # consolidation) -- kept inline since this strategy's own
+                # overlap/consecutive-gap and gap+engulfing confluence logic
+                # is built directly on this per-triple `index`-keyed loop.
                 if c2_low > c0_high:
                     bullish_fvgs.append({"index": i, "bottom": c0_high, "top": c2_low})
                 if c2_high < c0_low:

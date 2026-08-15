@@ -1,9 +1,23 @@
-"""Central strategy registry for discovery, wiring, and UI integration."""
+"""Central strategy registry for discovery, wiring, and UI integration.
+
+Also the single discovery surface across this repo's two trading-logic
+families -- see `list_all_trading_logic()`. The two families are
+deliberately kept on separate execution engines rather than force-unified:
+`STRATEGY_REGISTRY` entries are `Strategy` subclasses run through
+`core.backtest.BacktestEngine` (per-day/per-bar signal generation, generic
+across many strategies, with a `grid_search()` parameter sweep);
+`SETUP_REGISTRY` entries are `vp_playbook`-family `detect(df, atr) ->
+list[TradeLevel]` functions run through `strategies.vp_playbook.backtest.
+engine.simulate_trades` (book-specific setups with R-multiple accounting
+and confluence tagging). Different data contracts, different questions --
+unifying them is a real design project, not a rename, and is intentionally
+out of scope here. This module just makes both listable from one place.
+"""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Type
+from typing import Any, Callable, Type
 
 from market_lab.strategies.core.base import Strategy
 from market_lab.strategies.generic.fvg import FVGDayTradeConfig, FVGDayTradeStrategy
@@ -21,6 +35,7 @@ from market_lab.strategies.generic.price_action import (
 )
 from market_lab.strategies.generic.volatility import BollingerDirectedConfig, BollingerDirectedStrategy
 from market_lab.strategies.generic.volatility import DoubleBollingerConfig, DoubleBollingerStrategy
+from market_lab.strategies.vp_playbook.setups import fair_value_gap, rejection, trend, volume_accumulation
 
 
 @dataclass(frozen=True)
@@ -30,6 +45,7 @@ class StrategyDefinition:
     config_class: type
     default_interval: str
     notes: str
+    family: str = "generic"
 
 
 STRATEGY_REGISTRY: dict[str, StrategyDefinition] = {
@@ -108,6 +124,75 @@ def get_strategy_definition(key: str) -> StrategyDefinition:
         available = ", ".join(sorted(STRATEGY_REGISTRY.keys()))
         raise KeyError(f"Unknown strategy '{key}'. Available: {available}")
     return STRATEGY_REGISTRY[key]
+
+
+@dataclass(frozen=True)
+class SetupDefinition:
+    """A `vp_playbook`-family setup detector. NOT interchangeable with
+    `StrategyDefinition` -- `detect_fn` is a plain `detect(df, atr, **kwargs)
+    -> list[TradeLevel]` function, not a `Strategy` subclass, and runs
+    through `strategies.vp_playbook.backtest.engine.simulate_trades` rather
+    than `core.backtest.BacktestEngine`. Listed here purely for discovery.
+    """
+
+    name: str
+    detect_fn: Callable[..., list]
+    family: str
+    notes: str
+
+
+# Mirrors `scanning.scanner.DEFAULT_SETUPS` (volume_accumulation/trend/
+# rejection) plus fair_value_gap -- vp_playbook's Price Action confirmation
+# strategies (sr_flip, open_drive, ab_cd, ...) and the Reversal-on-fail
+# wrapper are compositional helpers over these, not standalone setups, so
+# they're not listed as their own registry entries either (same line
+# `scanner.py` itself already draws).
+SETUP_REGISTRY: dict[str, SetupDefinition] = {
+    "volume_accumulation": SetupDefinition(
+        name="Volume Accumulation",
+        detect_fn=volume_accumulation.detect,
+        family="vp_playbook",
+        notes="Rotation-then-breakout, priced at the rotation's Volume Profile POC.",
+    ),
+    "trend": SetupDefinition(
+        name="Trend",
+        detect_fn=trend.detect,
+        family="vp_playbook",
+        notes="Same rotation-then-breakout shape as Volume Accumulation, but only when it continues an existing trend.",
+    ),
+    "rejection": SetupDefinition(
+        name="Rejection",
+        detect_fn=rejection.detect,
+        family="vp_playbook",
+        notes="Strong swing rejection, priced at the rejection window's Volume Profile POC.",
+    ),
+    "fair_value_gap": SetupDefinition(
+        name="Fair Value Gap",
+        detect_fn=fair_value_gap.detect,
+        family="vp_playbook",
+        notes="3-candle imbalance traded from its starting edge; meant to be combined with the other setups via add_confluences.",
+    ),
+}
+
+
+def list_setups() -> list[SetupDefinition]:
+    return list(SETUP_REGISTRY.values())
+
+
+def list_all_trading_logic() -> list[dict]:
+    """One discovery surface across both families -- what the consolidation
+    plan calls the "shared registry": every `Strategy` and every `vp_playbook`
+    setup, listable together, without pretending they're built/run the same
+    way (see `build_strategy` for the `generic` family; call a setup's own
+    `detect_fn(df, atr, **kwargs)` directly for the `vp_playbook` family).
+    """
+    entries = [
+        {"key": key, "family": d.family, "name": d.name, "notes": d.notes} for key, d in STRATEGY_REGISTRY.items()
+    ]
+    entries += [
+        {"key": key, "family": d.family, "name": d.name, "notes": d.notes} for key, d in SETUP_REGISTRY.items()
+    ]
+    return entries
 
 
 def build_strategy(key: str, **config_overrides: Any) -> Strategy:

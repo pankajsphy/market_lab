@@ -13,6 +13,7 @@ import pytest
 
 from market_lab.strategies import STRATEGY_REGISTRY, build_strategy
 from market_lab.strategies.core.backtest import BacktestConfig, BacktestEngine
+from market_lab.strategies.registry import SETUP_REGISTRY, list_all_trading_logic
 from market_lab.strategies.generic.opening.opening_box import OpeningBoxConfig, OpeningBoxStrategy
 
 
@@ -35,6 +36,24 @@ def _synthetic_ohlcv(periods: int = 200, freq: str = "5min") -> pd.DataFrame:
 def test_build_strategy_constructs_every_registered_strategy(key):
     strategy = build_strategy(key)
     assert strategy.config is not None
+
+
+def test_list_all_trading_logic_covers_both_families():
+    entries = list_all_trading_logic()
+    families = {e["family"] for e in entries}
+    keys_by_family = {f: {e["key"] for e in entries if e["family"] == f} for f in families}
+
+    assert families == {"generic", "vp_playbook"}
+    assert keys_by_family["generic"] == set(STRATEGY_REGISTRY.keys())
+    assert keys_by_family["vp_playbook"] == set(SETUP_REGISTRY.keys())
+
+
+@pytest.mark.parametrize("key", sorted(SETUP_REGISTRY.keys()))
+def test_every_vp_playbook_setup_is_callable_and_empty_on_no_data(key):
+    df = pd.DataFrame(columns=["open", "high", "low", "close", "volume"])
+    atr = pd.Series(dtype=float)
+    detect_fn = SETUP_REGISTRY[key].detect_fn
+    assert detect_fn(df, atr) == []
 
 
 def test_backtest_engine_runs_end_to_end(monkeypatch):

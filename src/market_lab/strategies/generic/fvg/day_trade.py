@@ -183,6 +183,10 @@ class FVGDayTradeStrategy(Strategy):
         last_close = float(bars.iloc[-1]["Close"])
         return self._close(symbol, direction, entry_time, last_ts, entry_price, last_close, "window_close", stop, target)
 
+    # Verified equivalent to `market_lab.core.pd_array.find_fair_value_gaps`'s
+    # 3-candle condition (Phase 5 consolidation) -- kept inline rather than
+    # redirected since this class's per-bar loop already carries c0/c1/c2
+    # and needs the check per-triple, not as a whole-dataframe pre-scan.
     @staticmethod
     def _bullish_fvg(c0: pd.Series, _c1: pd.Series, c2: pd.Series) -> dict[str, float] | None:
         c0_high = float(c0["High"])
