@@ -25,3 +25,4 @@ scripts/outputs/
 # even if someone drops a copy back in during migration.
 *.pdf
 *transactions*.csv
+*.db
