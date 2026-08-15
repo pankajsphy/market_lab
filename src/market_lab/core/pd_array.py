@@ -178,13 +178,19 @@ def find_fair_value_gaps(df: pd.DataFrame, max_gaps_per_side: int = 15) -> list[
                 kind="fvg", type="bullish", start_date=dates[i - 1], formed_at=dates[i],
                 bottom=float(prev_high), top=float(next_low),
             ))
-            start_idxs.append(i + 1)
+            # Mitigation scan starts *after* the gap-forming 3rd candle
+            # (i+1), not at it: gap.top/gap.bottom are literally defined as
+            # that candle's own low/high, so starting the scan there made
+            # every gap trivially "touch" itself on the very first check
+            # (lows.iloc[i+1] <= gap.top reduces to lows.iloc[i+1] <=
+            # lows.iloc[i+1]) -- always true, regardless of any real re-entry.
+            start_idxs.append(i + 2)
         elif next_high < prev_low:
             gaps.append(FairValueGap(
                 kind="fvg", type="bearish", start_date=dates[i - 1], formed_at=dates[i],
                 bottom=float(next_high), top=float(prev_low),
             ))
-            start_idxs.append(i + 1)
+            start_idxs.append(i + 2)
 
     # Determine mitigation (first later bar that trades back into the gap).
     for gap, start_idx in zip(gaps, start_idxs):
