@@ -17,6 +17,10 @@ dependencies = [
     "pyarrow>=21.0.0",
 ]
 
+[project.scripts]
+vp-backtest = "market_lab.scanning.cli:backtest_main"
+vp-scan = "market_lab.scanning.cli:scan_main"
+
 [dependency-groups]
 dev = [
     "pytest>=8.0.0",
