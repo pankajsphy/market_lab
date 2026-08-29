@@ -1,0 +1,84 @@
+"""FastAPI backend for the React indicator-explorer dashboard.
+
+Two endpoints:
+    GET /api/indicators -- the static indicator catalog (for the picker UI)
+    GET /api/chart       -- a fully-composed Plotly figure for a symbol +
+                             selected indicators
+
+This backend does all indicator detection and chart composition itself
+(reusing `core.plotly_charts.build_interactive_chart` exactly as the
+Streamlit screener does) -- the React frontend only renders the returned
+Plotly figure via react-plotly.js; no indicator-drawing logic is duplicated
+in JavaScript.
+
+Dev usage:
+    uv run uvicorn market_lab.dashboard_api.app:app --reload --port 8000
+"""
+
+from __future__ import annotations
+
+import plotly.io as pio
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
+
+from .annotations_routes import router as annotations_router
+from .chart_service import OhlcvTimeoutError, UnknownIndicatorError, build_chart
+from .indicators_catalog import INDICATORS
+from .portfolio_routes import router as portfolio_router
+
+app = FastAPI(title="market_lab dashboard API")
+
+# Vite's dev server default origin. Widen this (or make it env-driven) before
+# ever deploying this somewhere reachable beyond localhost.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_methods=["GET", "POST", "PUT", "DELETE"],
+    allow_headers=["*"],
+)
+
+app.include_router(portfolio_router)
+app.include_router(annotations_router)
+
+
+@app.get("/api/indicators")
+def list_indicators() -> list[dict]:
+    return INDICATORS
+
+
+@app.get("/api/chart")
+def chart(
+    symbol: str,
+    ktype: str = "daily",
+    lookback_days: int = 380,
+    indicators: str = Query("", description="Comma-separated indicator ids from /api/indicators"),
+    indicator_ktype: str = Query(
+        "",
+        description=(
+            "Candle interval for the RSI/MACD/Volume Delta/CVD sub-charts, if different from "
+            "`ktype` -- e.g. main chart at '15min' with indicators computed on 'daily'. "
+            "Empty (default) means 'same as ktype'."
+        ),
+    ),
+) -> Response:
+    indicator_ids = [i for i in indicators.split(",") if i]
+    try:
+        fig = build_chart(
+            symbol,
+            ktype=ktype,
+            lookback_days=lookback_days,
+            indicator_ids=indicator_ids,
+            indicator_ktype=indicator_ktype or None,
+        )
+    except UnknownIndicatorError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except OhlcvTimeoutError as exc:
+        raise HTTPException(status_code=504, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    # Plotly's own serializer, not FastAPI's default JSON encoding -- it
+    # correctly handles the numpy/pandas/Timestamp values inside a figure
+    # spec, which a generic encoder would risk silently mangling.
+    return Response(content=pio.to_json(fig), media_type="application/json")

@@ -200,6 +200,219 @@ def current_bias(events: list[StructureEvent]) -> str | None:
     return "up" if events[-1].direction == "bullish" else "down"
 
 
+def classify_structural_protection(
+    swings: list[SwingPoint], events: list[StructureEvent]
+) -> list[str]:
+    """Label each swing "strong" or "weak" by *structural protection*, per
+    the "Structure Quality: Strong vs Weak" lesson -- a distinct notion from
+    `scanning.structure_ext.classify_swing_strength` (which scores a swing's
+    own candle-rejection aggression, not whether the opposite-type swing
+    protecting it still holds).
+
+    A swing high is "weak" if the swing low immediately preceding it (the
+    higher-low that's supposed to be protecting it) had *already been
+    broken* by a ChoCH before this high even formed -- i.e. the "higher
+    high" isn't backed by a still-intact "higher low". Otherwise "strong".
+    Mirrored for swing lows against the preceding swing high. The very
+    first swing of each type has no prior opposite swing to be protected
+    by, so it defaults to "strong" (nothing yet disproves it).
+
+    Reuses `events`' existing broken-level bookkeeping rather than
+    re-deriving it: a bullish-direction event's `level_date` is a swing
+    HIGH that got broken; a bearish-direction event's `level_date` is a
+    swing LOW that got broken (see `detect_structure_events`).
+
+    Returns:
+        One label per swing, same order as `swings`.
+    """
+    broken_high_at = {e.level_date: e.date for e in events if e.direction == "bullish"}
+    broken_low_at = {e.level_date: e.date for e in events if e.direction == "bearish"}
+
+    labels: list[str] = []
+    for i, s in enumerate(swings):
+        protector = swings[i - 1] if i > 0 else None
+        if s.type == "H":
+            is_weak = (
+                protector is not None
+                and protector.type == "L"
+                and protector.date in broken_low_at
+                and broken_low_at[protector.date] < s.date
+            )
+        else:
+            is_weak = (
+                protector is not None
+                and protector.type == "H"
+                and protector.date in broken_high_at
+                and broken_high_at[protector.date] < s.date
+            )
+        labels.append("weak" if is_weak else "strong")
+
+    return labels
+
+
+@dataclass(kw_only=True)
+class SwingFailurePattern:
+    date: object  # the sweeping/rejecting candle
+    swept_level: float
+    swept_swing_date: object
+    type: str  # "bullish" (swept a low, traps sellers) | "bearish" (swept a high, traps buyers)
+    close_back_ratio: float  # how much of the candle's own range closed back inside, 0..1
+    confirmed: bool = False  # True once the following bar also fails to re-break swept_level
+
+
+def find_swing_failure_patterns(
+    df: pd.DataFrame, swings: list[SwingPoint], *, max_active_per_side: int = 5
+) -> list[SwingFailurePattern]:
+    """Swing Failure Patterns (SFP): a candle wicks past a prior swing
+    high/low but *closes back inside* the range -- "a candle pushes above a
+    recent high (or below a recent low) with its wick, but then closes back
+    below (or above) that level."
+
+    Distinct from three similar-looking things already in this repo:
+    - `scanning.structure_ext.classify_swing_strength`'s "strong" label
+      fires on *any* pivot with an aggressive wick + fast reversal,
+      regardless of whether it's sweeping a previously-established level.
+    - `scanning.structure_ext.find_failed_auctions` is about 2+ bars sharing
+      the same extreme (auction theory), not a single wick-and-reject past
+      a prior swing.
+    - A genuine close-through of the same level is simply a BOS/ChoCH
+      (`detect_structure_events`), not an SFP -- once a level is broken by
+      a real close, it stops being tracked here (see below).
+
+    Mechanism: walks bar-by-bar (like `detect_structure_events`), keeping
+    the most recent `max_active_per_side` swing highs/lows per side that
+    haven't yet been broken by a genuine close-through. On each bar, any
+    tracked level whose price is exceeded by the bar's wick but not its
+    close is flagged as swept (the level stays tracked afterward -- it can
+    be swept more than once before it's ever genuinely broken); any level
+    whose price is exceeded by the bar's *close* is retired with no SFP
+    recorded (that's a real break, not a failure).
+
+    `confirmed` is filled in afterward: True once the very next bar also
+    fails to trade back past `swept_level` (the lesson's "next candle
+    should not push past the swept level again"); stays False if the sweep
+    is the last bar in `df` (not enough data yet to confirm).
+
+    Args:
+        df: OHLCV DataFrame.
+        swings: output of `find_swings` (labels not required).
+        max_active_per_side: how many of the most recent unbroken swing
+            highs/lows to check each bar against (bounds the scan; very old
+            swings aren't meaningful sweep targets anymore).
+
+    Returns:
+        Chronological list of SwingFailurePattern.
+    """
+    if df.empty or not swings:
+        return []
+
+    dates = df.index
+    highs, lows, closes = df["high"], df["low"], df["close"]
+    n = len(df)
+
+    active_highs: list[SwingPoint] = []
+    active_lows: list[SwingPoint] = []
+    swing_idx = 0
+    n_swings = len(swings)
+    results: list[SwingFailurePattern] = []
+
+    for j, date in enumerate(dates):
+        while swing_idx < n_swings and swings[swing_idx].date <= date:
+            s = swings[swing_idx]
+            if s.type == "H":
+                active_highs = (active_highs + [s])[-max_active_per_side:]
+            else:
+                active_lows = (active_lows + [s])[-max_active_per_side:]
+            swing_idx += 1
+
+        high_j, low_j, close_j = highs.iloc[j], lows.iloc[j], closes.iloc[j]
+        bar_range = high_j - low_j
+
+        still_active: list[SwingPoint] = []
+        for h in active_highs:
+            if high_j > h.price:
+                if close_j > h.price:
+                    continue  # genuine close-through -- a BOS/ChoCH, not an SFP; retire the level
+                close_back_ratio = (high_j - close_j) / bar_range if bar_range > 0 else 0.0
+                results.append(SwingFailurePattern(
+                    date=date, swept_level=h.price, swept_swing_date=h.date,
+                    type="bearish", close_back_ratio=close_back_ratio,
+                ))
+                still_active.append(h)
+            else:
+                still_active.append(h)
+        active_highs = still_active
+
+        still_active = []
+        for l in active_lows:
+            if low_j < l.price:
+                if close_j < l.price:
+                    continue
+                close_back_ratio = (close_j - low_j) / bar_range if bar_range > 0 else 0.0
+                results.append(SwingFailurePattern(
+                    date=date, swept_level=l.price, swept_swing_date=l.date,
+                    type="bullish", close_back_ratio=close_back_ratio,
+                ))
+                still_active.append(l)
+            else:
+                still_active.append(l)
+        active_lows = still_active
+
+    idx_of = {d: i for i, d in enumerate(dates)}
+    for sfp in results:
+        j = idx_of[sfp.date]
+        if j + 1 >= n:
+            continue
+        if sfp.type == "bearish":
+            sfp.confirmed = bool(highs.iloc[j + 1] <= sfp.swept_level)
+        else:
+            sfp.confirmed = bool(lows.iloc[j + 1] >= sfp.swept_level)
+
+    return results
+
+
+@dataclass(kw_only=True)
+class WeeklyHighLow:
+    high: float
+    low: float
+    week_start: object
+    week_end: object
+
+
+def compute_previous_week_high_low(df: pd.DataFrame) -> WeeklyHighLow | None:
+    """The high/low of the most recent *fully completed* ISO week before the
+    week `df`'s last bar falls in -- "Previous Week High/Low" (PWH/PWL), a
+    common reference level distinct from swing-based structure.
+
+    Uses the same ISO-week grouping (`d.isocalendar()`) as
+    `pd_array.find_nwog`'s week-boundary detection, for consistency with the
+    rest of this repo's week-boundary handling.
+
+    Returns:
+        None if `df` doesn't span at least 2 distinct ISO weeks (there's no
+        "previous" completed week to report).
+    """
+    if df.empty:
+        return None
+
+    iso_weeks = [d.isocalendar()[:2] for d in df.index]  # (iso_year, iso_week)
+    current_week = iso_weeks[-1]
+
+    earlier_weeks = [week for week in iso_weeks if week != current_week]
+    if not earlier_weeks:
+        return None
+    prev_week = max(earlier_weeks)
+
+    mask = [week == prev_week for week in iso_weeks]
+    window = df.loc[mask]
+    return WeeklyHighLow(
+        high=float(window["high"].max()),
+        low=float(window["low"].min()),
+        week_start=window.index[0],
+        week_end=window.index[-1],
+    )
+
+
 # Colors: green shades for bullish structure (HH/HL), red shades for bearish (LH/LL).
 _SWING_COLORS = {
     "HH": "#1a9850",

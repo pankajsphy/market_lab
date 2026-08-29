@@ -1,0 +1,67 @@
+# Screener universe configuration.
+#
+# NASDAQ: `seed_tickers` is a static, editable list of large/liquid Nasdaq
+# names -- NOT a live NASDAQ-100 index-membership feed (NASDAQ's own bulk
+# symbol files list *every* Nasdaq-listed stock, not specifically the
+# 100-index constituents, and there's no verified free live source for
+# that specific list wired up here). Add/remove tickers freely; this is
+# meant to grow over time, not stay fixed.
+#
+# ASX: sourced from a separate curated watchlist CSV (asx_watchlist_file
+# below) rather than attempted full-market ASX coverage.
+
+nasdaq:
+  seed_tickers:
+    - AAPL
+    - MSFT
+    - AMZN
+    - GOOGL
+    - GOOG
+    - META
+    - NVDA
+    - TSLA
+    - AVGO
+    - COST
+    - ADBE
+    - NFLX
+    - AMD
+    - PEP
+    - CSCO
+    - TMUS
+    - INTC
+    - CMCSA
+    - QCOM
+    - TXN
+    - AMGN
+    - HON
+    - INTU
+    - AMAT
+    - ISRG
+    - BKNG
+    - VRTX
+    - ADI
+    - GILD
+    - MDLZ
+    - REGN
+    - LRCX
+    - PANW
+    - SBUX
+    - MU
+    - KLAC
+    - SNPS
+    - CDNS
+    - MRVL
+    - ORLY
+    - CTAS
+    - MAR
+    - ABNB
+    - CRWD
+    - FTNT
+    - PYPL
+    - MNST
+    - KHC
+    - ADP
+  extra_tickers: []   # add any additional NASDAQ tickers you want scanned
+
+asx:
+  watchlist_file: config/asx_watchlist.csv

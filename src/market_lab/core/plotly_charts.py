@@ -8,23 +8,82 @@ hover tooltips instead of a saved PNG.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import pandas as pd
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
-from .pd_array import DealingRange, FairValueGap
-from .structure import StructureEvent, SwingPoint
+from .indicators import LinearTrendResult
+from .liquidity import LiquidityLevel
+from .patterns.candlestick_patterns import PatternResult
+from .pd_array import ZONE_STYLES, DealingRange, FairValueGap, PDArrayZone
+from .structure import StructureEvent, SwingFailurePattern, SwingPoint
+from .trendlines import SwingTrendline
+from .smc_luxalgo import (
+    SmcEqualLevel,
+    SmcFairValueGap,
+    SmcOrderBlock,
+    SmcPriorPeriodLevel,
+    SmcStrongWeakLevel,
+    SmcStructureEvent as SmcEvent,
+    SmcZone,
+)
+from .trend_matrix import TrendMatrixResult
 
 _OVERLAY_COLORS = {
-    "sma20": "#1f77b4",
-    "sma50": "#ff7f0e",
-    "ema20": "#2ca02c",
-    "ema50": "#d62728",
+    "sma10": "#9ecae1",
+    "sma30": "#4292c6",
+    "sma60": "#08519c",
+    "sma180": "#08306b",
+    "ema10": "#a1d99b",
+    "ema30": "#41ab5d",
+    "ema60": "#238b45",
+    "ema180": "#00441b",
     "vwap": "#9467bd",
+    "vwap_upper": "#9467bd",
+    "vwap_lower": "#9467bd",
     "avwap": "#8c564b",
+    "bb_mid": "#ff7f0e",
+    "bb_upper": "#ff7f0e",
+    "bb_lower": "#ff7f0e",
 }
+# Per-column dash style for `_add_price_overlays` -- default "solid" via
+# `.get(col, "solid")`. Only the VWAP/Bollinger Band edges need this; a
+# shaded `fill=` between them was deliberately avoided since this app
+# applies `rangebreaks` to every chart, and there's a confirmed Plotly
+# limitation where `fill=` renders a spurious diagonal once rangebreaks are
+# applied (hit earlier with the Trend Matrix indicator's trailing-stop fill).
+_OVERLAY_DASH = {
+    "vwap_upper": "dot",
+    "vwap_lower": "dot",
+    "bb_upper": "dot",
+    "bb_lower": "dot",
+}
+# Overlays whose accumulation genuinely restarts at each session boundary,
+# so the line must break there rather than connect across it (see
+# `_xy_with_session_breaks`). Only VWAP qualifies: on intraday bars it
+# resets every session (`chart_service` passes `reset_period="D"`), so a
+# connector would join the end of one session's accumulation to the start of
+# the next -- unrelated values, drawn as a near-vertical jump once
+# `_apply_rangebreaks` compresses the gap.
+#
+# Everything else here is a *continuously rolling* window (SMA/EMA/Bollinger
+# roll straight through the overnight gap; AVWAP accumulates from one fixed
+# anchor). Their value at a session's first bar follows directly from the
+# previous session's bars, so breaking the line would carve one continuous
+# indicator into a row of disconnected fragments -- one per trading day,
+# which is why it showed up as "broken" lines on low timeframes and was
+# invisible on daily bars.
+_OVERLAY_RESETS_EACH_SESSION = {"vwap", "vwap_upper", "vwap_lower"}
 _SWING_BUCKET_COLORS = {"bullish": "#1a9850", "bearish": "#d73027", "neutral": "#666666"}
-_EVENT_COLORS = {"BOS": "#1f77b4", "ChoCH": "#e6790a"}
+_EVENT_COLORS = {"BOS": "#0e9594", "ChoCH": "#e5484d"}
+_EVENT_DASH = {"BOS": "solid", "ChoCH": "dash"}
+_LEVEL_DIRECTION_COLORS = {"long": "#1a9850", "short": "#d73027"}
+_STRENGTH_COLORS = {"strong": "#1a1a1a", "weak": "#999999"}
+# matplotlib linestyle -> Plotly shape "dash" value, so pd_array.ZONE_STYLES'
+# per-kind linestyle can be reused verbatim for the Plotly renderer too.
+_MPL_TO_PLOTLY_DASH = {"-": "solid", "--": "dash", ":": "dot", "-.": "dashdot"}
 
 
 def _swing_bucket(label: str | None) -> str:
@@ -35,11 +94,66 @@ def _swing_bucket(label: str | None) -> str:
     return "neutral"
 
 
+def _xy_with_session_breaks(dates, values) -> tuple[list, list]:
+    """(x, y) for a continuous line series, with an explicit NaN inserted
+    at each intraday session boundary.
+
+    `_apply_rangebreaks` hides the overnight/weekend gap by compressing
+    that stretch of the x-axis to near-zero width -- but compressing the
+    *axis* doesn't stop a `Scatter` "lines" trace from still drawing a
+    straight segment connecting the last bar of one session to the first
+    bar of the next. Once that gap is compressed, the connecting segment
+    renders as a sharp, near-vertical "broken-looking" spike at every
+    session boundary -- one per trading day on intraday data, which is why
+    it's far more noticeable on lower timeframes than on daily bars.
+    Candlesticks aren't affected (each candle draws independently), but any
+    plain line series is: this repo's price overlays (SMA/EMA/VWAP), the
+    RSI/MACD/CVD sub-chart lines, and the MS Trend Matrix trailing stop all
+    share this fix.
+
+    The inserted NaN sits at the midpoint of the real gap -- which
+    `_apply_rangebreaks` hides entirely, so it costs zero visible plot
+    width -- and relies on Plotly's default `connectgaps=False` to turn it
+    into a real break instead of a connector.
+
+    Args:
+        dates: a DatetimeIndex (or anything exposing `.time`/`.normalize()`
+            per element, e.g. an actual `pd.DatetimeIndex` slice).
+        values: same length as `dates`.
+    """
+    dates = pd.DatetimeIndex(dates)
+    if len(set(dates.time)) <= 1:
+        return list(dates), list(values)  # daily-or-coarser bars -- no intraday session gap to break at
+
+    xs: list = []
+    ys: list = []
+    prev_date = None
+    for date, value in zip(dates, values):
+        if prev_date is not None and date.normalize() != prev_date.normalize():
+            xs.append(prev_date + (date - prev_date) / 2)
+            ys.append(float("nan"))
+        xs.append(date)
+        ys.append(value)
+        prev_date = date
+    return xs, ys
+
+
+def _line_xy_with_session_breaks(df: pd.DataFrame, col: str) -> tuple[list, list]:
+    """`_xy_with_session_breaks` for an entire df column -- see that
+    function's docstring for the rationale."""
+    return _xy_with_session_breaks(df.index, df[col])
+
+
 def _add_price_overlays(fig: go.Figure, df: pd.DataFrame, row: int) -> None:
     for col, color in _OVERLAY_COLORS.items():
         if col in df.columns and df[col].notna().any():
+            if col in _OVERLAY_RESETS_EACH_SESSION:
+                xs, ys = _line_xy_with_session_breaks(df, col)
+            else:
+                xs, ys = list(df.index), list(df[col])
+            dash = _OVERLAY_DASH.get(col, "solid")
             fig.add_trace(
-                go.Scatter(x=df.index, y=df[col], mode="lines", name=col, line=dict(width=1.3, color=color)),
+                go.Scatter(x=xs, y=ys, mode="lines", name=col, line=dict(width=1.3, color=color, dash=dash)),
                 row=row, col=1,
             )
 
@@ -69,54 +183,716 @@ def _add_swings(fig: go.Figure, swings: list[SwingPoint], row: int) -> None:
         )
 
 
-def _add_events(fig: go.Figure, events: list[StructureEvent], row: int) -> None:
-    for label, color in _EVENT_COLORS.items():
-        subset = [e for e in events if e.label == label]
-        if not subset:
+_LABEL_CLEARANCE_PX = 10  # vertical pixel gap keeping text off the candles/line it annotates
+
+
+def _add_swing_strength_labels(fig: go.Figure, strengths: list, row: int) -> None:
+    """Label each swing point Strong/Weak High/Low, per
+    `scanning.structure_ext.classify_swing_strength`'s "aggressive, decisive
+    rejection" vs "several bars testing the same area" scoring. Takes a
+    loosely-typed `list` (not a concrete `SwingStrength` import) since `core`
+    doesn't depend on `scanning` (scanning depends on core, not the reverse)
+    -- same convention already used for `trade_levels`.
+
+    `yshift` (a pixel offset, not a data-coordinate one) pushes the label
+    clear of the swing candle itself -- `yanchor` alone only controls which
+    edge of the text box sits at the swing's exact price, which isn't enough
+    separation on its own to avoid overlapping the candle's wick.
+    """
+    for s in strengths:
+        swing = s.swing
+        is_high = swing.type == "H"
+        text = f"{s.label.capitalize()} {'High' if is_high else 'Low'}"
+        color = _STRENGTH_COLORS.get(s.label, "#666666")
+        fig.add_annotation(
+            x=swing.date, y=swing.price, text=text, showarrow=False,
+            xanchor="left", yanchor="bottom" if is_high else "top",
+            yshift=_LABEL_CLEARANCE_PX if is_high else -_LABEL_CLEARANCE_PX,
+            font=dict(color=color, size=9), row=row, col=1,
+        )
+
+
+def _add_structural_protection_labels(fig: go.Figure, swings: list[SwingPoint], labels: list[str], row: int) -> None:
+    """Label each swing point Strong/Weak High/Low by *structural
+    protection* (`structure.classify_structural_protection`) -- a distinct
+    signal from `_add_swing_strength_labels`' rejection-aggression scoring,
+    so this gets its own marker style (a small triangle) rather than
+    reusing that function's plain-text convention, to keep the two visually
+    distinguishable when both are shown at once.
+    """
+    for swing, label in zip(swings, labels):
+        is_high = swing.type == "H"
+        text = f"{label.capitalize()} {'High' if is_high else 'Low'} (structure)"
+        color = _STRENGTH_COLORS.get(label, "#666666")
+        fig.add_annotation(
+            x=swing.date, y=swing.price, text=text, showarrow=False,
+            xanchor="right", yanchor="bottom" if is_high else "top",
+            yshift=_LABEL_CLEARANCE_PX if is_high else -_LABEL_CLEARANCE_PX,
+            font=dict(color=color, size=8, family="monospace"), row=row, col=1,
+        )
+
+
+def _add_swing_failure_patterns(fig: go.Figure, sfps: list[SwingFailurePattern], row: int) -> None:
+    """Mark each Swing Failure Pattern (a wick past a prior swing level
+    that closes back inside) with a small triangle at the sweeping candle's
+    extreme, labeled "SFP" -- solid once the next bar confirms it (per the
+    lesson's "next candle should not push past the swept level again"),
+    hollow while still unconfirmed.
+    """
+    for kind, pts in (
+        ("confirmed", [s for s in sfps if s.confirmed]),
+        ("unconfirmed", [s for s in sfps if not s.confirmed]),
+    ):
+        if not pts:
             continue
-        for e in subset:
-            fig.add_shape(
-                type="line", x0=e.level_date, x1=e.date, y0=e.price, y1=e.price,
-                line=dict(color=color, dash="dash", width=1.2), row=row, col=1,
-            )
         fig.add_trace(
             go.Scatter(
-                x=[e.date for e in subset],
-                y=[e.price for e in subset],
-                mode="markers",
+                x=[s.date for s in pts],
+                y=[s.swept_level for s in pts],
+                mode="markers+text",
+                text=["SFP"] * len(pts),
+                textposition=["bottom center" if s.type == "bearish" else "top center" for s in pts],
+                textfont=dict(size=8, color="#8e44ad"),
                 marker=dict(
-                    symbol=["triangle-up" if e.direction == "bullish" else "triangle-down" for e in subset],
-                    size=10, color=color,
+                    size=8,
+                    symbol=["triangle-down" if s.type == "bearish" else "triangle-up" for s in pts],
+                    color="#8e44ad" if kind == "confirmed" else "rgba(0,0,0,0)",
+                    line=dict(color="#8e44ad", width=1.2),
                 ),
-                text=[e.direction for e in subset],
-                name=f"{label} ({'break of structure' if label == 'BOS' else 'change of character'})",
-                hovertemplate=f"{label} (%{{text}}): %{{y:.2f}}<extra></extra>",
+                name=f"SFP ({kind})",
+                hovertemplate="Swept %{y:.2f}<extra></extra>",
             ),
             row=row, col=1,
         )
 
 
-def _add_pd_zone(fig: go.Figure, dealing_range: DealingRange, x0, x1, row: int) -> None:
+def _add_entry_markers(fig: go.Figure, entry_markers: list[tuple], row: int) -> None:
+    """Mark a zone's aggressive ("A") and conservative ("C") entry prices
+    (`pd_array.zone_entry_prices`) just left of the zone's start -- Lesson
+    3's "enter on touch" vs "wait for confirmation" entry styles, applied
+    to whichever Order Block / Breaker Block zones are already on the
+    chart. Chart annotation only, not a backtestable fill.
+    """
+    for zone, prices in entry_markers:
+        color = _LEVEL_DIRECTION_COLORS.get("long" if zone.type == "bullish" else "short", "#666666")
+        if prices.get("aggressive") is not None:
+            fig.add_annotation(
+                x=zone.start_date, y=prices["aggressive"], text="A", showarrow=False,
+                xanchor="right", yanchor="middle", xshift=-4,
+                font=dict(color=color, size=9, family="monospace"), row=row, col=1,
+            )
+        if prices.get("conservative") is not None:
+            fig.add_annotation(
+                x=zone.start_date, y=prices["conservative"], text="C", showarrow=False,
+                xanchor="right", yanchor="middle", xshift=-14,
+                font=dict(color=color, size=9, family="monospace"), row=row, col=1,
+            )
+
+
+def _add_events(fig: go.Figure, events: list[StructureEvent], row: int) -> None:
+    """BOS drawn as a solid line, ChoCH as a dashed line, each labeled with a
+    plain text annotation -- matches the reference SMC-style chart's
+    minimalist structure-line convention.
+
+    The label sits above the line's midpoint (bullish) or below it
+    (bearish), not at the break bar itself -- `yshift` gives it real pixel
+    clearance from the line, and the midpoint x-position keeps it away from
+    both the origin swing candle and the break candle, either of which could
+    sit directly under an end-of-line label.
+    """
+    for e in events:
+        color = _EVENT_COLORS.get(e.label, "#555555")
+        dash = _EVENT_DASH.get(e.label, "dash")
+        fig.add_shape(
+            type="line", x0=e.level_date, x1=e.date, y0=e.price, y1=e.price,
+            line=dict(color=color, dash=dash, width=1.3), row=row, col=1,
+        )
+        midpoint = e.level_date + (e.date - e.level_date) / 2
+        fig.add_annotation(
+            x=midpoint, y=e.price, text=e.label, showarrow=False,
+            xanchor="center", yanchor="bottom" if e.direction == "bullish" else "top",
+            yshift=_LABEL_CLEARANCE_PX if e.direction == "bullish" else -_LABEL_CLEARANCE_PX,
+            font=dict(color=color, size=10), row=row, col=1,
+        )
+
+
+# Matches the Pine script's own default bullColor/bearColor RGB values.
+_TREND_MATRIX_COLORS = {"bullish": "#34e67e", "bearish": "#ff52f1"}
+
+
+def _add_trend_matrix_flips(fig: go.Figure, flips: list, row: int) -> None:
+    """BigBeluga "MS Trend Matrix"'s ChoCh flips: a solid line from the
+    crossed pivot's own bar to the crossover bar, labeled "ChoCh (up arrow)"/
+    "ChoCh (down arrow)" -- every flip in this model is labeled ChoCh (there's no
+    BOS/continuation concept here, unlike `_add_events`).
+    """
+    for f in flips:
+        color = _TREND_MATRIX_COLORS[f.direction]
+        is_bullish = f.direction == "bullish"
+        fig.add_shape(
+            type="line", x0=f.level_date, x1=f.date, y0=f.price, y1=f.price,
+            line=dict(color=color, dash="solid", width=2), row=row, col=1,
+        )
+        midpoint = f.level_date + (f.date - f.level_date) / 2
+        fig.add_annotation(
+            x=midpoint, y=f.price, text="ChoCh ↑" if is_bullish else "ChoCh ↓", showarrow=False,
+            xanchor="center", yanchor="bottom" if is_bullish else "top",
+            yshift=_LABEL_CLEARANCE_PX if is_bullish else -_LABEL_CLEARANCE_PX,
+            font=dict(color=color, size=10), row=row, col=1,
+        )
+
+
+def _add_trend_matrix_targets(fig: go.Figure, hit_targets: list, active_target, last_date, row: int) -> None:
+    """The "infinite target" ladder: each hit target becomes a dashed line
+    from the trend's start to the bar it was hit, labeled with its %
+    return (bullish always shows a "+", bearish keeps its natural "-" --
+    same asymmetric formatting the Pine source uses). The still-open
+    target projects forward as a solid line to the chart's last bar --
+    Pine projects a fixed `bar_index + 10` into the future instead, which
+    doesn't apply to a static historical chart with no bars beyond the
+    data it was given.
+    """
+    for t in hit_targets:
+        color = _TREND_MATRIX_COLORS[t.direction]
+        fig.add_shape(
+            type="line", x0=t.trend_start, x1=t.hit_date, y0=t.price, y1=t.price,
+            line=dict(color=color, dash="dash", width=1), row=row, col=1,
+        )
+        sign = "+" if t.direction == "bullish" else ""
+        fig.add_annotation(
+            x=t.trend_start, y=t.price, text=f"{sign}{t.percent:.2f}%", showarrow=False,
+            xanchor="left", yanchor="bottom",
+            font=dict(color=color, size=9), row=row, col=1,
+        )
+
+    if active_target is not None:
+        color = _TREND_MATRIX_COLORS[active_target.direction]
+        fig.add_shape(
+            type="line", x0=active_target.trend_start, x1=last_date,
+            y0=active_target.price, y1=active_target.price,
+            line=dict(color=color, dash="solid", width=1),
+            opacity=1.0 if active_target.is_first_since_flip else 0.4,
+            row=row, col=1,
+        )
+
+
+def _add_trend_matrix_trailing_stop(fig: go.Figure, df: pd.DataFrame, trend_matrix: TrendMatrixResult, row: int) -> None:
+    """The ATR "chandelier" trailing stop, colored per the direction active
+    at each bar -- rendered as one Scatter trace per contiguous same-
+    direction run (Plotly has no native per-point line-color blending).
+    `trailing_stop` already carries a NaN on each flip bar (hiding the stop
+    there, same as the source's `not directionChange` gate).
+
+    Deliberately *not* shaded to price the way the Pine source's
+    `fill(plot_price, plot_stop, ...)` does: Plotly's fill (`tonexty`,
+    `toself`, and even a raw shape `path`) all render a spurious straight
+    diagonal instead of hugging price bar-by-bar once `_apply_rangebreaks`
+    is in play -- a confirmed Plotly limitation when a fill trace's x-axis
+    has rangebreaks, not something fixable from this side. The line itself
+    (the actually load-bearing part) is unaffected and renders correctly.
+    """
+    stop, direction = trend_matrix.trailing_stop, trend_matrix.direction
+
+    seg_dates: list = []
+    seg_stop: list = []
+    current_dir: bool | None = None
+
+    def flush():
+        if not seg_dates:
+            return
+        color = _TREND_MATRIX_COLORS["bullish" if current_dir else "bearish"]
+        xs, ys = _xy_with_session_breaks(seg_dates, seg_stop)
+        fig.add_trace(
+            go.Scatter(x=xs, y=ys, mode="lines", name="MS Trailing Stop", showlegend=False, line=dict(color=color, width=2)),
+            row=row, col=1,
+        )
+
+    for date in df.index:
+        d = bool(direction.loc[date])
+        if current_dir is None:
+            current_dir = d
+        if d != current_dir:
+            flush()
+            seg_dates, seg_stop = [], []
+            current_dir = d
+        seg_dates.append(date)
+        seg_stop.append(stop.loc[date])
+    flush()
+
+
+def _add_trend_matrix(fig: go.Figure, df: pd.DataFrame, trend_matrix: TrendMatrixResult, row: int, *, show_stop: bool = True) -> None:
+    """Combined renderer for BigBeluga's "Market Structure Trend Matrix"
+    -- a faithful port of that Pine indicator (see `core.trend_matrix`),
+    not a variant of this repo's own BOS/ChoCH structure model. Overlaid
+    on the price panel, matching the source script's `overlay=true`.
+    """
+    if show_stop:
+        _add_trend_matrix_trailing_stop(fig, df, trend_matrix, row)
+    _add_trend_matrix_flips(fig, trend_matrix.flips, row)
+    _add_trend_matrix_targets(fig, trend_matrix.hit_targets, trend_matrix.active_target, df.index[-1], row)
+
+
+def _add_trend_projection(fig: go.Figure, trend_projection: LinearTrendResult, row: int) -> None:
+    """`core.indicators.linear_trend_projection`'s fitted line (solid, over
+    the lookback window it was fit on) plus its forward projection (dashed,
+    same color) -- one shared trace color since it's a single line, just
+    drawn in two segments.
+    """
+    color = "#e377c2"
+    fig.add_trace(
+        go.Scatter(
+            x=trend_projection.fit_dates, y=trend_projection.fit_values,
+            mode="lines", name="Trend projection (fit)", line=dict(width=1.5, color=color),
+        ),
+        row=row, col=1,
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=trend_projection.projection_dates, y=trend_projection.projection_values,
+            mode="lines", name="Trend projection (forecast)", line=dict(width=1.5, color=color, dash="dash"),
+        ),
+        row=row, col=1,
+    )
+
+
+def _add_swing_trendlines(fig: go.Figure, swing_trendlines: list[SwingTrendline], row: int) -> None:
+    """`core.trendlines.find_swing_trendlines`'s output -- one line per
+    trendline, extended forward to the chart's last bar. Support draws green
+    and resistance red, matching this file's `_LEVEL_DIRECTION_COLORS`
+    convention (support is where you'd look to go long). Either can slope
+    in either direction -- see that module's docstring.
+    """
+    for line in swing_trendlines:
+        color = _LEVEL_DIRECTION_COLORS.get("long" if line.kind == "support" else "short", "#666666")
+        fig.add_trace(
+            go.Scatter(
+                x=[line.start_date, line.end_date], y=[line.start_price, line.end_price],
+                mode="lines", name=f"{line.kind.capitalize()} trendline", line=dict(width=1.5, color=color),
+            ),
+            row=row, col=1,
+        )
+
+
+@dataclass(kw_only=True)
+class TradeMarker:
+    """One executed trade, positioned at the price it actually filled at.
+
+    A rendering input contract rather than a domain model -- `core` stays
+    independent of `portfolio`, so `dashboard_api.chart_service` maps the
+    ledger's rows onto this.
+    """
+    date: object
+    side: str  # "BUY" | "SELL"
+    shares: float
+    price: float
+
+
+_TRADE_COLORS = {"BUY": _LEVEL_DIRECTION_COLORS["long"], "SELL": _LEVEL_DIRECTION_COLORS["short"]}
+
+
+def _add_trade_markers(fig: go.Figure, df: pd.DataFrame, trades: list[TradeMarker], row: int) -> None:
+    """Your own executed buys/sells on the price panel: a triangle at the
+    fill price, labelled with the share count.
+
+    Placed at the fill price rather than at the candle's close, so a fill
+    that landed badly inside the bar's range is visible as exactly that.
+
+    Each trade is snapped to the nearest bar on the chart. Trade dates are
+    plain dates while an intraday chart's index is timestamps, so an
+    unsnapped date lands at midnight -- inside the overnight gap that
+    `_apply_rangebreaks` compresses away, which would hide the marker
+    entirely. Trades outside the loaded window are dropped by the caller.
+    """
+    if not trades or df.empty:
+        return
+
+    index = pd.DatetimeIndex(df.index)
+    # OHLCV bars carry an exchange timezone while a ledger's trade_date is a
+    # plain date, and pandas refuses to compare the two. Snap against a naive
+    # copy, then plot the index's own (possibly tz-aware) value.
+    lookup = index.tz_localize(None) if index.tz is not None else index
+
+    buckets: dict[str, list[tuple]] = {"BUY": [], "SELL": []}
+    for trade in trades:
+        side = trade.side.upper()
+        if side not in buckets:
+            continue
+        stamp = pd.Timestamp(trade.date)
+        if stamp.tzinfo is not None:
+            stamp = stamp.tz_localize(None)
+        position = lookup.get_indexer([stamp], method="nearest")[0]
+        if position < 0:
+            continue
+        buckets[side].append((index[position], float(trade.price), float(trade.shares)))
+
+    for side, points in buckets.items():
+        if not points:
+            continue
+        buy = side == "BUY"
+        fig.add_trace(
+            go.Scatter(
+                x=[x for x, _, _ in points],
+                y=[y for _, y, _ in points],
+                mode="markers+text",
+                text=[f"{shares:g}" for _, _, shares in points],
+                # Buys sit under the fill, sells above it, so a round trip on
+                # neighbouring bars doesn't stack two labels on one point.
+                textposition="bottom center" if buy else "top center",
+                textfont=dict(size=9, color=_TRADE_COLORS[side]),
+                marker=dict(
+                    size=11,
+                    color=_TRADE_COLORS[side],
+                    symbol="triangle-up" if buy else "triangle-down",
+                    line=dict(width=1, color="#ffffff"),
+                ),
+                name=f"{side.capitalize()} ({len(points)})",
+                customdata=[shares for _, _, shares in points],
+                hovertemplate=f"{side.capitalize()} %{{customdata:g}} @ %{{y:.4f}}<extra></extra>",
+            ),
+            row=row, col=1,
+        )
+
+
+# Candlestick patterns (see core.patterns.candlestick_patterns). Bullish
+# draws green and bearish red, reusing the repo's existing direction pair.
+_PATTERN_COLORS = {"bullish": _LEVEL_DIRECTION_COLORS["long"], "bearish": _LEVEL_DIRECTION_COLORS["short"]}
+# Same idea as _ZONE_STRENGTH_OPACITY: the detector's own strength grading
+# drives how solid the box reads, so a Marubozu doesn't shout as loudly as
+# a Morning Star.
+_PATTERN_STRENGTH_OPACITY = {"weak": 0.10, "moderate": 0.18, "strong": 0.30}
+# Only the most recent N hits get a text label. Boxes are cheap to overlay
+# but text is not: a common pattern fires dozens of times across a window
+# (48 Spinning Tops on one 265-bar chart), and the labels then collide into
+# an unreadable stripe. Everything keeps its box, and the hover trace below
+# names every occurrence regardless of whether it was labelled.
+_PATTERN_LABEL_LIMIT = 10
+
+
+def _add_candlestick_patterns(
+    fig: go.Figure, df: pd.DataFrame, patterns: list[PatternResult], row: int,
+) -> None:
+    """Bounding box per detected pattern, spanning its own candles wick to
+    wick, plus a label on the most recent few and a hover marker on all.
+
+    Boxes are `add_shape` rects rather than a filled Scatter -- the latter
+    renders a spurious diagonal once `_apply_rangebreaks` is applied (see
+    `_add_trend_matrix_trailing_stop`). `layer="below"` keeps the candles
+    readable on top, matching every other zone renderer here.
+    """
+    if not patterns:
+        return
+
+    # Half a bar of padding either side, so the box encloses the outer edges
+    # of its first and last candle instead of stopping at their centres.
+    index = pd.DatetimeIndex(df.index)
+    pad = (pd.Series(index).diff().median() / 2) if len(index) >= 2 else pd.Timedelta(0)
+
+    labelled = set()
+    for hit in sorted(patterns, key=lambda p: p.date, reverse=True)[:_PATTERN_LABEL_LIMIT]:
+        labelled.add((hit.date, hit.pattern_name))
+
+    buckets: dict[str, list[PatternResult]] = {"bullish": [], "bearish": []}
+    for hit in patterns:
+        color = _PATTERN_COLORS.get(hit.signal_type)
+        if color is None:
+            continue  # neutral patterns aren't surfaced as chart overlays
+        indices = hit.candle_indices or []
+        if not indices:
+            continue
+        start, end = indices[0], indices[-1]
+        if start < 0 or end >= len(df):
+            continue
+
+        span = df.iloc[start:end + 1]
+        top, bottom = float(span["high"].max()), float(span["low"].min())
+        fig.add_shape(
+            type="rect",
+            x0=index[start] - pad, x1=index[end] + pad, y0=bottom, y1=top,
+            fillcolor=color,
+            opacity=_PATTERN_STRENGTH_OPACITY.get(hit.strength, 0.18),
+            line=dict(color=color, width=1.0),
+            layer="below",
+            row=row, col=1,
+        )
+
+        if (hit.date, hit.pattern_name) in labelled:
+            # Bullish reads from below the box, bearish from above, so text
+            # never lands on the candles it describes.
+            above = hit.signal_type == "bearish"
+            fig.add_annotation(
+                x=index[start] + (index[end] - index[start]) / 2,
+                y=top if above else bottom,
+                text=hit.pattern_name,
+                showarrow=False,
+                xanchor="center",
+                yanchor="bottom" if above else "top",
+                yshift=_LABEL_CLEARANCE_PX if above else -_LABEL_CLEARANCE_PX,
+                font=dict(color=color, size=9),
+                row=row, col=1,
+            )
+
+        buckets[hit.signal_type].append(hit)
+
+    # Shapes carry neither hover nor a legend entry, so a near-invisible
+    # marker per hit gives every pattern -- labelled or not -- a name on
+    # hover and a clickable legend toggle. Same device as `_add_swings`.
+    for signal, hits in buckets.items():
+        if not hits:
+            continue
+        fig.add_trace(
+            go.Scatter(
+                x=[h.date for h in hits],
+                y=[float(df["high"].iloc[h.candle_indices[-1]]) for h in hits],
+                mode="markers",
+                marker=dict(size=6, color=_PATTERN_COLORS[signal], opacity=0.35, symbol="square"),
+                text=[h.pattern_name for h in hits],
+                name=f"{signal.capitalize()} pattern",
+                hovertemplate="%{text}<extra></extra>",
+            ),
+            row=row, col=1,
+        )
+
+
+# ---------------------------------------------------------------------------
+# LuxAlgo "Smart Money Concepts" -- see core.smc_luxalgo for the detection
+# side. Colors below are the source script's own defaults.
+# ---------------------------------------------------------------------------
+_SMC_BULLISH_COLOR = "#089981"
+_SMC_BEARISH_COLOR = "#F23645"
+_SMC_INTERNAL_OB_COLORS = {"bullish": "#3179f5", "bearish": "#f77c80"}
+_SMC_SWING_OB_COLORS = {"bullish": "#1848cc", "bearish": "#b22833"}
+_SMC_FVG_COLORS = {"bullish": "#00ff68", "bearish": "#ff0008"}
+_SMC_ZONE_COLORS = {"premium": "#F23645", "discount": "#089981", "equilibrium": "#878b94"}
+
+
+def _add_smc_structure(fig: go.Figure, events: list[SmcEvent], row: int, *, internal: bool) -> None:
+    """Internal (dashed) or swing (solid) structure BOS/ChoCH -- same
+    continuation-vs-reversal labeling as `_add_events`, just fed by
+    `core.smc_luxalgo.detect_structure_events` instead.
+    """
+    dash = "dash" if internal else "solid"
+    for e in events:
+        color = _SMC_BULLISH_COLOR if e.direction == "bullish" else _SMC_BEARISH_COLOR
+        fig.add_shape(
+            type="line", x0=e.level_date, x1=e.date, y0=e.price, y1=e.price,
+            line=dict(color=color, dash=dash, width=1 if internal else 1.3), row=row, col=1,
+        )
+        midpoint = e.level_date + (e.date - e.level_date) / 2
+        fig.add_annotation(
+            x=midpoint, y=e.price, text=e.label, showarrow=False,
+            xanchor="center", yanchor="bottom" if e.direction == "bullish" else "top",
+            yshift=_LABEL_CLEARANCE_PX if e.direction == "bullish" else -_LABEL_CLEARANCE_PX,
+            font=dict(color=color, size=9 if internal else 10), row=row, col=1,
+        )
+
+
+def _add_smc_order_blocks(fig: go.Figure, blocks: list[SmcOrderBlock], row: int, *, internal: bool) -> None:
+    """Internal/swing order block boxes -- LuxAlgo anchors each to the
+    single most-extreme candle across the whole impulse leg (see
+    `core.smc_luxalgo.find_order_blocks`), unlike `core.pd_array`'s "last
+    opposite candle" rule, and always extends to the chart's last bar
+    until mitigated (mitigated blocks are dropped outright, not faded).
+    """
+    colors = _SMC_INTERNAL_OB_COLORS if internal else _SMC_SWING_OB_COLORS
+    for b in blocks:
+        color = colors[b.bias]
+        fig.add_shape(
+            type="rect", x0=b.start_date, x1=b.end_date, y0=b.bottom, y1=b.top,
+            fillcolor=color, opacity=0.20, line_width=0, layer="below", row=row, col=1,
+        )
+
+
+# Resting buyside/sellside liquidity (see core.liquidity). Colour follows
+# the EQH/EQL pairing already used by `_add_smc_equal_highs_lows`: buyside
+# sits ABOVE price and is where a rally runs out, so it takes the bearish
+# red; sellside takes the bullish green. The names read backwards against
+# that -- "buyside" is red -- but matching every other level overlay in this
+# file matters more than matching the word.
+_LIQUIDITY_COLORS = {"buyside": _SMC_BEARISH_COLOR, "sellside": _SMC_BULLISH_COLOR}
+_LIQUIDITY_LABELS = {"buyside": "BSL", "sellside": "SSL"}
+
+
+def _add_liquidity_levels(fig: go.Figure, levels: list[LiquidityLevel], x1, row: int) -> None:
+    """Resting liquidity as a horizontal line per level, and swept liquidity
+    faded and stopped at the bar that took it.
+
+    Same terminate-vs-project shape as `_add_trend_matrix_targets`: a level
+    still resting runs to `x1` (the chart's last bar) because those orders
+    are still sitting there; a swept one stops at its sweep bar. Drawn with
+    `add_shape` rather than `add_hline`, which would span the full x-domain
+    and draw the level back before the swing that created it.
+
+    Line width carries `pool_size` -- stops stack at a double top, so a
+    multi-swing pool is a fatter target. A level taken by a close through
+    fades further than one merely wicked: the wick left the level defended,
+    the close spent it.
+    """
+    for level in levels:
+        color = _LIQUIDITY_COLORS[level.side]
+        fig.add_shape(
+            type="line",
+            x0=level.start_date, x1=level.end_date, y0=level.price, y1=level.price,
+            line=dict(
+                color=color,
+                dash="solid" if not level.swept else "dot",
+                width=min(1.0 + 0.6 * level.pool_size, 3.0),
+            ),
+            opacity=1.0 if not level.swept else (0.35 if level.swept_kind == "wick" else 0.2),
+            row=row, col=1,
+        )
+
+        # Only resting levels are labelled. Swept ones are history, and their
+        # right edge sits mid-chart where a label would land on the candles.
+        if level.swept:
+            continue
+        text = _LIQUIDITY_LABELS[level.side]
+        if level.pool_size > 1:
+            text += f" x{level.pool_size}"
+        fig.add_annotation(
+            x=x1, y=level.price, text=text, showarrow=False,
+            xanchor="left", yanchor="middle",
+            # Nudged clear of the MTF / previous-week / strong-weak labels,
+            # which all sit at this same right edge.
+            xshift=28,
+            font=dict(color=color, size=9), row=row, col=1,
+        )
+
+
+def _add_smc_equal_highs_lows(fig: go.Figure, levels: list[SmcEqualLevel], row: int) -> None:
+    """Dotted line connecting two near-equal same-type pivots, labeled
+    EQH/EQL -- a liquidity-pool marker.
+    """
+    for lvl in levels:
+        is_high = lvl.type == "EQH"
+        color = _SMC_BEARISH_COLOR if is_high else _SMC_BULLISH_COLOR
+        fig.add_shape(
+            type="line", x0=lvl.first_date, x1=lvl.second_date, y0=lvl.first_price, y1=lvl.second_price,
+            line=dict(color=color, dash="dot", width=1), row=row, col=1,
+        )
+        fig.add_annotation(
+            x=lvl.second_date, y=lvl.second_price, text=lvl.type, showarrow=False,
+            xanchor="left", yanchor="bottom" if is_high else "top",
+            yshift=_LABEL_CLEARANCE_PX if is_high else -_LABEL_CLEARANCE_PX,
+            font=dict(color=color, size=9), row=row, col=1,
+        )
+
+
+def _add_smc_fair_value_gaps(fig: go.Figure, gaps: list[SmcFairValueGap], row: int) -> None:
+    for gap in gaps:
+        color = _SMC_FVG_COLORS[gap.bias]
+        fig.add_shape(
+            type="rect", x0=gap.start_date, x1=gap.end_date, y0=gap.bottom, y1=gap.top,
+            fillcolor=color, opacity=0.12 if gap.filled else 0.30, line_width=0, layer="below", row=row, col=1,
+        )
+
+
+_SMC_MTF_LABELS = {"D": ("PDH", "PDL"), "W": ("PWH", "PWL"), "M": ("PMH", "PML")}
+_SMC_MTF_COLOR = "#2157f3"
+
+
+def _add_smc_mtf_levels(fig: go.Figure, levels: dict[str, SmcPriorPeriodLevel], x1, row: int) -> None:
+    """Prior fully-completed Day/Week/Month high/low, projected forward --
+    "PDH/PDL" etc. per the source script's own labels.
+    """
+    for period, level in levels.items():
+        high_label, low_label = _SMC_MTF_LABELS[period]
+        for y, text in ((level.high, high_label), (level.low, low_label)):
+            fig.add_shape(
+                type="line", x0=level.period_end, x1=x1, y0=y, y1=y,
+                line=dict(color=_SMC_MTF_COLOR, dash="solid", width=1), row=row, col=1,
+            )
+            fig.add_annotation(
+                x=x1, y=y, text=text, showarrow=False, xanchor="left", yanchor="middle",
+                font=dict(color=_SMC_MTF_COLOR, size=9), row=row, col=1,
+            )
+
+
+def _add_smc_strong_weak(
+    fig: go.Figure, top: SmcStrongWeakLevel | None, bottom: SmcStrongWeakLevel | None, x1, row: int,
+) -> None:
+    for level in (top, bottom):
+        if level is None:
+            continue
+        is_high = level.type == "H"
+        color = _SMC_BEARISH_COLOR if is_high else _SMC_BULLISH_COLOR
+        fig.add_shape(
+            type="line", x0=level.date, x1=x1, y0=level.price, y1=level.price,
+            line=dict(color=color, dash="solid", width=1), row=row, col=1,
+        )
+        fig.add_annotation(
+            x=x1, y=level.price, text=level.label, showarrow=False,
+            xanchor="left", yanchor="bottom" if is_high else "top",
+            yshift=_LABEL_CLEARANCE_PX if is_high else -_LABEL_CLEARANCE_PX,
+            font=dict(color=color, size=9), row=row, col=1,
+        )
+
+
+def _add_smc_premium_discount_zones(fig: go.Figure, zones: list[SmcZone], x1, row: int) -> None:
+    """Premium/Discount/Equilibrium *thin bands* -- see
+    `core.smc_luxalgo.compute_premium_discount_zones` for why these are
+    much narrower than `_add_pd_zone`'s classic 50/50 split.
+    """
+    for zone in zones:
+        color = _SMC_ZONE_COLORS[zone.kind]
+        fig.add_shape(
+            type="rect", x0=zone.start_date, x1=x1, y0=zone.bottom, y1=zone.top,
+            fillcolor=color, opacity=0.20, line_width=0, layer="below", row=row, col=1,
+        )
+        fig.add_annotation(
+            x=zone.start_date + (x1 - zone.start_date) / 2, y=zone.label_price, text=zone.kind.capitalize(),
+            showarrow=False, xanchor="center", yanchor="middle",
+            font=dict(color=color, size=10), row=row, col=1,
+        )
+
+
+def _add_pd_zone(fig: go.Figure, dealing_range: DealingRange, x0, x1, row: int, eq_band_frac: float = 0.06) -> None:
+    """Premium (red, upper half of the dealing range) / Discount (blue,
+    lower half) / Equilibrium (gray band, not just a line) zones, labeled
+    center-of-band rather than right-edge-anchored -- matches the reference
+    SMC-style chart's solid, centrally-labeled band convention.
+    """
+    high, low, eq = dealing_range.high, dealing_range.low, dealing_range.equilibrium
+    span = high - low
+    eq_half_band = (span * eq_band_frac / 2) if span > 0 else 0.0
+    eq_top, eq_bottom = eq + eq_half_band, eq - eq_half_band
+
     fig.add_shape(
-        type="rect", x0=x0, x1=x1, y0=dealing_range.equilibrium, y1=dealing_range.high,
-        fillcolor="red", opacity=0.06, line_width=0, layer="below", row=row, col=1,
+        type="rect", x0=x0, x1=x1, y0=eq_top, y1=high,
+        fillcolor="#e35d6a", opacity=0.12, line_width=0, layer="below", row=row, col=1,
     )
     fig.add_shape(
-        type="rect", x0=x0, x1=x1, y0=dealing_range.low, y1=dealing_range.equilibrium,
-        fillcolor="green", opacity=0.06, line_width=0, layer="below", row=row, col=1,
+        type="rect", x0=x0, x1=x1, y0=low, y1=eq_bottom,
+        fillcolor="#4a90d9", opacity=0.12, line_width=0, layer="below", row=row, col=1,
     )
     fig.add_shape(
-        type="line", x0=x0, x1=x1, y0=dealing_range.equilibrium, y1=dealing_range.equilibrium,
-        line=dict(color="gray", dash="dot", width=1), row=row, col=1,
+        type="rect", x0=x0, x1=x1, y0=eq_bottom, y1=eq_top,
+        fillcolor="#9e9e9e", opacity=0.20, line_width=0, layer="below", row=row, col=1,
     )
+
+    x_center = x0 + (x1 - x0) / 2
     for y, text, color in (
-        (dealing_range.high, "Premium", "firebrick"),
-        (dealing_range.low, "Discount", "seagreen"),
-        (dealing_range.equilibrium, "EQ", "gray"),
+        ((high + eq_top) / 2, "Premium", "#c0392b"),
+        ((low + eq_bottom) / 2, "Discount", "#2e6da4"),
+        (eq, "Equilibrium", "#666666"),
     ):
         fig.add_annotation(
-            x=x1, y=y, text=text, showarrow=False, xanchor="right", yanchor="bottom",
-            font=dict(color=color, size=10), row=row, col=1,
+            x=x_center, y=y, text=text, showarrow=False, xanchor="center", yanchor="middle",
+            font=dict(color=color, size=11), row=row, col=1,
+        )
+
+
+def _add_weekly_high_low(fig: go.Figure, weekly_high_low, x1, row: int) -> None:
+    """Previous Week High/Low (PWH/PWL): horizontal reference lines from the
+    end of that completed week to the chart's right edge, labeled there.
+    """
+    for y, text in ((weekly_high_low.high, "PWH"), (weekly_high_low.low, "PWL")):
+        fig.add_shape(
+            type="line", x0=weekly_high_low.week_end, x1=x1, y0=y, y1=y,
+            line=dict(color="#3366cc", dash="solid", width=1.2), row=row, col=1,
+        )
+        fig.add_annotation(
+            x=x1, y=y, text=text, showarrow=False, xanchor="left", yanchor="middle",
+            font=dict(color="#3366cc", size=10), row=row, col=1,
         )
 
 
@@ -130,7 +906,173 @@ def _add_fvgs(fig: go.Figure, fvgs: list[FairValueGap], row: int) -> None:
         )
 
 
-def _add_volume(fig: go.Figure, df: pd.DataFrame, row: int) -> None:
+_ZONE_STRENGTH_OPACITY = {"weak": 0.10, "balanced": 0.18, "high": 0.28, "strong": 0.40}
+
+
+def _add_pd_array_zones(fig: go.Figure, zones: list[PDArrayZone], kind: str, row: int) -> None:
+    """Generic renderer for any non-FVG `core.pd_array` zone kind (Order
+    Blocks, Breaker Blocks, Mitigation Blocks, Unicorn, OB+FVG Confluence,
+    NDOG, NWOG, Volume-Weighted Order Block) -- the Plotly counterpart of
+    `pd_array.py`'s own matplotlib-side `plot_zones_on_axis`, sharing its
+    `ZONE_STYLES` dict so box colors match between the two renderers.
+
+    Zones carrying a `strength` tier (Order Blocks, Breaker Blocks -- see
+    `pd_array.classify_zone_strength`) are drawn more or less opaque by
+    tier, matching the lesson's "a small Strong zone can be far more
+    meaningful than a large Weak one" -- size on the chart is unaffected,
+    only visual weight. Zone kinds without a strength tier fall back to the
+    previous flat opacity.
+    """
+    style = ZONE_STYLES[kind]
+    dash = _MPL_TO_PLOTLY_DASH.get(style["linestyle"], "solid")
+    for z in zones:
+        color = style[z.type]
+        base_opacity = _ZONE_STRENGTH_OPACITY.get(getattr(z, "strength", None), 0.18)
+        opacity = base_opacity * (0.5 if z.filled else 1.0)
+        fig.add_shape(
+            type="rect", x0=z.start_date, x1=z.end_date, y0=z.bottom, y1=z.top,
+            fillcolor=color, opacity=opacity,
+            line=dict(color=color, dash=dash, width=1.0), layer="below",
+            row=row, col=1,
+        )
+
+
+def _add_trade_levels(fig: go.Figure, levels: list, row: int) -> None:
+    """Render `vp_playbook` `TradeLevel`s as horizontal dashed lines labeled
+    by `setup_kind` (+ confluences, if any) -- the Plotly counterpart of
+    `scanning.charts.plot_levels_on_axis`.
+    """
+    for level in levels:
+        color = _LEVEL_DIRECTION_COLORS.get(level.direction, "#666666")
+        label = level.setup_kind + (f" ({'+'.join(level.confluences)})" if level.confluences else "")
+        fig.add_hline(
+            y=level.price, line=dict(color=color, dash="dash", width=1.0),
+            annotation_text=label, annotation_position="right",
+            annotation_font=dict(size=9, color=color), row=row, col=1,
+        )
+
+
+def _add_volume_profile(fig: go.Figure, profile, df_index, row: int, max_width_frac: float = 0.15) -> None:
+    """Render a `core.volume_profile.VolumeProfile` as a horizontal bin
+    histogram hugging the right edge of the visible date range (bar width
+    proportional to bin volume, relative to the heaviest bin) plus
+    POC/VAH/VAL lines. No existing Plotly rendering of `VolumeProfile` to
+    port from -- `volume_profile.py`'s own `plot_volume_profile_on_axis` is
+    matplotlib-only; this is a new visual convention for the Plotly chart,
+    not a port of that function.
+    """
+    if not profile.bins:
+        return
+
+    max_vol = max(b.volume for b in profile.bins) or 1.0
+    total_span = df_index[-1] - df_index[0]
+    right_edge = df_index[-1]
+
+    for b in profile.bins:
+        if b.volume <= 0:
+            continue
+        width_frac = (b.volume / max_vol) * max_width_frac
+        fig.add_shape(
+            type="rect", x0=right_edge - total_span * width_frac, x1=right_edge, y0=b.low, y1=b.high,
+            fillcolor="#4682b4", opacity=0.35, line_width=0, layer="below", row=row, col=1,
+        )
+
+    for y, text, color in (
+        (profile.poc_price, "POC", "#b8860b"),
+        (profile.vah, "VAH", "#4682b4"),
+        (profile.val, "VAL", "#4682b4"),
+    ):
+        fig.add_hline(
+            y=y, line=dict(color=color, dash="dot", width=1.2),
+            annotation_text=text, annotation_position="left", row=row, col=1,
+        )
+
+
+def _add_embedded_volume_profile(fig: go.Figure, profile, x0, x1, row: int, max_width_frac: float = 0.6) -> None:
+    """Render a Volume Profile as a bin histogram anchored *inside* a given
+    setup window's own bounding box (`x0`-`x1`) rather than hugging the
+    chart's right edge like `_add_volume_profile` -- shows an order-block-
+    style setup's internal volume distribution.
+
+    This is a best-effort interpretation of an ambiguous element in a
+    reference screenshot (a striped box inside a setup window) that wasn't
+    precisely identifiable -- not a guaranteed exact visual match.
+    """
+    if not profile.bins:
+        return
+    max_vol = max(b.volume for b in profile.bins) or 1.0
+    span = x1 - x0
+
+    for b in profile.bins:
+        if b.volume <= 0:
+            continue
+        width_frac = (b.volume / max_vol) * max_width_frac
+        fig.add_shape(
+            type="rect", x0=x0, x1=x0 + span * width_frac, y0=b.low, y1=b.high,
+            fillcolor="#4682b4", opacity=0.4, line=dict(color="#2c5f8a", width=0.5),
+            layer="below", row=row, col=1,
+        )
+
+
+def apply_crosshair(fig: go.Figure) -> None:
+    """Horizontal half of the crosshair: a spike line on whichever panel
+    the cursor is over, spanning that panel's own width. `spikesnap
+    ="cursor"` tracks the mouse continuously rather than jumping between
+    data points, so it reads as a real crosshair rather than a highlighted
+    bar.
+
+    The vertical half is deliberately NOT done here: Plotly's own x-axis
+    spike (even with `spikemode="across"`) is confined to the one subplot
+    row it belongs to, not the other stacked panels -- `matches`-linking
+    the x-axes (from `shared_xaxes=True`) only synchronizes pan/zoom, not
+    hover/spike rendering across rows. A vertical line that actually spans
+    every stacked subchart needs a `yref="paper"` shape redrawn on each
+    hover event, which only the frontend can do (see `ChartView.tsx`'s
+    `onHover`/`onUnhover`) -- so every figure this builds is deliberately
+    left with no vertical spike of its own for the frontend to add one
+    uniformly, single-panel or multi-panel alike.
+    """
+    fig.update_yaxes(
+        showspikes=True, spikemode="across", spikesnap="cursor",
+        spikecolor="rgba(120, 120, 120, 0.6)", spikethickness=1, spikedash="solid",
+    )
+
+
+def _apply_rangebreaks(fig: go.Figure, df: pd.DataFrame) -> None:
+    """Hide weekends (every market this repo charts -- US, ASX -- is closed
+    Sat/Sun) and, for intraday bars, the overnight gap between one session's
+    close and the next session's open. Without this, Plotly's date/time axis
+    allocates x-axis space proportional to real calendar time, so non-trading
+    hours show up as a long flat stretch instead of being compressed away.
+
+    Session hours are read off the fetched data itself (the min/max bar time
+    actually seen) rather than hardcoded to one market's hours, since this
+    repo routes NASDAQ and ASX symbols (different sessions) through the same
+    chart-building code.
+    """
+    if df.empty:
+        return
+
+    breaks: list[dict] = [dict(bounds=["sat", "mon"])]
+
+    distinct_times = set(df.index.time)
+    if len(distinct_times) > 1:  # intraday bars -- daily bars share one fixed time
+        session_start = min(distinct_times)
+        session_end = max(distinct_times)
+        start_hour = session_start.hour + session_start.minute / 60
+        end_hour = session_end.hour + session_end.minute / 60
+        if start_hour or end_hour:
+            breaks.append(dict(bounds=[end_hour, start_hour], pattern="hour"))
+
+    fig.update_xaxes(rangebreaks=breaks)
+
+
+def _add_volume(fig: go.Figure, df: pd.DataFrame, row: int, *, stepped: bool = False) -> None:
+    """Per-bar traded Volume, colored by that bar's own candle direction.
+
+    `stepped` is accepted (not used) only for a uniform renderer signature
+    with the line-based sub-charts -- a Bar trace has no line shape to set.
+    """
     colors = ["#26a69a" if c >= o else "#ef5350" for o, c in zip(df["open"], df["close"])]
     fig.add_trace(
         go.Bar(x=df.index, y=df["volume"], marker_color=colors, name="Volume", showlegend=False),
@@ -138,14 +1080,110 @@ def _add_volume(fig: go.Figure, df: pd.DataFrame, row: int) -> None:
     )
 
 
-def _add_rsi(fig: go.Figure, df: pd.DataFrame, row: int) -> None:
+def _add_rsi(fig: go.Figure, df: pd.DataFrame, row: int, *, stepped: bool = False) -> None:
+    xs, ys = _line_xy_with_session_breaks(df, "rsi14")
     fig.add_trace(
-        go.Scatter(x=df.index, y=df["rsi14"], mode="lines", name="RSI(14)", line=dict(color="#7f7f7f")),
+        go.Scatter(
+            x=xs, y=ys, mode="lines", name="RSI(14)",
+            line=dict(color="#7f7f7f", shape="hv" if stepped else "linear"),
+        ),
         row=row, col=1,
     )
     fig.add_hline(y=70, line=dict(color="red", dash="dot", width=1), row=row, col=1)
     fig.add_hline(y=30, line=dict(color="green", dash="dot", width=1), row=row, col=1)
     fig.update_yaxes(range=[0, 100], row=row, col=1)
+
+
+def _add_macd(fig: go.Figure, df: pd.DataFrame, row: int, *, stepped: bool = False) -> None:
+    """MACD sub-panel: histogram (macd - signal) plus the MACD and signal
+    lines -- same three `core.indicators.macd` columns (`macd`, `macd_signal`,
+    `macd_hist`) and color convention as analyze.py's matplotlib version.
+    """
+    # Histogram bars don't connect to their neighbors, so they don't need
+    # the session-break treatment -- only the MACD/Signal lines do.
+    hist_colors = ["#26a69a" if v >= 0 else "#ef5350" for v in df["macd_hist"]]
+    fig.add_trace(
+        go.Bar(x=df.index, y=df["macd_hist"], marker_color=hist_colors, name="MACD Hist", showlegend=False),
+        row=row, col=1,
+    )
+    macd_xs, macd_ys = _line_xy_with_session_breaks(df, "macd")
+    fig.add_trace(
+        go.Scatter(
+            x=macd_xs, y=macd_ys, mode="lines", name="MACD",
+            line=dict(color="#1f77b4", width=1.2, shape="hv" if stepped else "linear"),
+        ),
+        row=row, col=1,
+    )
+    signal_xs, signal_ys = _line_xy_with_session_breaks(df, "macd_signal")
+    fig.add_trace(
+        go.Scatter(
+            x=signal_xs, y=signal_ys, mode="lines", name="Signal",
+            line=dict(color="#ff7f0e", width=1.2, shape="hv" if stepped else "linear"),
+        ),
+        row=row, col=1,
+    )
+    fig.add_hline(y=0, line=dict(color="gray", dash="dot", width=1), row=row, col=1)
+
+
+def _add_volume_delta_panel(fig: go.Figure, df: pd.DataFrame, row: int, *, stepped: bool = False) -> None:
+    """Per-bar Volume Delta (`core.indicators.volume_delta`) as a bar
+    histogram, green above zero (net buying) / red below (net selling).
+
+    `stepped` is accepted (not used) only for a uniform renderer signature
+    with the line-based sub-charts -- a Bar trace has no line shape to set.
+    """
+    colors = ["#26a69a" if v >= 0 else "#ef5350" for v in df["volume_delta"]]
+    fig.add_trace(
+        go.Bar(x=df.index, y=df["volume_delta"], marker_color=colors, name="Volume Delta", showlegend=False),
+        row=row, col=1,
+    )
+    fig.add_hline(y=0, line=dict(color="gray", dash="dot", width=1), row=row, col=1)
+
+
+def _add_cvd_panel(fig: go.Figure, df: pd.DataFrame, row: int, *, stepped: bool = False) -> None:
+    """Cumulative Volume Delta (`core.indicators.cumulative_volume_delta`)
+    as a line.
+
+    Deliberately a line, not the bar histogram Volume Delta uses above it.
+    CVD is a *running total*, so what carries meaning is its slope and its
+    divergence from price -- whether it grinds up while price stalls, say.
+    Drawn as bars from zero, every bar simply restates the same accumulated
+    figure, which reads as a solid block drifting off one edge of the panel
+    and says nothing per-bar.
+
+    Single-colored for the same reason: green/red-by-sign is right for
+    per-bar delta, but a cumulative total's sign only reflects where the
+    loaded window happens to start, so coloring by it implies a bullish or
+    bearish reading that isn't there. The zero line stays as the reference
+    for where the window began.
+
+    `stepped` gets the same treatment as the other line panels -- see
+    `_add_rsi` -- flattening each higher-timeframe bar when the series was
+    computed on a coarser interval than the chart's own.
+    """
+    xs, ys = _line_xy_with_session_breaks(df, "cvd")
+    fig.add_trace(
+        go.Scatter(
+            x=xs, y=ys, mode="lines", name="CVD", showlegend=False,
+            line=dict(width=1.4, color="#7e57c2", shape="hv" if stepped else "linear"),
+        ),
+        row=row, col=1,
+    )
+    fig.add_hline(y=0, line=dict(color="gray", dash="dot", width=1), row=row, col=1)
+
+
+# Bottom sub-chart panels, keyed by the id a caller passes in `subcharts`.
+# Each renderer trusts its required column(s) already exist on `df` -- the
+# caller (chart_service.py) only includes an id here once it has computed
+# the backing column(s) successfully, same "compute first, render whatever
+# exists" split as the SMA/EMA/VWAP overlays and the original RSI panel.
+_SUBCHART_RENDERERS = {
+    "volume": _add_volume,
+    "rsi": _add_rsi,
+    "macd": _add_macd,
+    "volume_delta": _add_volume_delta_panel,
+    "cvd": _add_cvd_panel,
+}
 
 
 def build_interactive_chart(
@@ -155,18 +1193,167 @@ def build_interactive_chart(
     events: list[StructureEvent] | None = None,
     dealing_range: DealingRange | None = None,
     fvgs: list[FairValueGap] | None = None,
+    zones: dict[str, list[PDArrayZone]] | None = None,
+    trade_levels: list | None = None,
+    volume_profile=None,
+    weekly_high_low=None,
+    swing_strengths: list | None = None,
+    structural_protection: list[str] | None = None,
+    swing_failure_patterns: list[SwingFailurePattern] | None = None,
+    entry_markers: list[tuple] | None = None,
+    embedded_volume_profiles: list[tuple] | None = None,
+    trend_matrix: TrendMatrixResult | None = None,
+    trend_matrix_show_stop: bool = True,
+    trend_projection: LinearTrendResult | None = None,
+    swing_trendlines: list[SwingTrendline] | None = None,
+    candlestick_patterns: list[PatternResult] | None = None,
+    trades: list[TradeMarker] | None = None,
+    liquidity_levels: list[LiquidityLevel] | None = None,
+    smc_internal_structure: list[SmcEvent] | None = None,
+    smc_swing_structure: list[SmcEvent] | None = None,
+    smc_internal_order_blocks: list[SmcOrderBlock] | None = None,
+    smc_swing_order_blocks: list[SmcOrderBlock] | None = None,
+    smc_equal_highs_lows: list[SmcEqualLevel] | None = None,
+    smc_fair_value_gaps: list[SmcFairValueGap] | None = None,
+    smc_mtf_levels: dict[str, SmcPriorPeriodLevel] | None = None,
+    smc_strong_weak: tuple | None = None,
+    smc_premium_discount_zones: list[SmcZone] | None = None,
+    subcharts: list[str] | None = None,
+    subcharts_stepped: bool = False,
     title: str | None = None,
 ) -> go.Figure:
-    """Build an interactive candlestick chart: price (+ any of sma20/sma50/
-    ema20/ema50/vwap/avwap already present as columns on `df`), volume, and
-    -- if `df["rsi14"]` is present -- an RSI panel, with the same market
-    structure (swings/BOS/ChoCH), premium/discount zone, and Fair Value Gap
-    annotations as analyze.py's static charts. Hover for OHLCV, drag to zoom,
-    double-click to reset, click legend entries to toggle traces.
+    """Build an interactive candlestick chart: price (+ any of sma10/sma30/
+    sma60/sma180/ema10/ema30/ema60/ema180/vwap/vwap_upper/vwap_lower/avwap/
+    bb_mid/bb_upper/bb_lower already present as columns on `df` -- see
+    `_OVERLAY_COLORS`), volume, and zero or more bottom sub-chart panels
+    (RSI, MACD, Volume Delta,
+    Cumulative Volume Delta, ...), with the same market structure (swings/
+    BOS/ChoCH), premium/discount zone, and Fair Value Gap annotations as
+    analyze.py's static charts. Hover for OHLCV, drag to zoom, double-click
+    to reset, click legend entries to toggle traces.
+
+    Args:
+        zones: additional `core.pd_array` zone kinds beyond FVG, keyed by
+            their `kind` string (e.g. `{"ob": [...], "vwob": [...]}`) -- see
+            `pd_array.ZONE_STYLES` for every recognized kind.
+        trade_levels: `vp_playbook` `TradeLevel`s (e.g. from
+            `strategies.registry.SETUP_REGISTRY[...].detect_fn`), drawn as
+            horizontal dashed lines labeled by `setup_kind` -- the same
+            convention as `scanning.charts.plot_levels_on_axis`.
+        volume_profile: a `core.volume_profile.VolumeProfile`, drawn as a
+            horizontal bin histogram hugging the chart's right edge plus
+            POC/VAH/VAL lines.
+        weekly_high_low: a `structure.WeeklyHighLow`, drawn as PWH/PWL
+            reference lines from the end of that week to the chart's right edge.
+        swing_strengths: `scanning.structure_ext.classify_swing_strength`'s
+            output, labeling each swing point Strong/Weak High/Low.
+        structural_protection: `structure.classify_structural_protection`'s
+            output (one label per entry in `swings`) -- a distinct "Strong/
+            Weak" signal from `swing_strengths` (structural protection, not
+            rejection aggression); requires `swings` to also be passed.
+        swing_failure_patterns: `structure.find_swing_failure_patterns`'
+            output, marked with a triangle at the sweeping candle's extreme
+            (solid once confirmed, hollow while not).
+        entry_markers: `(zone, pd_array.zone_entry_prices(df, zone))` tuples
+            -- marks each zone's aggressive ("A") / conservative ("C")
+            entry price just left of the zone.
+        embedded_volume_profiles: `(VolumeProfile, x0, x1)` tuples, one per
+            setup window (e.g. a Volume Accumulation/Rejection `TradeLevel`'s
+            own `window_start`/`window_end`) -- rendered as a volume-profile
+            histogram anchored inside that window's own bounding box.
+        trend_matrix: `trend_matrix.compute_trend_matrix`'s output -- a
+            faithful port of BigBeluga's "Market Structure Trend Matrix"
+            Pine indicator, a genuinely different market-structure model
+            from `swings`/`events` above (see that module's docstring).
+            Drawn as an overlay on the price panel: ChoCh flip lines/
+            labels, the ATR trailing stop (colored per active direction,
+            shaded to price), and the infinite target ladder.
+        trend_matrix_show_stop: hides just the trailing-stop line/fill
+            when False, keeping the flips and target ladder -- mirrors
+            the Pine source's own `showStop` input.
+        trend_projection: `core.indicators.linear_trend_projection`'s
+            output -- a linear-regression fit over the recent lookback
+            window (solid) plus its forward projection (dashed).
+        swing_trendlines: `core.trendlines.find_swing_trendlines`'s
+            output -- the longest valid up/down support/resistance
+            trendline(s) connecting swing points, extended to the chart's
+            last bar.
+        liquidity_levels: `core.liquidity.find_liquidity_levels`'s output
+            -- unswept swing highs/lows as standing buyside/sellside
+            liquidity, plus the recently swept ones faded.
+        trades: your own executed buys/sells for this symbol (see
+            `dashboard_api.chart_service`), drawn as triangles at the fill
+            price and labelled with the share count.
+        candlestick_patterns: `core.patterns.candlestick_patterns.
+            CandlestickPatternDetector.detect_all_patterns`' output, already
+            filtered to the patterns the caller asked for -- each drawn as a
+            bounding box over its own candles, green bullish / red bearish,
+            with the most recent few labelled.
+        smc_internal_structure, smc_swing_structure: `core.smc_luxalgo.
+            detect_structure_events`'s output for the internal (size=5)
+            and swing (size=`swings_length`, default 50) pivot mechanisms
+            respectively -- a distinct BOS/ChoCH model from `events`
+            above (LuxAlgo's "leg" pivots, not a symmetric fractal).
+            Internal draws dashed, swing draws solid.
+        smc_internal_order_blocks, smc_swing_order_blocks: `core.
+            smc_luxalgo.find_order_blocks`'s output for each structure
+            level -- anchored to the single most-extreme candle across
+            the whole impulse leg, unlike `zones["ob"]`'s "last opposite
+            candle" rule.
+        smc_equal_highs_lows: `core.smc_luxalgo.find_equal_highs_lows`'s
+            output -- dotted EQH/EQL connectors.
+        smc_fair_value_gaps: `core.smc_luxalgo.find_fair_value_gaps`'s
+            output -- a stricter, auto-thresholded FVG variant, distinct
+            from `fvgs` above.
+        smc_mtf_levels: `{"D"/"W"/"M": core.smc_luxalgo.
+            SmcPriorPeriodLevel}` -- prior-period high/low projected
+            forward, labeled PDH/PDL, PWH/PWL, PMH/PML.
+        smc_strong_weak: `core.smc_luxalgo.compute_strong_weak_high_low`'s
+            `(top, bottom)` tuple -- a single current snapshot, not a
+            historical series.
+        smc_premium_discount_zones: `core.smc_luxalgo.
+            compute_premium_discount_zones`'s output -- thin bands at the
+            extremes and midpoint, a very different convention from
+            `dealing_range`'s classic 50/50 split.
+        subcharts: ordered list of bottom-panel ids to add below Price --
+            any of "volume", "rsi", "macd", "volume_delta", "cvd" (see
+            `_SUBCHART_RENDERERS`). Each one's backing column(s) must
+            already be on `df` (`core.indicators.rsi`/`macd`/
+            `volume_delta`/`cumulative_volume_delta`; "volume" just needs
+            `df["volume"]`, always present) -- this function only renders,
+            it doesn't compute.
+            Backward-compat: `None` (the default -- existing callers like
+            `screener/ui/app.py` never pass this) means "Volume only", the
+            traditional always-on panel. An explicit list (including `[]`)
+            is followed exactly -- e.g. the dashboard passing `[]` means no
+            sub-charts at all, not even Volume. Either way, if "rsi" isn't
+            requested but `df["rsi14"]` is present anyway (another
+            backward-compat case), an RSI panel is still added.
+        subcharts_stepped: True when the sub-chart columns were computed on
+            a *different* timeframe than `df` itself and forward-filled
+            onto `df`'s bars (see `dashboard_api.chart_service.build_chart`'s
+            `indicator_ktype`) -- draws RSI/MACD/Signal/CVD as a step line
+            (flat until the next higher-timeframe bar closes, then a sharp
+            jump) instead of a diagonal interpolation between repeated
+            values, matching TradingView's "indicator on a higher
+            timeframe" convention. Ignored when `subcharts` was computed on
+            `df`'s own timeframe (the default).
     """
-    has_rsi = "rsi14" in df.columns and df["rsi14"].notna().any()
-    rows = 3 if has_rsi else 2
-    row_heights = [0.6, 0.2, 0.2] if has_rsi else [0.7, 0.3]
+    effective_subcharts = ["volume"] if subcharts is None else list(subcharts)
+    if "rsi" not in effective_subcharts and "rsi14" in df.columns and df["rsi14"].notna().any():
+        effective_subcharts.append("rsi")
+
+    n_sub = len(effective_subcharts)
+    rows = 1 + n_sub
+    if n_sub == 0:
+        row_heights = [1.0]
+    else:
+        # price_h=0.7 for a single panel (e.g. just Volume) reproduces the
+        # original fixed price/volume split exactly; each additional panel
+        # narrows price's share and splits the rest evenly.
+        price_h = 0.7 if n_sub == 1 else 0.55
+        sub_h = (1.0 - price_h) / n_sub
+        row_heights = [price_h] + [sub_h] * n_sub
 
     fig = make_subplots(rows=rows, cols=1, shared_xaxes=True, vertical_spacing=0.03, row_heights=row_heights)
 
@@ -183,21 +1370,81 @@ def build_interactive_chart(
         _add_pd_zone(fig, dealing_range, df.index[0], df.index[-1], row=1)
     if fvgs:
         _add_fvgs(fig, fvgs, row=1)
+    if zones:
+        for kind, zone_list in zones.items():
+            if zone_list:
+                _add_pd_array_zones(fig, zone_list, kind, row=1)
+    if trade_levels:
+        _add_trade_levels(fig, trade_levels, row=1)
+    if entry_markers:
+        _add_entry_markers(fig, entry_markers, row=1)
+    if volume_profile is not None:
+        _add_volume_profile(fig, volume_profile, df.index, row=1)
+    if embedded_volume_profiles:
+        for profile, x0, x1 in embedded_volume_profiles:
+            _add_embedded_volume_profile(fig, profile, x0, x1, row=1)
+    if weekly_high_low is not None:
+        _add_weekly_high_low(fig, weekly_high_low, df.index[-1], row=1)
     if swings:
         _add_swings(fig, swings, row=1)
     if events:
         _add_events(fig, events, row=1)
+    if swing_strengths:
+        _add_swing_strength_labels(fig, swing_strengths, row=1)
+    if swings and structural_protection:
+        _add_structural_protection_labels(fig, swings, structural_protection, row=1)
+    if swing_failure_patterns:
+        _add_swing_failure_patterns(fig, swing_failure_patterns, row=1)
+    if trend_matrix is not None:
+        _add_trend_matrix(fig, df, trend_matrix, row=1, show_stop=trend_matrix_show_stop)
+    if trend_projection is not None:
+        _add_trend_projection(fig, trend_projection, row=1)
+    if swing_trendlines:
+        _add_swing_trendlines(fig, swing_trendlines, row=1)
+    if candlestick_patterns:
+        _add_candlestick_patterns(fig, df, candlestick_patterns, row=1)
+    if trades:
+        _add_trade_markers(fig, df, trades, row=1)
+    if liquidity_levels:
+        _add_liquidity_levels(fig, liquidity_levels, df.index[-1], row=1)
+    if smc_internal_structure:
+        _add_smc_structure(fig, smc_internal_structure, row=1, internal=True)
+    if smc_swing_structure:
+        _add_smc_structure(fig, smc_swing_structure, row=1, internal=False)
+    if smc_internal_order_blocks:
+        _add_smc_order_blocks(fig, smc_internal_order_blocks, row=1, internal=True)
+    if smc_swing_order_blocks:
+        _add_smc_order_blocks(fig, smc_swing_order_blocks, row=1, internal=False)
+    if smc_equal_highs_lows:
+        _add_smc_equal_highs_lows(fig, smc_equal_highs_lows, row=1)
+    if smc_fair_value_gaps:
+        _add_smc_fair_value_gaps(fig, smc_fair_value_gaps, row=1)
+    if smc_mtf_levels:
+        _add_smc_mtf_levels(fig, smc_mtf_levels, df.index[-1], row=1)
+    if smc_strong_weak and (smc_strong_weak[0] is not None or smc_strong_weak[1] is not None):
+        _add_smc_strong_weak(fig, smc_strong_weak[0], smc_strong_weak[1], df.index[-1], row=1)
+    if smc_premium_discount_zones:
+        _add_smc_premium_discount_zones(fig, smc_premium_discount_zones, df.index[-1], row=1)
 
-    _add_volume(fig, df, row=2)
-    if has_rsi:
-        _add_rsi(fig, df, row=3)
+    for i, sub_id in enumerate(effective_subcharts):
+        renderer = _SUBCHART_RENDERERS.get(sub_id)
+        if renderer is not None:
+            renderer(fig, df, row=2 + i, stepped=subcharts_stepped)
+
+    # 800px comfortably fits price+volume+one panel (the pre-subcharts
+    # baseline); each additional stacked panel beyond that gets its own
+    # slice of extra height so it doesn't get squeezed unreadably thin.
+    height = 800 + max(0, rows - 3) * 150
 
     fig.update_layout(
         title=dict(text=title or f"{code} — interactive chart", x=0.01, xanchor="left"),
-        height=800,
+        height=height,
         legend=dict(orientation="h", yanchor="top", y=-0.08, xanchor="left", x=0),
         margin=dict(l=50, r=50, t=60, b=80),
         template="plotly_white",
+        hovermode="x",
     )
     fig.update_xaxes(rangeslider_visible=False, row=1, col=1)
+    apply_crosshair(fig)
+    _apply_rangebreaks(fig, df)
     return fig

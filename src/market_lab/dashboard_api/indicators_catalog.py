@@ -1,0 +1,456 @@
+"""Static catalog of chart-overlay indicators the dashboard can toggle.
+
+This is deliberately separate from `strategies.registry.SETUP_REGISTRY`:
+that registry only covers `vp_playbook`'s TradeLevel-producing setups (half
+of what's browsable here) -- the `core.pd_array` zone kinds aren't
+`detect(df, atr) -> list[TradeLevel]`-shaped, so forcing them into that
+registry would be the wrong shape for the wrong reason. This catalog is
+purely descriptive (id/label/category/description) for populating the
+dashboard's indicator picker; `chart_service.py` is what actually knows how
+to compute each one.
+"""
+
+from __future__ import annotations
+
+CATEGORY_PORTFOLIO = "portfolio"  # your own ledger drawn on the chart -- see portfolio.db
+CATEGORY_PATTERN = "pattern"  # candlestick price-action patterns -- see core.patterns
+CATEGORY_OVERLAY = "overlay"  # price-panel overlays: moving averages, VWAP, Bollinger Bands, trendlines
+CATEGORY_ZONE = "zone"
+CATEGORY_SETUP_LEVEL = "setup_level"
+CATEGORY_STRUCTURE = "structure"
+CATEGORY_VOLUME_PROFILE = "volume_profile"
+CATEGORY_SUBCHART = "subchart"  # bottom panel below Price, not a price overlay/zone
+CATEGORY_SMC_LUXALGO = "smc_luxalgo"  # LuxAlgo's "Smart Money Concepts" -- see core.smc_luxalgo
+
+INDICATORS: list[dict] = [
+    {
+        "id": "portfolio_trades",
+        "label": "My Buys / Sells",
+        "category": CATEGORY_PORTFOLIO,
+        "description": "Your executed trades for this symbol from the Portfolio ledger, marked at the fill price and labelled with the share count.",
+    },
+    {
+        "id": "hammer",
+        "label": "Hammer",
+        "category": CATEGORY_PATTERN,
+        "description": "Potential bullish reversal after downtrend (1-candle bullish pattern).",
+    },
+    {
+        "id": "inverted_hammer",
+        "label": "Inverted Hammer",
+        "category": CATEGORY_PATTERN,
+        "description": "Needs confirmation (1-candle bullish pattern).",
+    },
+    {
+        "id": "shooting_star",
+        "label": "Shooting Star",
+        "category": CATEGORY_PATTERN,
+        "description": "Potential bearish reversal after uptrend (1-candle bearish pattern).",
+    },
+    {
+        "id": "hanging_man",
+        "label": "Hanging Man",
+        "category": CATEGORY_PATTERN,
+        "description": "Bearish reversal signal (1-candle bearish pattern).",
+    },
+    {
+        "id": "dragonfly_doji",
+        "label": "Dragonfly Doji",
+        "category": CATEGORY_PATTERN,
+        "description": "Bullish reversal when after downtrend (1-candle bullish pattern).",
+    },
+    {
+        "id": "gravestone_doji",
+        "label": "Gravestone Doji",
+        "category": CATEGORY_PATTERN,
+        "description": "Bearish reversal when after uptrend (1-candle bearish pattern).",
+    },
+    {
+        "id": "bullish_marubozu",
+        "label": "Bullish Marubozu",
+        "category": CATEGORY_PATTERN,
+        "description": "Strong bullish momentum (1-candle bullish pattern).",
+    },
+    {
+        "id": "bearish_marubozu",
+        "label": "Bearish Marubozu",
+        "category": CATEGORY_PATTERN,
+        "description": "Strong bearish momentum (1-candle bearish pattern).",
+    },
+    {
+        "id": "bullish_engulfing",
+        "label": "Bullish Engulfing",
+        "category": CATEGORY_PATTERN,
+        "description": "Reversal pattern (2-candle bullish pattern).",
+    },
+    {
+        "id": "bearish_engulfing",
+        "label": "Bearish Engulfing",
+        "category": CATEGORY_PATTERN,
+        "description": "Reversal pattern (2-candle bearish pattern).",
+    },
+    {
+        "id": "piercing_line",
+        "label": "Piercing Line",
+        "category": CATEGORY_PATTERN,
+        "description": "Bullish reversal (2-candle bullish pattern).",
+    },
+    {
+        "id": "dark_cloud_cover",
+        "label": "Dark Cloud Cover",
+        "category": CATEGORY_PATTERN,
+        "description": "Bearish reversal (2-candle bearish pattern).",
+    },
+    {
+        "id": "bearish_sash",
+        "label": "Bearish Sash",
+        "category": CATEGORY_PATTERN,
+        "description": "Bearish reversal without a full engulfing close (2-candle bearish pattern).",
+    },
+    {
+        "id": "upside_tasuki_gap",
+        "label": "Upside Tasuki Gap",
+        "category": CATEGORY_PATTERN,
+        "description": "Bullish continuation (3-candle bullish pattern).",
+    },
+    {
+        "id": "downside_tasuki_gap",
+        "label": "Downside Tasuki Gap",
+        "category": CATEGORY_PATTERN,
+        "description": "Bearish continuation (3-candle bearish pattern).",
+    },
+    {
+        "id": "morning_star",
+        "label": "Morning Star",
+        "category": CATEGORY_PATTERN,
+        "description": "Major reversal (3-candle bullish pattern).",
+    },
+    {
+        "id": "evening_star",
+        "label": "Evening Star",
+        "category": CATEGORY_PATTERN,
+        "description": "Major reversal (3-candle bearish pattern).",
+    },
+    {
+        "id": "three_white_soldiers",
+        "label": "Three White Soldiers",
+        "category": CATEGORY_PATTERN,
+        "description": "Strong continuation (3-candle bullish pattern).",
+    },
+    {
+        "id": "three_black_crows",
+        "label": "Three Black Crows",
+        "category": CATEGORY_PATTERN,
+        "description": "Strong continuation (3-candle bearish pattern).",
+    },
+    {
+        "id": "rising_three_methods",
+        "label": "Rising Three Methods",
+        "category": CATEGORY_PATTERN,
+        "description": "Bullish continuation (5-candle bullish pattern).",
+    },
+    {
+        "id": "falling_three_methods",
+        "label": "Falling Three Methods",
+        "category": CATEGORY_PATTERN,
+        "description": "Bearish continuation (5-candle bearish pattern).",
+    },
+    {
+        "id": "sma10",
+        "label": "SMA (10)",
+        "category": CATEGORY_OVERLAY,
+        "description": "Simple Moving Average, 10-period.",
+    },
+    {
+        "id": "sma30",
+        "label": "SMA (30)",
+        "category": CATEGORY_OVERLAY,
+        "description": "Simple Moving Average, 30-period.",
+    },
+    {
+        "id": "sma60",
+        "label": "SMA (60)",
+        "category": CATEGORY_OVERLAY,
+        "description": "Simple Moving Average, 60-period.",
+    },
+    {
+        "id": "sma180",
+        "label": "SMA (180)",
+        "category": CATEGORY_OVERLAY,
+        "description": "Simple Moving Average, 180-period.",
+    },
+    {
+        "id": "ema10",
+        "label": "EMA (10)",
+        "category": CATEGORY_OVERLAY,
+        "description": "Exponential Moving Average, 10-period.",
+    },
+    {
+        "id": "ema30",
+        "label": "EMA (30)",
+        "category": CATEGORY_OVERLAY,
+        "description": "Exponential Moving Average, 30-period.",
+    },
+    {
+        "id": "ema60",
+        "label": "EMA (60)",
+        "category": CATEGORY_OVERLAY,
+        "description": "Exponential Moving Average, 60-period.",
+    },
+    {
+        "id": "ema180",
+        "label": "EMA (180)",
+        "category": CATEGORY_OVERLAY,
+        "description": "Exponential Moving Average, 180-period.",
+    },
+    {
+        "id": "vwap",
+        "label": "VWAP + Bands",
+        "category": CATEGORY_OVERLAY,
+        "description": "Volume-Weighted Average Price with +/- 1 standard-deviation bands. Resets each session on intraday bars, monthly on daily bars, yearly on weekly bars.",
+    },
+    {
+        "id": "bollinger_bands",
+        "label": "Bollinger Bands",
+        "category": CATEGORY_OVERLAY,
+        "description": "20-period SMA midline with +/- 2 standard-deviation bands.",
+    },
+    {
+        "id": "trend_projection",
+        "label": "Trend Projection (Linear Regression)",
+        "category": CATEGORY_OVERLAY,
+        "description": "Linear-regression fit over the recent lookback window, projected forward.",
+    },
+    {
+        "id": "trendlines_swing",
+        "label": "Swing Trendlines (Support/Resistance)",
+        "category": CATEGORY_OVERLAY,
+        "description": "The longest valid trendline connecting rising swing lows (support) and falling swing highs (resistance).",
+    },
+    {
+        "id": "fair_value_gap",
+        "label": "Fair Value Gap",
+        "category": CATEGORY_ZONE,
+        "description": "3-candle imbalance; a bullish/bearish gap price tends to retrace into.",
+    },
+    {
+        "id": "order_blocks",
+        "label": "Order Blocks",
+        "category": CATEGORY_ZONE,
+        "description": "Last opposite-colored candle before a BOS/ChoCH impulse.",
+    },
+    {
+        "id": "breaker_blocks",
+        "label": "Breaker Blocks",
+        "category": CATEGORY_ZONE,
+        "description": "An Order Block that later failed and flipped to the opposite bias.",
+    },
+    {
+        "id": "mitigation_blocks",
+        "label": "Mitigation Blocks",
+        "category": CATEGORY_ZONE,
+        "description": "The origin candle body of a failed swing leg at a ChoCH.",
+    },
+    {
+        "id": "unicorn",
+        "label": "Unicorn",
+        "category": CATEGORY_ZONE,
+        "description": "Confluence between a same-direction Breaker Block and Fair Value Gap.",
+    },
+    {
+        "id": "ob_fvg_confluence",
+        "label": "Order Block + FVG Confluence",
+        "category": CATEGORY_ZONE,
+        "description": "Confluence between a same-direction Order Block and Fair Value Gap.",
+    },
+    {
+        "id": "entry_zones",
+        "label": "Entry Zones (Aggressive/Conservative)",
+        "category": CATEGORY_ZONE,
+        "description": "Marks each Order Block / Breaker Block's aggressive (touch) and conservative (confirmed rejection) entry price.",
+    },
+    {
+        "id": "ndog",
+        "label": "New Day Opening Gap",
+        "category": CATEGORY_ZONE,
+        "description": "Gap between one daily bar's close and the next bar's open.",
+    },
+    {
+        "id": "nwog",
+        "label": "New Week Opening Gap",
+        "category": CATEGORY_ZONE,
+        "description": "Like NDOG, but only across week boundaries (Friday close to Monday open).",
+    },
+    {
+        "id": "volume_weighted_order_block",
+        "label": "Volume-Weighted Order Block",
+        "category": CATEGORY_ZONE,
+        "description": "Raw-pivot order block confirmed by an ATR-displacement trigger, filtered by volume strength.",
+    },
+    {
+        "id": "volume_accumulation",
+        "label": "Volume Accumulation",
+        "category": CATEGORY_SETUP_LEVEL,
+        "description": "Rotation-then-breakout, priced at the rotation's Volume Profile POC.",
+    },
+    {
+        "id": "trend",
+        "label": "Trend",
+        "category": CATEGORY_SETUP_LEVEL,
+        "description": "Same rotation-then-breakout shape, but only when continuing an existing trend.",
+    },
+    {
+        "id": "rejection",
+        "label": "Rejection",
+        "category": CATEGORY_SETUP_LEVEL,
+        "description": "Strong swing rejection, priced at the rejection window's Volume Profile POC.",
+    },
+    {
+        "id": "structure",
+        "label": "Structure (Swings + BOS/ChoCH)",
+        "category": CATEGORY_STRUCTURE,
+        "description": "Swing highs/lows and Break of Structure / Change of Character events.",
+    },
+    {
+        "id": "ms_trend_matrix",
+        "label": "MS Trend Matrix [BigBeluga]",
+        "category": CATEGORY_STRUCTURE,
+        "description": "Faithful port of BigBeluga's Market Structure Trend Matrix: ChoCh flips, ATR trailing stop, and an infinite target ladder. A different model from Structure above -- no BOS concept, single always-latest pivot tracking.",
+    },
+    {
+        "id": "dealing_range",
+        "label": "Premium/Discount Zone",
+        "category": CATEGORY_STRUCTURE,
+        "description": "Premium/Discount/Equilibrium bands from the two most recent swings.",
+    },
+    {
+        "id": "swing_strength",
+        "label": "Swing Strength (Rejection Quality)",
+        "category": CATEGORY_STRUCTURE,
+        "description": "Labels each swing an aggressive 'strong' rejection or a 'weak' multi-bar test.",
+    },
+    {
+        "id": "structural_swing_quality",
+        "label": "Swing Strength (Structural Protection)",
+        "category": CATEGORY_STRUCTURE,
+        "description": "Labels each swing 'strong' if the opposite swing protecting it is still unbroken, 'weak' if it already broke.",
+    },
+    {
+        "id": "swing_failure_pattern",
+        "label": "Swing Failure Pattern (SFP)",
+        "category": CATEGORY_STRUCTURE,
+        "description": "A wick past a prior swing high/low that closes back inside the range -- a liquidity sweep.",
+    },
+    {
+        "id": "resting_liquidity",
+        "label": "Buyside / Sellside Liquidity",
+        "category": CATEGORY_STRUCTURE,
+        "description": "Unswept swing highs (buyside) and lows (sellside) as standing pools of stop orders, plus recently swept ones faded. The levels themselves, persisted until taken -- Swing Failure Pattern above marks only the sweeping candle, and LuxAlgo's Equal Highs/Lows marks only the pivot pair. ICT naming: buyside sits above price.",
+    },
+    {
+        "id": "weekly_high_low",
+        "label": "Previous Week High/Low",
+        "category": CATEGORY_STRUCTURE,
+        "description": "The high/low of the most recent fully completed calendar week.",
+    },
+    {
+        "id": "volume_profile",
+        "label": "Volume Profile",
+        "category": CATEGORY_VOLUME_PROFILE,
+        "description": "Point of Control and Value Area, computed over the whole visible window.",
+    },
+    {
+        "id": "volume",
+        "label": "Volume",
+        "category": CATEGORY_SUBCHART,
+        "description": "Per-bar traded volume, as a sub-chart panel below Price.",
+    },
+    {
+        "id": "rsi",
+        "label": "RSI (14)",
+        "category": CATEGORY_SUBCHART,
+        "description": "Relative Strength Index, as a sub-chart panel below Price.",
+    },
+    {
+        "id": "macd",
+        "label": "MACD",
+        "category": CATEGORY_SUBCHART,
+        "description": "MACD line, signal line, and histogram, as a sub-chart panel below Price.",
+    },
+    {
+        "id": "volume_delta",
+        "label": "Volume Delta",
+        "category": CATEGORY_SUBCHART,
+        "description": "Per-bar buy/sell volume imbalance (approximated from candle direction), as a sub-chart panel.",
+    },
+    {
+        "id": "cvd",
+        "label": "Cumulative Volume Delta (CVD)",
+        "category": CATEGORY_SUBCHART,
+        "description": "Running total of Volume Delta -- resets each session on intraday data.",
+    },
+    {
+        "id": "smc_internal_structure",
+        "label": "Internal Structure (BOS/CHoCH)",
+        "category": CATEGORY_SMC_LUXALGO,
+        "description": "LuxAlgo SMC: short-lookback (5-bar leg) BOS/CHoCH, dashed. A different pivot model from Structure above.",
+    },
+    {
+        "id": "smc_swing_structure",
+        "label": "Swing Structure (BOS/CHoCH)",
+        "category": CATEGORY_SMC_LUXALGO,
+        "description": "LuxAlgo SMC: long-lookback (50-bar leg) BOS/CHoCH, solid.",
+    },
+    {
+        "id": "smc_internal_order_blocks",
+        "label": "Internal Order Blocks",
+        "category": CATEGORY_SMC_LUXALGO,
+        "description": "LuxAlgo SMC: order block anchored to the most-extreme candle across the internal-structure impulse leg.",
+    },
+    {
+        "id": "smc_swing_order_blocks",
+        "label": "Swing Order Blocks",
+        "category": CATEGORY_SMC_LUXALGO,
+        "description": "LuxAlgo SMC: order block anchored to the most-extreme candle across the swing-structure impulse leg.",
+    },
+    {
+        "id": "smc_equal_highs_lows",
+        "label": "Equal Highs/Lows (EQH/EQL)",
+        "category": CATEGORY_SMC_LUXALGO,
+        "description": "LuxAlgo SMC: near-equal consecutive swing highs/lows, a liquidity-pool marker.",
+    },
+    {
+        "id": "smc_fair_value_gaps",
+        "label": "Fair Value Gaps (LuxAlgo)",
+        "category": CATEGORY_SMC_LUXALGO,
+        "description": "LuxAlgo SMC: a stricter, auto-thresholded FVG variant -- distinct from Fair Value Gap above.",
+    },
+    {
+        "id": "smc_mtf_levels",
+        "label": "Highs & Lows MTF (D/W/M)",
+        "category": CATEGORY_SMC_LUXALGO,
+        "description": "LuxAlgo SMC: prior Day/Week/Month high/low (PDH/PDL, PWH/PWL, PMH/PML), projected forward.",
+    },
+    {
+        "id": "smc_strong_weak",
+        "label": "Strong/Weak High/Low (LuxAlgo)",
+        "category": CATEGORY_SMC_LUXALGO,
+        "description": "LuxAlgo SMC: the current trailing top/bottom, labeled Strong/Weak by the prevailing swing trend.",
+    },
+    {
+        "id": "smc_premium_discount",
+        "label": "Premium/Discount Zones (LuxAlgo)",
+        "category": CATEGORY_SMC_LUXALGO,
+        "description": "LuxAlgo SMC: thin bands at the top/bottom 5% and middle +-2.5% of the trailing range -- not a 50/50 split.",
+    },
+]
+
+_BY_ID = {item["id"]: item for item in INDICATORS}
+
+
+def all_indicator_ids() -> list[str]:
+    return [item["id"] for item in INDICATORS]
+
+
+def is_known(indicator_id: str) -> bool:
+    return indicator_id in _BY_ID

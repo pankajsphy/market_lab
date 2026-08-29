@@ -43,9 +43,15 @@ src/market_lab/
 ├── asx/                ASX research pipeline: significant-move detection,
 │                       ML model training, trade exploration/visualization
 ├── portfolio/           SQLite position tracker + anomaly-detection wrapper
-└── anomaly_skills/      moomoo/futu unusual-activity skills (capital/
-                        derivatives/technical) + 3 rescued search-skill
-                        templates (comment-sentiment/news-search/stock-digest)
+├── anomaly_skills/      moomoo/futu unusual-activity skills (capital/
+│                       derivatives/technical) + 3 rescued search-skill
+│                       templates (comment-sentiment/news-search/stock-digest)
+├── screener/            weekend NASDAQ+ASX stock screener (fundamentals
+│                       filter, rule-based score, trade plan) + its
+│                       Streamlit UI (screener/ui/app.py)
+└── dashboard_api/       FastAPI backend for the React indicator-explorer
+                        dashboard (frontend/) -- see "React indicator
+                        explorer" below
 
 cli/            thin entrypoints (5 from moomoo_claude_demo + vp-backtest/vp-scan)
 tests/          64 original vp_playbook tests + new coverage added during
@@ -53,6 +59,9 @@ tests/          64 original vp_playbook tests + new coverage added during
 scripts/        one-off research scripts (verify_fvg_claim.py, run_au_strategy_rank.py, ...)
 docs/           ARCHITECTURE.md, STRATEGIES.md, and the trading_strategies
                 design docs/pseudocodes carried over from finance/
+frontend/       React + TypeScript indicator-explorer dashboard (Vite,
+                react-plotly.js) -- talks to dashboard_api/, not a Python
+                package so it lives outside src/
 .claude/skills/ multi-timeframe-volume-profile -- a Claude Code skill that
                 calls this library directly (rewritten in Phase 6 to stop
                 carrying its own from-scratch copy of core/ logic)
@@ -80,6 +89,28 @@ uv run vp-backtest data/US_AAPL_daily.csv --include-reversals
 # console command (matches their original convention)
 uv run python cli/analyze.py US.AAPL
 ```
+
+## React indicator explorer
+
+A standalone dashboard (separate from the Streamlit screener above, which
+stays focused on its own job): pick a symbol/timeframe, toggle any of the
+chart-overlay indicators already implemented in `core`/`strategies`
+(PD-array zones, vp_playbook setup levels, structure, Volume Profile), see
+them rendered on an interactive chart. The FastAPI backend does all the
+indicator detection and figure composition (reusing
+`core.plotly_charts.build_interactive_chart` exactly as the Streamlit
+screener does) and hands the finished Plotly figure to React as JSON — no
+indicator-rendering logic is duplicated in JavaScript.
+
+```bash
+# backend
+uv run uvicorn market_lab.dashboard_api.app:app --reload --port 8000
+
+# frontend (separate terminal)
+cd frontend && npm install && npm run dev   # http://localhost:5173
+```
+
+No port conflicts with the Streamlit screener (default 8501).
 
 ## Two strategy families, one registry, not one engine
 

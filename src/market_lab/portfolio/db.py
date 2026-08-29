@@ -1,21 +1,55 @@
+"""SQLite-backed portfolio ledger: immutable trade/dividend/cash rows.
+
+Position, cost-basis, and realized-gain figures are NOT stored here --
+they're derived by replaying the trade history on every read (see
+`ledger.py`). That's what makes editing or deleting a past transaction
+safe: there's no stale running total anywhere that could desync from the
+edit, only a full recompute from the raw rows.
+"""
+
+from __future__ import annotations
+
+import shutil
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Optional
 
 import pandas as pd
 
-from .live_prices import fetch_live_prices, get_connection_status
-
 DEFAULT_DB_PATH = Path(__file__).resolve().parent / "data" / "portfolio.db"
+
+# `*.db` is gitignored (see .gitignore), so this file has no safety net from
+# version control -- an accidental `rm`, a `git clean -fd`, or disk trouble
+# would just lose it. Every mutation therefore snapshots the file into
+# `<db_dir>/backups/` afterward; `_MAX_BACKUPS` bounds how many snapshots
+# pile up (oldest pruned first).
+_BACKUP_DIR_NAME = "backups"
+_MAX_BACKUPS = 50
+
+_TRADE_FIELDS = {"ticker", "side", "trade_date", "shares", "price", "commission", "note"}
+_DIVIDEND_FIELDS = {"ticker", "pay_date", "amount", "note"}
+_CASH_FIELDS = {"type", "txn_date", "amount", "note", "owner"}
+
+# Whose money a cash transaction is. Kept as a closed set so a typo can't
+# silently create a third owner (the dashboard renders one panel per
+# owner, so a stray value would show up as a phantom panel).
+CASH_OWNERS = ("Pankaj", "Shivani")
+DEFAULT_CASH_OWNER = CASH_OWNERS[0]
 
 
 class PortfolioDB:
-    """SQLite-backed stock portfolio tracker."""
-
-    def __init__(self, db_path: Optional[str] = None):
+    def __init__(self, db_path: Optional[str] = None, max_backups: int = _MAX_BACKUPS):
         self.db_path = Path(db_path) if db_path else DEFAULT_DB_PATH
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self.backup_dir = self.db_path.parent / _BACKUP_DIR_NAME
+        self.backup_dir.mkdir(parents=True, exist_ok=True)
+        self.max_backups = max_backups
+        # Suffixes the backup filename alongside the timestamp so two
+        # backups taken in quick succession (same microsecond, on a
+        # coarser system clock) still get distinct filenames instead of
+        # one silently overwriting the other.
+        self._backup_seq = 0
         self._init_db()
 
     def _get_conn(self) -> sqlite3.Connection:
@@ -23,247 +57,318 @@ class PortfolioDB:
         conn.row_factory = sqlite3.Row
         return conn
 
-    def _column_exists(self, conn: sqlite3.Connection, table_name: str, column_name: str) -> bool:
-        rows = conn.execute(f"PRAGMA table_info({table_name})").fetchall()
-        return any(r["name"] == column_name for r in rows)
+    def _backup(self) -> Optional[Path]:
+        """Snapshot the current on-disk file into `backup_dir`, then prune
+        down to `max_backups` (oldest first). Called after every successful
+        mutation -- see the module docstring for why.
+        """
+        if not self.db_path.exists():
+            return None
+        timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%f")
+        self._backup_seq += 1
+        dest = self.backup_dir / f"portfolio_{timestamp}_{self._backup_seq:06d}.db"
+        shutil.copy2(self.db_path, dest)
+
+        backups = sorted(self.backup_dir.glob("portfolio_*.db"))
+        for stale in backups[: max(0, len(backups) - self.max_backups)]:
+            stale.unlink(missing_ok=True)
+        return dest
+
+    def list_backups(self) -> list[Path]:
+        """Existing snapshots, oldest first."""
+        return sorted(self.backup_dir.glob("portfolio_*.db"))
+
+    def restore_backup(self, backup_path: str | Path) -> None:
+        """Overwrite the live database with a snapshot from `backup_dir`.
+
+        Takes one more backup of the current (about-to-be-overwritten)
+        state first, so restoring is itself undoable.
+        """
+        backup_path = Path(backup_path)
+        if backup_path.parent != self.backup_dir:
+            raise ValueError(f"{backup_path} is not one of this database's own backups ({self.backup_dir})")
+        if not backup_path.exists():
+            raise FileNotFoundError(str(backup_path))
+        if self.db_path.exists():
+            self._backup()
+        shutil.copy2(backup_path, self.db_path)
 
     def _init_db(self) -> None:
         with self._get_conn() as conn:
             conn.execute(
                 """
-                CREATE TABLE IF NOT EXISTS positions (
-                    ticker TEXT PRIMARY KEY,
+                CREATE TABLE IF NOT EXISTS trades (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ticker TEXT NOT NULL,
+                    side TEXT NOT NULL CHECK(side IN ('BUY','SELL')),
+                    trade_date TEXT NOT NULL,
                     shares REAL NOT NULL,
-                    total_cost REAL NOT NULL,
-                    avg_price REAL NOT NULL,
+                    price REAL NOT NULL,
+                    commission REAL NOT NULL DEFAULT 0,
+                    note TEXT,
+                    created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 )
                 """
             )
             conn.execute(
                 """
-                CREATE TABLE IF NOT EXISTS trades (
+                CREATE TABLE IF NOT EXISTS dividends (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     ticker TEXT NOT NULL,
-                    side TEXT NOT NULL,
-                    shares REAL NOT NULL,
-                    price REAL NOT NULL,
-                    total_value REAL NOT NULL,
-                    realized_pnl REAL,
+                    pay_date TEXT NOT NULL,
+                    amount REAL NOT NULL,
+                    note TEXT,
                     created_at TEXT NOT NULL
                 )
                 """
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS cash_transactions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    type TEXT NOT NULL CHECK(type IN ('DEPOSIT','WITHDRAWAL')),
+                    txn_date TEXT NOT NULL,
+                    amount REAL NOT NULL,
+                    note TEXT,
+                    created_at TEXT NOT NULL,
+                    owner TEXT NOT NULL DEFAULT 'Pankaj'
+                )
+                """
+            )
+            # Runs after the CREATE above, so a fresh database already has the
+            # column and this is a no-op; only pre-split files are altered.
+            self._migrate_cash_owner(conn)
 
-            if not self._column_exists(conn, "trades", "realized_pnl"):
-                conn.execute("ALTER TABLE trades ADD COLUMN realized_pnl REAL")
+    @staticmethod
+    def _migrate_cash_owner(conn) -> None:
+        """Add `cash_transactions.owner` to databases created before cash was
+        split per person.
 
-    def add_stock(self, ticker: str, price: float, shares: float) -> None:
+        SQLite's ADD COLUMN backfills every existing row with the default in
+        one statement, so pre-existing transactions land on
+        `DEFAULT_CASH_OWNER` rather than NULL -- they predate the split and
+        belong to the original single account holder. Re-attribute individual
+        rows from the dashboard afterwards.
+        """
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(cash_transactions)")}
+        if "owner" not in columns:
+            conn.execute(
+                f"ALTER TABLE cash_transactions ADD COLUMN owner TEXT NOT NULL "
+                f"DEFAULT '{DEFAULT_CASH_OWNER}'"
+            )
+
+    @staticmethod
+    def _now() -> str:
+        return datetime.now(timezone.utc).isoformat()
+
+    # ---------------------------------------------------------------- trades
+    def insert_trade(
+        self,
+        *,
+        ticker: str,
+        side: str,
+        trade_date: str,
+        shares: float,
+        price: float,
+        commission: float = 0.0,
+        note: Optional[str] = None,
+    ) -> int:
         ticker = ticker.strip().upper()
+        if side not in ("BUY", "SELL"):
+            raise ValueError("side must be 'BUY' or 'SELL'")
         if shares <= 0:
             raise ValueError("shares must be > 0")
         if price <= 0:
             raise ValueError("price must be > 0")
-
-        now = datetime.now(timezone.utc).isoformat()
-
+        if commission < 0:
+            raise ValueError("commission must be >= 0")
+        now = self._now()
         with self._get_conn() as conn:
-            row = conn.execute(
-                "SELECT ticker, shares, total_cost FROM positions WHERE ticker = ?",
-                (ticker,),
-            ).fetchone()
-
-            additional_cost = price * shares
-            if row is None:
-                new_shares = shares
-                new_total_cost = additional_cost
-            else:
-                new_shares = float(row["shares"]) + shares
-                new_total_cost = float(row["total_cost"]) + additional_cost
-
-            new_avg_price = new_total_cost / new_shares
-
-            conn.execute(
+            cursor = conn.execute(
                 """
-                INSERT INTO positions (ticker, shares, total_cost, avg_price, updated_at)
-                VALUES (?, ?, ?, ?, ?)
-                ON CONFLICT(ticker) DO UPDATE SET
-                    shares = excluded.shares,
-                    total_cost = excluded.total_cost,
-                    avg_price = excluded.avg_price,
-                    updated_at = excluded.updated_at
+                INSERT INTO trades
+                    (ticker, side, trade_date, shares, price, commission, note, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (ticker, new_shares, new_total_cost, new_avg_price, now),
+                (ticker, side, trade_date, shares, price, commission, note, now, now),
             )
+            trade_id = cursor.lastrowid
+        self._backup()
+        return trade_id
 
-            conn.execute(
-                """
-                INSERT INTO trades (ticker, side, shares, price, total_value, realized_pnl, created_at)
-                VALUES (?, 'BUY', ?, ?, ?, NULL, ?)
-                """,
-                (ticker, shares, price, additional_cost, now),
+    def update_trade(self, trade_id: int, **fields) -> None:
+        if not fields:
+            return
+        unknown = set(fields) - _TRADE_FIELDS
+        if unknown:
+            raise ValueError(f"Unknown trade field(s): {unknown}")
+        if "ticker" in fields and fields["ticker"] is not None:
+            fields["ticker"] = fields["ticker"].strip().upper()
+        if "side" in fields and fields["side"] not in ("BUY", "SELL"):
+            raise ValueError("side must be 'BUY' or 'SELL'")
+        set_clause = ", ".join(f"{k} = ?" for k in fields)
+        with self._get_conn() as conn:
+            cursor = conn.execute(
+                f"UPDATE trades SET {set_clause}, updated_at = ? WHERE id = ?",
+                (*fields.values(), self._now(), trade_id),
             )
+            if cursor.rowcount == 0:
+                raise KeyError(f"No trade with id {trade_id}")
+        self._backup()
 
-    def sell_stock(self, ticker: str, price: float, shares: float) -> float:
+    def delete_trade(self, trade_id: int) -> None:
+        with self._get_conn() as conn:
+            cursor = conn.execute("DELETE FROM trades WHERE id = ?", (trade_id,))
+            if cursor.rowcount == 0:
+                raise KeyError(f"No trade with id {trade_id}")
+        self._backup()
+
+    def list_trades(self, ticker: Optional[str] = None) -> pd.DataFrame:
+        query = (
+            "SELECT id, ticker, side, trade_date, shares, price, commission, note, "
+            "created_at, updated_at FROM trades"
+        )
+        params: tuple = ()
+        if ticker:
+            query += " WHERE ticker = ?"
+            params = (ticker.strip().upper(),)
+        query += " ORDER BY trade_date, id"
+        with self._get_conn() as conn:
+            return pd.read_sql_query(query, conn, params=params)
+
+    # ------------------------------------------------------------- dividends
+    def insert_dividend(
+        self, *, ticker: str, pay_date: str, amount: float, note: Optional[str] = None
+    ) -> int:
         ticker = ticker.strip().upper()
-        if shares <= 0:
-            raise ValueError("shares must be > 0")
-        if price <= 0:
-            raise ValueError("price must be > 0")
-
-        now = datetime.now(timezone.utc).isoformat()
-
+        if amount <= 0:
+            raise ValueError("amount must be > 0")
         with self._get_conn() as conn:
-            row = conn.execute(
-                "SELECT shares, total_cost, avg_price FROM positions WHERE ticker = ?",
-                (ticker,),
-            ).fetchone()
-
-            if row is None:
-                raise ValueError(f"No existing position found for {ticker}")
-
-            current_shares = float(row["shares"])
-            current_total_cost = float(row["total_cost"])
-            avg_price = float(row["avg_price"])
-
-            if shares > current_shares:
-                raise ValueError(
-                    f"Cannot sell {shares} shares of {ticker}; only {current_shares} available"
-                )
-
-            sold_cost_basis = avg_price * shares
-            proceeds = price * shares
-            realized_pnl = proceeds - sold_cost_basis
-
-            remaining_shares = current_shares - shares
-            if abs(remaining_shares) < 1e-12:
-                remaining_shares = 0.0
-
-            if remaining_shares == 0.0:
-                conn.execute("DELETE FROM positions WHERE ticker = ?", (ticker,))
-            else:
-                remaining_total_cost = current_total_cost - sold_cost_basis
-                if abs(remaining_total_cost) < 1e-10:
-                    remaining_total_cost = 0.0
-
-                conn.execute(
-                    """
-                    UPDATE positions
-                    SET shares = ?, total_cost = ?, avg_price = ?, updated_at = ?
-                    WHERE ticker = ?
-                    """,
-                    (remaining_shares, remaining_total_cost, avg_price, now, ticker),
-                )
-
-            conn.execute(
-                """
-                INSERT INTO trades (ticker, side, shares, price, total_value, realized_pnl, created_at)
-                VALUES (?, 'SELL', ?, ?, ?, ?, ?)
-                """,
-                (ticker, shares, price, proceeds, realized_pnl, now),
+            cursor = conn.execute(
+                "INSERT INTO dividends (ticker, pay_date, amount, note, created_at) VALUES (?, ?, ?, ?, ?)",
+                (ticker, pay_date, amount, note, self._now()),
             )
+            dividend_id = cursor.lastrowid
+        self._backup()
+        return dividend_id
 
-            return realized_pnl
+    def update_dividend(self, dividend_id: int, **fields) -> None:
+        if not fields:
+            return
+        unknown = set(fields) - _DIVIDEND_FIELDS
+        if unknown:
+            raise ValueError(f"Unknown dividend field(s): {unknown}")
+        if "ticker" in fields and fields["ticker"] is not None:
+            fields["ticker"] = fields["ticker"].strip().upper()
+        set_clause = ", ".join(f"{k} = ?" for k in fields)
+        with self._get_conn() as conn:
+            cursor = conn.execute(
+                f"UPDATE dividends SET {set_clause} WHERE id = ?", (*fields.values(), dividend_id)
+            )
+            if cursor.rowcount == 0:
+                raise KeyError(f"No dividend with id {dividend_id}")
+        self._backup()
 
+    def delete_dividend(self, dividend_id: int) -> None:
+        with self._get_conn() as conn:
+            cursor = conn.execute("DELETE FROM dividends WHERE id = ?", (dividend_id,))
+            if cursor.rowcount == 0:
+                raise KeyError(f"No dividend with id {dividend_id}")
+        self._backup()
+
+    def list_dividends(self, ticker: Optional[str] = None) -> pd.DataFrame:
+        query = "SELECT id, ticker, pay_date, amount, note, created_at FROM dividends"
+        params: tuple = ()
+        if ticker:
+            query += " WHERE ticker = ?"
+            params = (ticker.strip().upper(),)
+        query += " ORDER BY pay_date, id"
+        with self._get_conn() as conn:
+            return pd.read_sql_query(query, conn, params=params)
+
+    # ------------------------------------------------------------------ cash
+    def insert_cash(
+        self, *, type: str, txn_date: str, amount: float, note: Optional[str] = None,  # noqa: A002
+        owner: str = DEFAULT_CASH_OWNER,
+    ) -> int:
+        if type not in ("DEPOSIT", "WITHDRAWAL"):
+            raise ValueError("type must be 'DEPOSIT' or 'WITHDRAWAL'")
+        if amount <= 0:
+            raise ValueError("amount must be > 0")
+        if owner not in CASH_OWNERS:
+            raise ValueError(f"owner must be one of {CASH_OWNERS}")
+        with self._get_conn() as conn:
+            cursor = conn.execute(
+                "INSERT INTO cash_transactions (type, txn_date, amount, note, created_at, owner) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (type, txn_date, amount, note, self._now(), owner),
+            )
+            cash_id = cursor.lastrowid
+        self._backup()
+        return cash_id
+
+    def update_cash(self, cash_id: int, **fields) -> None:
+        if not fields:
+            return
+        unknown = set(fields) - _CASH_FIELDS
+        if unknown:
+            raise ValueError(f"Unknown cash field(s): {unknown}")
+        if "type" in fields and fields["type"] not in ("DEPOSIT", "WITHDRAWAL"):
+            raise ValueError("type must be 'DEPOSIT' or 'WITHDRAWAL'")
+        if "owner" in fields and fields["owner"] not in CASH_OWNERS:
+            raise ValueError(f"owner must be one of {CASH_OWNERS}")
+        set_clause = ", ".join(f"{k} = ?" for k in fields)
+        with self._get_conn() as conn:
+            cursor = conn.execute(
+                f"UPDATE cash_transactions SET {set_clause} WHERE id = ?", (*fields.values(), cash_id)
+            )
+            if cursor.rowcount == 0:
+                raise KeyError(f"No cash transaction with id {cash_id}")
+        self._backup()
+
+    def delete_cash(self, cash_id: int) -> None:
+        with self._get_conn() as conn:
+            cursor = conn.execute("DELETE FROM cash_transactions WHERE id = ?", (cash_id,))
+            if cursor.rowcount == 0:
+                raise KeyError(f"No cash transaction with id {cash_id}")
+        self._backup()
+
+    def list_cash(self) -> pd.DataFrame:
+        query = (
+            "SELECT id, type, txn_date, amount, note, created_at, owner "
+            "FROM cash_transactions ORDER BY txn_date, id"
+        )
+        with self._get_conn() as conn:
+            return pd.read_sql_query(query, conn)
+
+    def cash_balance(self) -> float:
+        cash = self.list_cash()
+        if cash.empty:
+            return 0.0
+        signed = cash["amount"].where(cash["type"] == "DEPOSIT", -cash["amount"])
+        return float(signed.sum())
+
+    # ------------------------------------------------------- back-compat shim
     def get_positions(self) -> pd.DataFrame:
-        with self._get_conn() as conn:
-            return pd.read_sql_query(
-                """
-                SELECT ticker, shares, avg_price, total_cost, updated_at
-                FROM positions
-                ORDER BY ticker
-                """,
-                conn,
-            )
+        """Open positions only, computed via ledger replay.
 
-    def get_trade_history(self) -> pd.DataFrame:
-        with self._get_conn() as conn:
-            return pd.read_sql_query(
-                """
-                SELECT id, ticker, side, shares, price, total_value, realized_pnl, created_at
-                FROM trades
-                ORDER BY id
-                """,
-                conn,
-            )
+        Kept for `portfolio.analysis.analyse_portfolio`, which only reads
+        the `ticker` column -- everything else here is best-effort filler
+        so the shape still resembles the old `positions` table.
+        """
+        from . import ledger
 
-    def realized_pnl_summary(self) -> Dict[str, float]:
-        with self._get_conn() as conn:
-            row = conn.execute(
-                """
-                SELECT
-                    COALESCE(SUM(realized_pnl), 0.0) AS realized_pnl,
-                    COUNT(*) AS trade_count,
-                    COALESCE(SUM(CASE WHEN side = 'SELL' THEN 1 ELSE 0 END), 0) AS sell_count
-                FROM trades
-                """
-            ).fetchone()
-
-        return {
-            "realized_pnl": float(row["realized_pnl"]),
-            "trade_count": int(row["trade_count"]),
-            "sell_count": int(row["sell_count"]),
-        }
-
-    def _fetch_live_prices(self, tickers: List[str], timeout: int = 10) -> Dict[str, Optional[float]]:
-        return fetch_live_prices(tickers, timeout=timeout)
-
-    def futu_connection_status(self) -> Dict[str, object]:
-        return get_connection_status()
-
-    def compute_pnl(self) -> pd.DataFrame:
-        positions = self.get_positions()
-        if positions.empty:
-            return positions
-
-        tickers = positions["ticker"].astype(str).tolist()
-        prices = self._fetch_live_prices(tickers)
-
-        df = positions.copy()
-        df["current_price"] = df["ticker"].map(prices)
-        df["market_value"] = df["current_price"] * df["shares"]
-        df["pnl"] = df["market_value"] - df["total_cost"]
-        df["pnl_pct"] = (df["pnl"] / df["total_cost"]) * 100
-
-        return df[
+        by_ticker = ledger.group_trades_by_ticker(self.list_trades())
+        open_positions = [p for p in ledger.compute_holdings(by_ticker) if p.status == "Open"]
+        return pd.DataFrame(
             [
-                "ticker",
-                "shares",
-                "avg_price",
-                "current_price",
-                "total_cost",
-                "market_value",
-                "pnl",
-                "pnl_pct",
-                "updated_at",
+                {
+                    "ticker": p.ticker,
+                    "shares": p.shares,
+                    "avg_price": p.avg_cost,
+                    "total_cost": p.total_cost,
+                }
+                for p in open_positions
             ]
-        ].sort_values("pnl", ascending=False)
-
-    def portfolio_totals(self) -> Dict[str, float]:
-        pnl_df = self.compute_pnl()
-        if pnl_df.empty:
-            return {
-                "total_cost": 0.0,
-                "priced_cost": 0.0,
-                "unpriced_cost": 0.0,
-                "total_market_value": 0.0,
-                "total_pnl": 0.0,
-                "total_pnl_pct": 0.0,
-                "unpriced_positions": 0,
-            }
-
-        priced_df = pnl_df[pnl_df["market_value"].notna()]
-        total_cost = float(pnl_df["total_cost"].sum())
-        priced_cost = float(priced_df["total_cost"].sum())
-        total_market_value = float(priced_df["market_value"].sum())
-        total_pnl = total_market_value - priced_cost
-
-        return {
-            "total_cost": total_cost,
-            "priced_cost": priced_cost,
-            "unpriced_cost": total_cost - priced_cost,
-            "total_market_value": total_market_value,
-            "total_pnl": total_pnl,
-            "total_pnl_pct": (total_pnl / priced_cost) * 100 if priced_cost else 0.0,
-            "unpriced_positions": int(pnl_df["market_value"].isna().sum()),
-        }
+        )

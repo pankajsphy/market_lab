@@ -14,8 +14,8 @@ Bearish Engulfing,Bearish,2,Reversal pattern
 Piercing Line,Bullish,2,Bullish reversal
 Dark Cloud Cover,Bearish,2,Bearish reversal
 Bearish Sash,Bearish,2,Bearish reversal without a full engulfing close
-Upside Tasuki Gap,Bullish,2,Bullish continuation
-Downside Tasuki Gap,Bearish,2,Bearish continuation
+Upside Tasuki Gap,Bullish,3,Bullish continuation
+Downside Tasuki Gap,Bearish,3,Bearish continuation
 Morning Star,Bullish,3,Major reversal
 Evening Star,Bearish,3,Major reversal
 Three White Soldiers,Bullish,3,Strong continuation

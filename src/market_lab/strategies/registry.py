@@ -35,7 +35,13 @@ from market_lab.strategies.generic.price_action import (
 )
 from market_lab.strategies.generic.volatility import BollingerDirectedConfig, BollingerDirectedStrategy
 from market_lab.strategies.generic.volatility import DoubleBollingerConfig, DoubleBollingerStrategy
-from market_lab.strategies.vp_playbook.setups import fair_value_gap, rejection, trend, volume_accumulation
+from market_lab.strategies.vp_playbook.setups import (
+    fair_value_gap,
+    rejection,
+    trend,
+    volume_accumulation,
+    volume_weighted_order_block,
+)
 
 
 @dataclass(frozen=True)
@@ -171,6 +177,16 @@ SETUP_REGISTRY: dict[str, SetupDefinition] = {
         detect_fn=fair_value_gap.detect,
         family="vp_playbook",
         notes="3-candle imbalance traded from its starting edge; meant to be combined with the other setups via add_confluences.",
+    ),
+    "volume_weighted_order_block": SetupDefinition(
+        name="Volume-Weighted Order Block",
+        detect_fn=volume_weighted_order_block.detect,
+        family="vp_playbook",
+        notes=(
+            "Raw-pivot order block confirmed by an ATR-displacement trigger and filtered by volume "
+            "strength; ported from the TradingView indicator 'Volume-Weighted Order Block Zones' "
+            "[BigBeluga]. Opt-in like fair_value_gap -- not in scanning.scanner.DEFAULT_SETUPS."
+        ),
     ),
 }
 

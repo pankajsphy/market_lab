@@ -46,13 +46,13 @@ s = build_strategy("bollinger_directed", length=20, mult=2.0, direction=0)
 print(type(s).__name__)
 ```
 
-## `vp_playbook` setups (`market_lab.strategies.vp_playbook.setups`, 4)
+## `vp_playbook` setups (`market_lab.strategies.vp_playbook.setups`, 5)
 
-Mechanizes Trader Dale's *Volume Profile* book. Each is a
-`detect(df, atr, **kwargs) -> list[TradeLevel]` function (not a `Strategy`
-subclass), priced at a Volume Profile POC or a Fair Value Gap's starting
-edge, backtested with `strategies.vp_playbook.backtest.engine.simulate_trades`
-+ `report.summarize` (bar-by-bar simulation, R-multiple accounting).
+The first four mechanize Trader Dale's *Volume Profile* book; the fifth ports a
+TradingView indicator. Each is a `detect(df, atr, **kwargs) -> list[TradeLevel]`
+function (not a `Strategy` subclass), backtested with
+`strategies.vp_playbook.backtest.engine.simulate_trades` + `report.summarize`
+(bar-by-bar simulation, R-multiple accounting).
 
 | Registry Key | Name | Detector | Summary |
 |---|---|---|---|
@@ -60,6 +60,7 @@ edge, backtested with `strategies.vp_playbook.backtest.engine.simulate_trades`
 | `trend` | Trend | `setups.trend.detect` | Same rotation-then-breakout shape as Volume Accumulation, but only when it continues an existing trend. |
 | `rejection` | Rejection | `setups.rejection.detect` | Strong swing rejection, priced at the rejection window's Volume Profile POC. |
 | `fair_value_gap` | Fair Value Gap | `setups.fair_value_gap.detect` | 3-candle imbalance (`core.pd_array.find_fair_value_gaps`) traded from its starting edge; meant to be combined with the other three via `add_confluences`. |
+| `volume_weighted_order_block` | Volume-Weighted Order Block | `setups.volume_weighted_order_block.detect` | Raw-pivot order block (`core.pd_array.find_volume_weighted_order_blocks`) confirmed by an ATR-displacement trigger, filtered by volume strength; ported from the TradingView indicator "Volume-Weighted Order Block Zones" [BigBeluga]. Opt-in like Fair Value Gap — not in `scanning.scanner.DEFAULT_SETUPS`. |
 
 Two more pieces in this family aren't standalone registry entries, by
 design (they compose over the four above rather than detecting their own

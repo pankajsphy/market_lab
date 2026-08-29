@@ -12,6 +12,7 @@ other supported market goes through OpenD.
 from __future__ import annotations
 
 import datetime as dt
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeoutError
 
 import pandas as pd
 
@@ -22,6 +23,14 @@ from market_lab.data.yfinance_source import default_timezone, fetch_ohlcv as fet
 # Market prefixes this account's OpenD gateway can actually serve.
 OPEND_SUPPORTED_MARKETS = {"US", "HK", "SH", "SZ"}
 
+# Default bound for `get_ohlcv_with_timeout` -- matches the timeout every
+# call site had settled on independently before this was extracted.
+DEFAULT_OHLCV_TIMEOUT_SECONDS = 15
+
+
+class OhlcvTimeoutError(TimeoutError):
+    """`get_ohlcv` didn't return within the requested timeout."""
+
 # yfinance has no native "4h" interval -- these ktypes are fetched at a finer
 # native interval and resampled up.
 _YFINANCE_INTERVAL = {
@@ -31,6 +40,7 @@ _YFINANCE_INTERVAL = {
     "30min": "30m", "30m": "30m",
     "15min": "15m", "15m": "15m",
     "5min": "5m", "5m": "5m",
+    "1min": "1m", "1m": "1m",
 }
 _RESAMPLE_TO = {"4h": "4h"}
 
@@ -112,3 +122,50 @@ def get_ohlcv(
     if resample_to and not df.empty:
         df = resample_ohlcv(df, resample_to)
     return df
+
+
+def run_with_timeout(func, *args, timeout_seconds: float = DEFAULT_OHLCV_TIMEOUT_SECONDS, **kwargs):
+    """Run `func(*args, **kwargs)` in a worker thread, bounded by
+    `timeout_seconds`.
+
+    Factored out of what used to be `dashboard_api.chart_service`'s
+    private `_fetch_ohlcv_with_timeout` -- the OpenD/Futu client
+    `get_ohlcv` routes through for US/HK/CN symbols retries its own
+    connection with no timeout, so a stuck gateway would otherwise hang
+    whatever called it indefinitely. This bounds the wait and fails
+    loudly with `OhlcvTimeoutError` instead. Takes the callable as an
+    argument (rather than being OHLCV-specific) so callers can pass their
+    own -- e.g. an already-monkeypatched `get_ohlcv` reference in tests.
+
+    Caveat: Python can't forcibly kill a running thread, so a timed-out
+    connection attempt keeps retrying in the background even after this
+    returns -- this stops the *caller* from hanging, not the underlying
+    retry loop. A real fix belongs in `moomoo_client` itself.
+    """
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(func, *args, **kwargs)
+        try:
+            return future.result(timeout=timeout_seconds)
+        except FutureTimeoutError as exc:
+            raise OhlcvTimeoutError(f"Timed out after {timeout_seconds}s") from exc
+
+
+def get_ohlcv_with_timeout(
+    symbol: str,
+    *,
+    ktype: str = "daily",
+    lookback_days: int = 365,
+    end: dt.date | None = None,
+    timeout_seconds: float = DEFAULT_OHLCV_TIMEOUT_SECONDS,
+) -> pd.DataFrame:
+    """`get_ohlcv`, bounded by `timeout_seconds` -- see `run_with_timeout`."""
+    try:
+        return run_with_timeout(
+            get_ohlcv, symbol, ktype=ktype, lookback_days=lookback_days, end=end,
+            timeout_seconds=timeout_seconds,
+        )
+    except OhlcvTimeoutError as exc:
+        raise OhlcvTimeoutError(
+            f"Timed out fetching data for {symbol!r} after {timeout_seconds}s -- "
+            "if this is a NASDAQ/US symbol, check that the Moomoo/Futu OpenD gateway is running."
+        ) from exc

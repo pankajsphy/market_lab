@@ -1,6 +1,5 @@
 import pandas as pd
 import numpy as np
-import yfinance as yf
 from dataclasses import dataclass
 from typing import List, Optional
 from datetime import datetime
@@ -19,6 +18,46 @@ class PatternResult:
     strength: str      # 'strong', 'moderate', 'weak' (optional)
     description: str
     candle_indices: Optional[List[int]] = None  # Indices of candles forming the pattern (for multi-candle patterns)
+
+# How many candles each pattern is made of -- i.e. how far back from the bar
+# a hit is dated on the pattern actually reaches. This is what
+# `PatternResult.candle_indices` is built from, and in turn what a chart
+# draws a bounding box over, so it has to match the detectors exactly.
+#
+# `patterns.csv` carries the same numbers and is checked against this table
+# by the tests. (A separate, wrong copy of this mapping lives in
+# `candlesticks_plot.PATTERN_LENGTHS`, which understates the FVG pair and
+# both Three Methods patterns and omits Bearish Sash entirely; prefer this
+# one.) The single-candle reversals read the prior close for a trend proxy
+# but only *describe* one candle, so they span 1.
+PATTERN_SPANS = {
+    'Hammer': 1,
+    'Inverted Hammer': 1,
+    'Shooting Star': 1,
+    'Hanging Man': 1,
+    'Doji': 1,
+    'Dragonfly Doji': 1,
+    'Gravestone Doji': 1,
+    'Spinning Top': 1,
+    'Bullish Marubozu': 1,
+    'Bearish Marubozu': 1,
+    'Bullish Engulfing': 2,
+    'Bearish Engulfing': 2,
+    'Piercing Line': 2,
+    'Dark Cloud Cover': 2,
+    'Bearish Sash': 2,
+    'Upside Tasuki Gap': 3,
+    'Downside Tasuki Gap': 3,
+    'Morning Star': 3,
+    'Evening Star': 3,
+    'Three White Soldiers': 3,
+    'Three Black Crows': 3,
+    'Bullish Fair Value Gap': 3,
+    'Bearish Fair Value Gap': 3,
+    'Rising Three Methods': 5,
+    'Falling Three Methods': 5,
+}
+
 
 # ----------------------------------------------------------------------
 # Main detector class
@@ -53,6 +92,13 @@ class CandlestickPatternDetector:
         # Precompute candle attributes for speed
         self._compute_candle_attributes()
 
+        # Positional row access as plain dicts. The detectors below read bars
+        # by position, and `df.iloc[i]` builds a whole Series per access --
+        # which dominated detection cost (~870ms for 1000 bars). Dicts carry
+        # the same `row['Close']` subscript, so the detector bodies are
+        # unchanged, but detection drops to a few milliseconds.
+        self._rows = self.df.to_dict('records')
+
         # Fair Value Gap dates come from the canonical detector (market_lab.core.pd_array)
         # rather than a bespoke re-implementation -- see _is_bullish/bearish_fair_value_gap.
         gaps = find_fair_value_gaps(self.df.rename(columns=str.lower))
@@ -82,8 +128,8 @@ class CandlestickPatternDetector:
     def _is_hammer(self, i: int) -> bool:
         """Hammer: small body at top, long lower wick, appears after downtrend."""
         if i == 0: return False
-        candle = self.df.iloc[i]
-        prev_close = self.df.iloc[i-1]['Close']
+        candle = self._rows[i]
+        prev_close = self._rows[i-1]['Close']
         # Downtrend check: previous close > current close? simplistic; better: compare prev low to current low
         downtrend = prev_close > candle['Close']  # basic downtrend condition
         return (downtrend and
@@ -94,8 +140,8 @@ class CandlestickPatternDetector:
     def _is_inverted_hammer(self, i: int) -> bool:
         """Inverted Hammer: small body at bottom, long upper wick, after downtrend."""
         if i == 0: return False
-        candle = self.df.iloc[i]
-        prev_close = self.df.iloc[i-1]['Close']
+        candle = self._rows[i]
+        prev_close = self._rows[i-1]['Close']
         downtrend = prev_close > candle['Close']
         return (downtrend and candle['IsBullish'] and
                 candle['UpperWickPct'] >= self.wick_thresh and
@@ -105,8 +151,8 @@ class CandlestickPatternDetector:
     def _is_shooting_star(self, i: int) -> bool:
         """Shooting star: small body at bottom, long upper wick, after uptrend."""
         if i == 0: return False
-        candle = self.df.iloc[i]
-        prev_close = self.df.iloc[i-1]['Close']
+        candle = self._rows[i]
+        prev_close = self._rows[i-1]['Close']
         uptrend = prev_close < candle['Close']
         return (uptrend and candle['IsBearish'] and
                 candle['UpperWickPct'] >= self.wick_thresh and
@@ -116,8 +162,8 @@ class CandlestickPatternDetector:
     def _is_hanging_man(self, i: int) -> bool:
         """Hanging man: same shape as hammer but after uptrend."""
         if i == 0: return False
-        candle = self.df.iloc[i]
-        prev_close = self.df.iloc[i-1]['Close']
+        candle = self._rows[i]
+        prev_close = self._rows[i-1]['Close']
         uptrend = prev_close < candle['Close']
         return (uptrend and candle['IsBearish'] and
                 candle['LowerWickPct'] >= self.wick_thresh and
@@ -126,33 +172,33 @@ class CandlestickPatternDetector:
 
     def _is_doji(self, i: int) -> bool:
         """Doji: open and close almost equal (body < 5% of range)."""
-        candle = self.df.iloc[i]
+        candle = self._rows[i]
         return candle['BodyPct'] <= 0.05
 
     def _is_dragonfly_doji(self, i: int) -> bool:
         """Dragonfly Doji: long lower wick, no upper wick, open=close at high."""
-        candle = self.df.iloc[i]
+        candle = self._rows[i]
         return (self._is_doji(i) and
                 candle['LowerWickPct'] >= self.wick_thresh and
                 candle['UpperWickPct'] <= 0.05)
 
     def _is_gravestone_doji(self, i: int) -> bool:
         """Gravestone Doji: long upper wick, no lower wick, open=close at low."""
-        candle = self.df.iloc[i]
+        candle = self._rows[i]
         return (self._is_doji(i) and
                 candle['UpperWickPct'] >= self.wick_thresh and
                 candle['LowerWickPct'] <= 0.05)
 
     def _is_spinning_top(self, i: int) -> bool:
         """Spinning top: small body with long upper and lower wicks."""
-        candle = self.df.iloc[i]
+        candle = self._rows[i]
         return (candle['BodyPct'] <= self.small_body_thresh and
                 candle['UpperWickPct'] >= 0.2 and
                 candle['LowerWickPct'] >= 0.2)
 
     def _is_marubozu(self, i: int, bullish: bool) -> bool:
         """Marubozu (bullish or bearish): no or very small wicks."""
-        candle = self.df.iloc[i]
+        candle = self._rows[i]
         if bullish:
             return (candle['IsBullish'] and
                     candle['UpperWickPct'] <= 0.05 and
@@ -170,60 +216,100 @@ class CandlestickPatternDetector:
     def _is_bullish_engulfing(self, i: int) -> bool:
         """Bullish Engulfing: small red followed by larger green that engulfs previous body."""
         if i == 0: return False
-        curr = self.df.iloc[i]
-        prev = self.df.iloc[i-1]
+        curr = self._rows[i]
+        prev = self._rows[i-1]
         return (prev['IsBearish'] and curr['IsBullish'] and
                 curr['Open'] < prev['Close'] and curr['Close'] > prev['Open'])
 
     def _is_bearish_engulfing(self, i: int) -> bool:
         """Bearish Engulfing: small green followed by larger red that engulfs previous body."""
         if i == 0: return False
-        curr = self.df.iloc[i]
-        prev = self.df.iloc[i-1]
+        curr = self._rows[i]
+        prev = self._rows[i-1]
         return (prev['IsBullish'] and curr['IsBearish'] and
                 curr['Open'] > prev['Close'] and curr['Close'] < prev['Open'])
 
     def _is_piercing_line(self, i: int) -> bool:
-        """Piercing Line: red candle followed by green that closes above midpoint of red body."""
+        """Piercing Line: red candle followed by green that opens below its
+        close and pushes back up *into* -- but not through -- its body.
+
+        The close must stay below the prior open: a green candle that closes
+        past it has engulfed the red candle outright, which is a Bullish
+        Engulfing, a stronger and distinct signal. Without that bound every
+        engulfing also registered here (7 of 9 on a real 265-bar chart).
+        """
         if i == 0: return False
-        curr = self.df.iloc[i]
-        prev = self.df.iloc[i-1]
+        curr = self._rows[i]
+        prev = self._rows[i-1]
         midpoint = (prev['Open'] + prev['Close']) / 2
         return (prev['IsBearish'] and curr['IsBullish'] and
-                curr['Open'] < prev['Close'] and curr['Close'] > midpoint)
+                curr['Open'] < prev['Close'] and
+                midpoint < curr['Close'] < prev['Open'])
 
     def _is_dark_cloud_cover(self, i: int) -> bool:
-        """Dark Cloud Cover: green candle followed by red that closes below midpoint of green body."""
+        """Dark Cloud Cover: green candle followed by red that opens above its
+        close and pushes back down *into* -- but not through -- its body.
+
+        Mirror of `_is_piercing_line`; the close must stay above the prior
+        open, or the candle has engulfed it outright (Bearish Engulfing).
+        """
         if i == 0: return False
-        curr = self.df.iloc[i]
-        prev = self.df.iloc[i-1]
+        curr = self._rows[i]
+        prev = self._rows[i-1]
         midpoint = (prev['Open'] + prev['Close']) / 2
         return (prev['IsBullish'] and curr['IsBearish'] and
-                curr['Open'] > prev['Close'] and curr['Close'] < midpoint)
+                curr['Open'] > prev['Close'] and
+                prev['Open'] < curr['Close'] < midpoint)
 
     def _is_upside_tasuki_gap(self, i: int) -> bool:
-        """Upside Tasuki Gap: gap up, then red candle opening within previous green body."""
-        if i < 1: return False
-        curr = self.df.iloc[i]
-        prev = self.df.iloc[i-1]
-        gap = prev['Close'] < curr['Open'] if prev['IsBullish'] else prev['Close'] < curr['Open']
-        return (prev['IsBullish'] and curr['IsBearish'] and gap and
-                curr['Open'] < prev['Close'] and curr['Open'] > prev['Open'])
+        """Upside Tasuki Gap: two bullish candles with a gap between them,
+        then a bearish candle that opens inside the second body and closes
+        down into the gap -- without filling it. An uptrend continuation:
+        the pullback fails to erase the gap, so the gap holds as support.
+
+        Rewritten as the textbook three-candle pattern. The previous
+        two-candle version could never fire: it required both
+        `prev.Close < curr.Open` and `curr.Open < prev.Close`, which
+        contradict, so it returned False for every bar of every series.
+        """
+        if i < 2: return False
+        c1 = self._rows[i-2]
+        c2 = self._rows[i-1]
+        c3 = self._rows[i]
+        if not (c1['IsBullish'] and c2['IsBullish'] and c3['IsBearish']):
+            return False
+        # A real gap between the first two candles, wicks included.
+        if not c2['Low'] > c1['High']:
+            return False
+        # Third candle opens within the second body ...
+        if not c2['Open'] < c3['Open'] < c2['Close']:
+            return False
+        # ... and closes inside the gap: below the second candle's low, but
+        # still above the first candle's high, so the gap survives.
+        return c1['High'] < c3['Close'] < c2['Low']
 
     def _is_downside_tasuki_gap(self, i: int) -> bool:
-        """Downside Tasuki Gap: gap down, then green candle opening within previous red body."""
-        if i < 1: return False
-        curr = self.df.iloc[i]
-        prev = self.df.iloc[i-1]
-        gap = prev['Close'] > curr['Open'] if prev['IsBearish'] else prev['Close'] > curr['Open']
-        return (prev['IsBearish'] and curr['IsBullish'] and gap and
-                curr['Open'] > prev['Close'] and curr['Open'] < prev['Open'])
+        """Downside Tasuki Gap: mirror of `_is_upside_tasuki_gap` -- two
+        bearish candles gapping down, then a bullish candle opening inside
+        the second body and closing up into the gap without filling it.
+        """
+        if i < 2: return False
+        c1 = self._rows[i-2]
+        c2 = self._rows[i-1]
+        c3 = self._rows[i]
+        if not (c1['IsBearish'] and c2['IsBearish'] and c3['IsBullish']):
+            return False
+        if not c2['High'] < c1['Low']:
+            return False
+        if not c2['Close'] < c3['Open'] < c2['Open']:
+            return False
+        return c2['High'] < c3['Close'] < c1['Low']
 
     def _is_bearish_sash(self, i: int) -> bool:
         """Bearish Sash: long bullish candle followed by bearish candle crossing from upper to lower half of prior body."""
         if i < 1: return False
-        curr = self.df.iloc[i]
-        prev = self.df.iloc[i-1]
+        curr = self._rows[i]
+        prev = self._rows[i-1]
         midpoint = (prev['Open'] + prev['Close']) / 2
 
         return (prev['IsBullish'] and prev['IsLong'] and curr['IsBearish'] and
@@ -236,9 +322,9 @@ class CandlestickPatternDetector:
     def _is_morning_star(self, i: int) -> bool:
         """Morning Star: red, doji/small, green that closes into first body."""
         if i < 2: return False
-        c1 = self.df.iloc[i-2]
-        c2 = self.df.iloc[i-1]
-        c3 = self.df.iloc[i]
+        c1 = self._rows[i-2]
+        c2 = self._rows[i-1]
+        c3 = self._rows[i]
         return (c1['IsBearish'] and c2['IsSmall'] and c3['IsBullish'] and
                 c3['Close'] > (c1['Open'] + c1['Close'])/2 and
                 c2['Close'] < c1['Close'] and c3['Open'] > c2['Close'])
@@ -246,9 +332,9 @@ class CandlestickPatternDetector:
     def _is_evening_star(self, i: int) -> bool:
         """Evening Star: green, doji/small, red that closes into first body."""
         if i < 2: return False
-        c1 = self.df.iloc[i-2]
-        c2 = self.df.iloc[i-1]
-        c3 = self.df.iloc[i]
+        c1 = self._rows[i-2]
+        c2 = self._rows[i-1]
+        c3 = self._rows[i]
         return (c1['IsBullish'] and c2['IsSmall'] and c3['IsBearish'] and
                 c3['Close'] < (c1['Open'] + c1['Close'])/2 and
                 c2['Close'] > c1['Close'] and c3['Open'] < c2['Close'])
@@ -256,9 +342,9 @@ class CandlestickPatternDetector:
     def _is_three_white_soldiers(self, i: int) -> bool:
         """Three White Soldiers: three long green candles, each closing higher."""
         if i < 2: return False
-        c1 = self.df.iloc[i-2]
-        c2 = self.df.iloc[i-1]
-        c3 = self.df.iloc[i]
+        c1 = self._rows[i-2]
+        c2 = self._rows[i-1]
+        c3 = self._rows[i]
         return (c1['IsBullish'] and c2['IsBullish'] and c3['IsBullish'] and
                 c1['IsLong'] and c2['IsLong'] and c3['IsLong'] and
                 c2['Close'] > c1['Close'] and c3['Close'] > c2['Close'] and
@@ -267,9 +353,9 @@ class CandlestickPatternDetector:
     def _is_three_black_crows(self, i: int) -> bool:
         """Three Black Crows: three long red candles, each closing lower."""
         if i < 2: return False
-        c1 = self.df.iloc[i-2]
-        c2 = self.df.iloc[i-1]
-        c3 = self.df.iloc[i]
+        c1 = self._rows[i-2]
+        c2 = self._rows[i-1]
+        c3 = self._rows[i]
         return (c1['IsBearish'] and c2['IsBearish'] and c3['IsBearish'] and
                 c1['IsLong'] and c2['IsLong'] and c3['IsLong'] and
                 c2['Close'] < c1['Close'] and c3['Close'] < c2['Close'] and
@@ -281,11 +367,11 @@ class CandlestickPatternDetector:
     def _is_rising_three_methods(self, i: int) -> bool:
         """Rising Three Methods: long green, then 3 small reds inside its range, then long green."""
         if i < 4: return False
-        c1 = self.df.iloc[i-4]
-        c2 = self.df.iloc[i-3]
-        c3 = self.df.iloc[i-2]
-        c4 = self.df.iloc[i-1]
-        c5 = self.df.iloc[i]
+        c1 = self._rows[i-4]
+        c2 = self._rows[i-3]
+        c3 = self._rows[i-2]
+        c4 = self._rows[i-1]
+        c5 = self._rows[i]
         # First candle long bullish
         if not (c1['IsBullish'] and c1['IsLong']): return False
         # Middle three small bearish
@@ -305,11 +391,11 @@ class CandlestickPatternDetector:
     def _is_falling_three_methods(self, i: int) -> bool:
         """Falling Three Methods: long red, then 3 small greens inside its range, then long red."""
         if i < 4: return False
-        c1 = self.df.iloc[i-4]
-        c2 = self.df.iloc[i-3]
-        c3 = self.df.iloc[i-2]
-        c4 = self.df.iloc[i-1]
-        c5 = self.df.iloc[i]
+        c1 = self._rows[i-4]
+        c2 = self._rows[i-3]
+        c3 = self._rows[i-2]
+        c4 = self._rows[i-1]
+        c5 = self._rows[i]
         # First candle long bearish
         if not (c1['IsBearish'] and c1['IsLong']): return False
         # Middle three small bullish
@@ -353,9 +439,17 @@ class CandlestickPatternDetector:
         results = []
         n = len(self.df)
 
-        # Helper to add result if pattern True
+        # Helper to add result if pattern True. `i` is the pattern's LAST
+        # candle, so the span reaches back from there -- clamped at 0 so a
+        # pattern detected near the start of a short series can't produce a
+        # negative index.
         def add(date, name, signal, strength='moderate', desc=''):
-            results.append(PatternResult(date, name, signal, strength, desc))
+            span = PATTERN_SPANS.get(name, 1)
+            start = max(0, i - span + 1)
+            results.append(
+                PatternResult(date, name, signal, strength, desc,
+                              candle_indices=list(range(start, i + 1)))
+            )
 
         for i in range(n):
             date = self.df.index[i]

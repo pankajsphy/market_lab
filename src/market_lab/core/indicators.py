@@ -83,6 +83,26 @@ def atr(df: pd.DataFrame, window: int = 14) -> pd.Series:
     return true_range.ewm(alpha=1 / window, min_periods=window, adjust=False).mean()
 
 
+def volume_ratio(df: pd.DataFrame, window: int = 20) -> pd.Series:
+    """A bar's volume relative to its own trailing rolling average --
+    1.0 means average volume, 2.0 means double the recent average, etc.
+
+    Unlike `volume_profile.py`'s Point of Control (a *spatial* average --
+    volume per price bin), this is a *time* average -- volume per bar over
+    the trailing `window` bars. Used to flag "volume strength" behind a
+    setup (e.g. an order block formed on unusually heavy volume).
+
+    Args:
+        df: DataFrame with a 'volume' column.
+        window: trailing lookback in bars (default 20).
+
+    Returns:
+        Series aligned to df.index; NaN for the first `window` bars.
+    """
+    avg_volume = df["volume"].rolling(window=window, min_periods=window).mean()
+    return df["volume"] / avg_volume
+
+
 def anchored_vwap(df: pd.DataFrame, anchor=None) -> pd.Series:
     """Volume-Weighted Average Price, accumulated from `anchor` onward.
 
@@ -286,18 +306,49 @@ def vwap_bands(
     return out
 
 
+def bollinger_bands(series: pd.Series, window: int = 20, num_std: float = 2.0) -> pd.DataFrame:
+    """Standard Bollinger Bands: an SMA midline +/- `num_std` rolling
+    standard deviations. Defaults (20-period, 2 std) match the original
+    Bollinger convention and every other charting platform.
+    """
+    mid = sma(series, window)
+    std = series.rolling(window=window, min_periods=window).std()
+    out = pd.DataFrame(index=series.index)
+    out["mid"] = mid
+    out["upper"] = mid + num_std * std
+    out["lower"] = mid - num_std * std
+    return out
+
+
 def volume_delta(
     volume: pd.Series | None = None,
     close: pd.Series | None = None,
     open_price: pd.Series | None = None,
+    high: pd.Series | None = None,
+    low: pd.Series | None = None,
     buy_volume: pd.Series | None = None,
     sell_volume: pd.Series | None = None,
 ) -> pd.Series:
     """Per-bar volume delta.
 
     Preferred mode: provide `buy_volume`/`sell_volume` for true order-flow
-    delta. Approximation mode: provide `volume` with `close` (and optional
-    `open_price` -- if given, sign is close-open; else sign is close.diff()).
+    delta.
+
+    Approximation modes (no tick data available), in priority order:
+      1. `high`/`low` given (with `close`): proportional split via the
+         money-flow multiplier `((close-low) - (high-close)) / (high-low)`,
+         which ranges over [-1, 1] -- a bar closing near its high skews
+         mostly-buy, near its low mostly-sell, and a bar closing at its
+         exact midpoint nets to ~zero. Recommended whenever OHLC is
+         available: a bar's delta magnitude is only rarely equal to its
+         full volume, so the resulting series reads as genuinely distinct
+         from Volume rather than a sign-flipped copy of it. A zero-range
+         (doji) bar nets to 0, not NaN.
+      2. `open_price` given (no `high`/`low`): binary sign from
+         close-open -- the *entire* bar's volume is attributed to one
+         side, so `abs(volume_delta) == volume` for every bar. Cruder, but
+         needs less data.
+      3. neither given: binary sign from close.diff() (previous close).
     """
     if buy_volume is not None or sell_volume is not None:
         if buy_volume is None or sell_volume is None:
@@ -306,6 +357,11 @@ def volume_delta(
 
     if volume is None or close is None:
         raise ValueError("Provide either (buy_volume and sell_volume) or (volume and close)")
+
+    if high is not None and low is not None:
+        bar_range = (high - low).replace(0, np.nan)
+        multiplier = (((close - low) - (high - close)) / bar_range).fillna(0.0)
+        return (volume * multiplier).rename("volume_delta")
 
     if open_price is not None:
         direction = pd.Series(np.sign((close - open_price).to_numpy()), index=close.index)
@@ -327,6 +383,8 @@ def volume_delta_with_cvd(
     volume: pd.Series | None = None,
     close: pd.Series | None = None,
     open_price: pd.Series | None = None,
+    high: pd.Series | None = None,
+    low: pd.Series | None = None,
     buy_volume: pd.Series | None = None,
     sell_volume: pd.Series | None = None,
     anchor: str | None = "D",
@@ -334,7 +392,57 @@ def volume_delta_with_cvd(
 ) -> pd.DataFrame:
     """`volume_delta` and its anchored `cumulative_volume_delta` in one call."""
     delta = volume_delta(
-        volume=volume, close=close, open_price=open_price, buy_volume=buy_volume, sell_volume=sell_volume
+        volume=volume, close=close, open_price=open_price, high=high, low=low,
+        buy_volume=buy_volume, sell_volume=sell_volume,
     )
     cvd = cumulative_volume_delta(delta=delta, anchor=anchor, start_value=start_value)
     return pd.concat([delta.rename("volume_delta"), cvd.rename("cvd")], axis=1)
+
+
+@dataclass(kw_only=True)
+class LinearTrendResult:
+    fit_dates: list
+    fit_values: list
+    projection_dates: list
+    projection_values: list
+
+
+def linear_trend_projection(
+    df: pd.DataFrame, lookback: int = 100, project_bars: int = 20, close_col: str = "close"
+) -> LinearTrendResult:
+    """Fit a linear regression line to the last `lookback` bars' close price
+    and project it forward `project_bars` bars. Bar-index (not calendar
+    days) is used as the x-axis for the fit, so it's robust to uneven bar
+    spacing (weekends, session gaps).
+
+    The projected segment's future dates are a stated simplification: daily-
+    or-coarser data uses `pd.bdate_range` (skips weekends but not holidays)
+    starting the day after the last bar; intraday data just repeats the
+    last observed bar interval `project_bars` times. This doesn't account
+    for exact holiday calendars or intraday session boundaries -- acceptable
+    since it only affects where the projected line's x-values land
+    visually, not the correctness of the underlying fitted trend.
+    """
+    close = df[close_col].dropna()
+    window = close.iloc[-lookback:]
+    n = len(window)
+    x = np.arange(n)
+    slope, intercept = np.polyfit(x, window.to_numpy(dtype=float), 1)
+    fit_dates = list(window.index)
+    fit_values = (slope * x + intercept).tolist()
+
+    last_date = fit_dates[-1]
+    index = pd.DatetimeIndex(df.index)
+    if len(set(index.time)) <= 1:
+        projection_dates = list(pd.bdate_range(start=last_date, periods=project_bars + 1)[1:])
+    else:
+        step = index[-1] - index[-2] if len(index) >= 2 else pd.Timedelta(0)
+        projection_dates = [last_date + step * i for i in range(1, project_bars + 1)]
+    projection_values = [float(slope * (n - 1 + i) + intercept) for i in range(1, project_bars + 1)]
+
+    return LinearTrendResult(
+        fit_dates=fit_dates,
+        fit_values=fit_values,
+        projection_dates=projection_dates,
+        projection_values=projection_values,
+    )
