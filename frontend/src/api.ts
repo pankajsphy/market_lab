@@ -10,6 +10,7 @@ import type {
   Indicator,
   PlotlyFigure,
   PortfolioSummary,
+  ScreenerRow,
   TradeSide,
   Transaction,
 } from "./types";
@@ -243,4 +244,16 @@ export function deleteCard(id: string): Promise<{ ok: boolean }> {
 
 export function reorderCards(ids: string[]): Promise<{ ok: boolean }> {
   return sendJson("/api/cards/order", "PUT", { ids });
+}
+
+// ------------------------------------------------------------ Screener
+
+export function fetchScreenerRuns(): Promise<string[]> {
+  return fetch("/api/screener/runs").then((res) => unwrap<string[]>(res, "Fetch screener runs"));
+}
+
+export function fetchScreenerRun(runDate: string): Promise<ScreenerRow[]> {
+  return fetch(`/api/screener/runs/${encodeURIComponent(runDate)}`).then((res) =>
+    unwrap<ScreenerRow[]>(res, "Fetch screener run"),
+  );
 }

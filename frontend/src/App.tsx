@@ -1,6 +1,7 @@
 import { BrowserRouter, NavLink, Navigate, Route, Routes } from "react-router-dom";
 import DashboardPage from "./pages/DashboardPage";
 import PortfolioView from "./components/PortfolioView";
+import ScreenerPage from "./pages/ScreenerPage";
 import "./App.css";
 
 // Page shell. Navigation is real routing rather than the `activeView`
@@ -15,6 +16,9 @@ export default function App() {
           <NavLink to="/dashboard" className={({ isActive }) => (isActive ? "tab active" : "tab")}>
             Dashboard
           </NavLink>
+          <NavLink to="/screener" className={({ isActive }) => (isActive ? "tab active" : "tab")}>
+            Screener
+          </NavLink>
           <NavLink to="/portfolio" className={({ isActive }) => (isActive ? "tab active" : "tab")}>
             Portfolio
           </NavLink>
@@ -24,6 +28,7 @@ export default function App() {
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
           <Route path="/dashboard" element={<DashboardPage />} />
           <Route path="/dashboard/:tabId" element={<DashboardPage />} />
+          <Route path="/screener" element={<ScreenerPage />} />
           <Route path="/portfolio" element={<PortfolioView />} />
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Routes>

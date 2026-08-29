@@ -9,6 +9,8 @@ Routers, each carrying its own `/api/...` prefix:
     annotations_routes  -- /api/annotations, user-drawn shapes per chart
     cards_routes        -- /api/tabs and /api/cards, the dashboard's saved
                            tabs and the chart cards on them
+    screener_routes     -- /api/screener/runs, read-only views of the
+                           weekend batch job's saved runs
 
 This backend does all indicator detection and chart composition itself
 (reusing `core.plotly_charts.build_interactive_chart` exactly as the
@@ -32,6 +34,7 @@ from .cards_routes import router as cards_router
 from .chart_service import OhlcvTimeoutError, UnknownIndicatorError, build_chart
 from .indicators_catalog import INDICATORS
 from .portfolio_routes import router as portfolio_router
+from .screener_routes import router as screener_router
 
 app = FastAPI(title="market_lab dashboard API")
 
@@ -47,6 +50,7 @@ app.add_middleware(
 app.include_router(portfolio_router)
 app.include_router(annotations_router)
 app.include_router(cards_router)
+app.include_router(screener_router)
 
 
 @app.get("/api/indicators")

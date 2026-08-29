@@ -140,3 +140,23 @@ export interface ChartCardConfig {
   width: number;
   height: number;
 }
+
+export interface ScreenerRow {
+  run_date: string;
+  ticker: string;
+  market: string;
+  score: number;
+  trend_bias: string | null;
+  trend_points: number | null;
+  n_active_long_levels: number | null;
+  confluence_points: number | null;
+  profile_shape: string | null;
+  value_area_position: string | null;
+  value_area_points: number | null;
+  rsi: number | null;
+  rsi_points: number | null;
+  price: number | null;
+  market_cap: number | null;
+  sector: string | null;
+  watchlist: number | null;
+}
