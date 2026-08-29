@@ -116,3 +116,27 @@ export interface ChartAnnotations {
   shapes: Record<string, unknown>[];
   annotations: Record<string, unknown>[];
 }
+
+// ----------------------------------------------------------- Dashboard
+
+export interface DashboardTab {
+  id: string;
+  name: string;
+  /** The tab's ticker. Cards with no symbol of their own follow it. */
+  symbol: string;
+  position: number;
+}
+
+export interface ChartCardConfig {
+  id: string;
+  tab_id: string;
+  position: number;
+  /** `null` means "follow the tab's symbol"; a value pins this card. */
+  symbol: string | null;
+  ktype: string;
+  indicator_ktype: string;
+  lookback_days: number;
+  indicators: string[];
+  width: number;
+  height: number;
+}

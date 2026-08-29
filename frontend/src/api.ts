@@ -1,5 +1,7 @@
 import type {
   CashEntry,
+  ChartCardConfig,
+  DashboardTab,
   CashOwner,
   CashType,
   ChartAnnotations,
@@ -189,4 +191,56 @@ export function clearChartAnnotations(symbol: string, ktype: string): Promise<{ 
   return fetch(annotationsUrl(symbol, ktype), { method: "DELETE" }).then((res) =>
     unwrap<{ ok: boolean }>(res, "Clear chart annotations"),
   );
+}
+
+// ----------------------------------------------------------- Dashboard
+
+export function fetchTabs(): Promise<DashboardTab[]> {
+  return fetch("/api/tabs").then((res) => unwrap<DashboardTab[]>(res, "Fetch tabs"));
+}
+
+function sendJson<T>(path: string, method: string, body?: unknown): Promise<T> {
+  return fetch(path, {
+    method,
+    headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  }).then((res) => unwrap<T>(res, `${method} ${path}`));
+}
+
+export function createTab(id: string, name: string, symbol?: string): Promise<DashboardTab> {
+  return sendJson("/api/tabs", "POST", { id, name, symbol });
+}
+
+export function updateTab(id: string, fields: Partial<Pick<DashboardTab, "name" | "symbol">>): Promise<{ ok: boolean }> {
+  return sendJson(`/api/tabs/${id}`, "PUT", fields);
+}
+
+export function deleteTab(id: string): Promise<{ ok: boolean }> {
+  return sendJson(`/api/tabs/${id}`, "DELETE");
+}
+
+export function reorderTabs(ids: string[]): Promise<{ ok: boolean }> {
+  return sendJson("/api/tabs/order", "PUT", { ids });
+}
+
+export function fetchCards(tabId: string): Promise<ChartCardConfig[]> {
+  return fetch(`/api/tabs/${tabId}/cards`).then((res) => unwrap<ChartCardConfig[]>(res, "Fetch cards"));
+}
+
+export type NewCard = Partial<Omit<ChartCardConfig, "id" | "tab_id" | "position">>;
+
+export function createCard(id: string, tabId: string, fields: NewCard = {}): Promise<ChartCardConfig> {
+  return sendJson("/api/cards", "POST", { id, tab_id: tabId, ...fields });
+}
+
+export function updateCard(id: string, fields: NewCard): Promise<{ ok: boolean }> {
+  return sendJson(`/api/cards/${id}`, "PUT", fields);
+}
+
+export function deleteCard(id: string): Promise<{ ok: boolean }> {
+  return sendJson(`/api/cards/${id}`, "DELETE");
+}
+
+export function reorderCards(ids: string[]): Promise<{ ok: boolean }> {
+  return sendJson("/api/cards/order", "PUT", { ids });
 }

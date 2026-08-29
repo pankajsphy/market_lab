@@ -1,5 +1,4 @@
-import { useEffect, useState } from "react";
-import { fetchIndicators } from "../api";
+import { useIndicatorCatalog } from "../useIndicatorCatalog";
 import type { Indicator, IndicatorCategory } from "../types";
 
 const CATEGORY_LABELS: Record<IndicatorCategory, string> = {
@@ -42,14 +41,7 @@ interface Props {
 }
 
 export default function IndicatorPanel({ selected, onToggle }: Props) {
-  const [indicators, setIndicators] = useState<Indicator[]>([]);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    fetchIndicators()
-      .then(setIndicators)
-      .catch((err) => setError(err.message));
-  }, []);
+  const { indicators, error } = useIndicatorCatalog();
 
   if (error) {
     return <p className="error">Failed to load indicators: {error}</p>;

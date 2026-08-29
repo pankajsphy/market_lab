@@ -1,9 +1,14 @@
 """FastAPI backend for the React indicator-explorer dashboard.
 
-Two endpoints:
-    GET /api/indicators -- the static indicator catalog (for the picker UI)
-    GET /api/chart       -- a fully-composed Plotly figure for a symbol +
-                             selected indicators
+Routers, each carrying its own `/api/...` prefix:
+    (this module)       -- GET /api/indicators (the static catalog for the
+                           picker UI) and GET /api/chart (a fully-composed
+                           Plotly figure for a symbol + selected indicators)
+    portfolio_routes    -- /api/portfolio/... holdings, summary, performance,
+                           and CRUD over trades/dividends/cash
+    annotations_routes  -- /api/annotations, user-drawn shapes per chart
+    cards_routes        -- /api/tabs and /api/cards, the dashboard's saved
+                           tabs and the chart cards on them
 
 This backend does all indicator detection and chart composition itself
 (reusing `core.plotly_charts.build_interactive_chart` exactly as the
@@ -23,6 +28,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 
 from .annotations_routes import router as annotations_router
+from .cards_routes import router as cards_router
 from .chart_service import OhlcvTimeoutError, UnknownIndicatorError, build_chart
 from .indicators_catalog import INDICATORS
 from .portfolio_routes import router as portfolio_router
@@ -40,6 +46,7 @@ app.add_middleware(
 
 app.include_router(portfolio_router)
 app.include_router(annotations_router)
+app.include_router(cards_router)
 
 
 @app.get("/api/indicators")

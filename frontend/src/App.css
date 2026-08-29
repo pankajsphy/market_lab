@@ -19,6 +19,8 @@
   margin: 0 20px 0 0;
 }
 
+/* Applied to both <button> and react-router's <NavLink>, so the anchor's
+   default blue-and-underlined styling has to be reset explicitly. */
 .tab {
   font-size: 13px;
   padding: 6px 12px;
@@ -26,6 +28,10 @@
   border: 1px solid rgba(128, 128, 128, 0.35);
   border-radius: 4px;
   background: transparent;
+  color: inherit;
+  text-decoration: none;
+  display: inline-block;
+  line-height: 1.4;
 }
 
 .tab.active {
@@ -528,4 +534,207 @@
     background: #14161a;
     color: #e5e5e5;
   }
+}
+
+/* ---------------------------------------------------------- Dashboard */
+
+.dashboard {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+
+/* The tab strip sits under the main nav, so it deliberately reads lighter
+   than `.tab` -- two rows of identical-looking tabs would be ambiguous. */
+.tab-strip {
+  flex-shrink: 0;
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  padding: 6px 16px 0;
+  border-bottom: 1px solid rgba(128, 128, 128, 0.25);
+}
+
+.dash-tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  font-size: 12px;
+  cursor: pointer;
+  border: 1px solid transparent;
+  border-radius: 4px 4px 0 0;
+  user-select: none;
+}
+
+.dash-tab:hover {
+  background: rgba(128, 128, 128, 0.1);
+}
+
+.dash-tab.active {
+  background: rgba(128, 128, 128, 0.16);
+  border-color: rgba(128, 128, 128, 0.3);
+  border-bottom-color: transparent;
+  font-weight: 600;
+}
+
+.dash-tab-symbol {
+  font-size: 11px;
+  opacity: 0.55;
+  font-variant-numeric: tabular-nums;
+}
+
+.dash-tab-close,
+.dash-tab-add {
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  font-size: 11px;
+  opacity: 0.5;
+  padding: 0 3px;
+}
+
+.dash-tab-close:hover,
+.dash-tab-add:hover {
+  opacity: 1;
+}
+
+.dash-tab-add {
+  font-size: 15px;
+  padding: 0 10px;
+}
+
+.dash-tab input {
+  font-size: 12px;
+  width: 110px;
+}
+
+.dashboard-toolbar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  padding: 10px 16px;
+}
+
+.dashboard-symbol-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dashboard-symbol-form label {
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0.75;
+}
+
+.dashboard-symbol-form .symbol-input {
+  min-width: 190px;
+}
+
+/* Cards flow into as many columns as fit; each one then resizes on its own
+   corner. `auto-fill` (not `auto-fit`) keeps a lone card at one column's
+   width instead of stretching it across the whole row. */
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(480px, 1fr));
+  gap: 12px;
+  padding: 0 16px 16px;
+  align-items: start;
+}
+
+.card-grid-empty {
+  opacity: 0.6;
+  font-size: 13px;
+  padding: 12px 0;
+}
+
+.chart-card {
+  display: flex;
+  flex-direction: column;
+  min-height: 260px;
+  border: 1px solid rgba(128, 128, 128, 0.25);
+  border-radius: 6px;
+  box-sizing: border-box;
+  /* `overflow: hidden` is required for `resize` to apply at all -- part of
+     the CSS spec's own resize behaviour, same as `.timeframe-panel`. */
+  resize: vertical;
+  overflow: hidden;
+}
+
+.chart-card-header {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid rgba(128, 128, 128, 0.2);
+}
+
+.chart-card-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.chart-card-ktype,
+.chart-card-inherited {
+  font-size: 11px;
+  font-weight: 400;
+  opacity: 0.55;
+}
+
+.chart-card-actions {
+  display: flex;
+  gap: 2px;
+}
+
+.chart-card-actions button {
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  font-size: 12px;
+  padding: 2px 6px;
+  border-radius: 3px;
+  opacity: 0.6;
+}
+
+.chart-card-actions button:hover,
+.chart-card-actions button.active {
+  opacity: 1;
+  background: rgba(128, 128, 128, 0.15);
+}
+
+.chart-card-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.chart-card-settings {
+  width: 210px;
+  flex-shrink: 0;
+  padding: 10px;
+  overflow-y: auto;
+  border-right: 1px solid rgba(128, 128, 128, 0.2);
+  box-sizing: border-box;
+}
+
+/* ChartView strips the backend's height/width and relies on `autosize`, so
+   its container must resolve to a definite height -- hence the flex column
+   plus `min-height: 0` here, the same chain `.chart-area` uses. */
+.chart-card-chart {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 8px;
+  box-sizing: border-box;
 }
