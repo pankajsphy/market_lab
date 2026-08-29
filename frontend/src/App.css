@@ -249,69 +249,6 @@
   visibility: hidden;
 }
 
-.multi-timeframe-view {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  overflow-y: auto;
-}
-
-.multi-symbol-form {
-  flex-direction: row !important;
-  align-items: flex-end;
-  gap: 12px !important;
-  padding: 12px 16px;
-  margin-bottom: 0 !important;
-  border-bottom: 1px solid rgba(128, 128, 128, 0.25);
-}
-
-.multi-symbol-form button {
-  margin-top: 0 !important;
-}
-
-.timeframe-panel-stack {
-  display: flex;
-  flex-direction: column;
-}
-
-.timeframe-panel {
-  /* Native resize handle (bottom-right corner drag) -- independent per
-     panel, unlike a shared react-resizable-panels budget where the last
-     panel has no sibling below it to trade space with. `overflow: hidden`
-     is required for `resize` to take effect at all (part of the CSS
-     spec's `resize` behavior). */
-  resize: vertical;
-  overflow: hidden;
-  height: 800px;
-  min-height: 300px;
-  width: 100%;
-  flex-shrink: 0;
-  border-bottom: 1px solid rgba(128, 128, 128, 0.25);
-}
-
-.timeframe-panel-sidebar {
-  width: 100%;
-  height: 100%;
-  padding: 12px;
-  overflow-y: auto;
-  box-sizing: border-box;
-}
-
-.timeframe-panel-sidebar h2 {
-  font-size: 13px;
-  margin: 0 0 10px;
-}
-
-.timeframe-panel-chart {
-  width: 100%;
-  height: 100%;
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  box-sizing: border-box;
-}
-
 .error {
   color: #d73027;
 }
@@ -660,7 +597,7 @@
   border-radius: 6px;
   box-sizing: border-box;
   /* `overflow: hidden` is required for `resize` to apply at all -- part of
-     the CSS spec's own resize behaviour, same as `.timeframe-panel`.
+     the CSS spec's own resize behaviour.
 
      Width is a grid-column span rather than a free pixel width: a grid item
      sits in a `1fr` track and is stretched to it, so an inline width could

@@ -90,17 +90,29 @@ uv run vp-backtest data/US_AAPL_daily.csv --include-reversals
 uv run python cli/analyze.py US.AAPL
 ```
 
-## React indicator explorer
+## React web app
 
-A standalone dashboard (separate from the Streamlit screener above, which
-stays focused on its own job): pick a symbol/timeframe, toggle any of the
-chart-overlay indicators already implemented in `core`/`strategies`
-(PD-array zones, vp_playbook setup levels, structure, Volume Profile), see
-them rendered on an interactive chart. The FastAPI backend does all the
-indicator detection and figure composition (reusing
-`core.plotly_charts.build_interactive_chart` exactly as the Streamlit
-screener does) and hands the finished Plotly figure to React as JSON — no
-indicator-rendering logic is duplicated in JavaScript.
+Three pages, served by Vite against the FastAPI backend:
+
+- **Dashboard** -- tabs of chart *cards*. Each tab holds an independent set
+  of cards and its own ticker; a card is one chart with its own timeframe,
+  lookback and indicator selection, resizable by its bottom-right corner
+  (height in pixels, width snapped to whole grid columns) and deletable. A
+  card follows its tab's ticker unless you pin it to its own, so a
+  multi-timeframe study retickers in one edit while two names can still sit
+  side by side. Tabs and cards persist in SQLite, so a reload restores the
+  layout.
+- **Screener** -- a viewer over the runs saved by `scripts/run_screener.py`,
+  with the same filters as the Streamlit app (run date, min score,
+  market-cap band, market/sector facets). Clicking a row opens that ticker
+  as a dashboard card.
+- **Portfolio** -- holdings, performance, transactions, dividends, and cash
+  split per owner.
+
+The FastAPI backend does all indicator detection and figure composition
+(reusing `core.plotly_charts.build_interactive_chart` exactly as the
+Streamlit screener does) and hands the finished Plotly figure to React as
+JSON -- no indicator-rendering logic is duplicated in JavaScript.
 
 ```bash
 # backend
@@ -110,7 +122,9 @@ uv run uvicorn market_lab.dashboard_api.app:app --reload --port 8000
 cd frontend && npm install && npm run dev   # http://localhost:5173
 ```
 
-No port conflicts with the Streamlit screener (default 8501).
+No port conflicts with the Streamlit screener (default 8501), which is
+still the only place the per-ticker **trade plan** (entry/stop/target/R:R
+from `scanning.risk`) is rendered.
 
 ## Two strategy families, one registry, not one engine
 
