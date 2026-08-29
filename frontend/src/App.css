@@ -660,8 +660,15 @@
   border-radius: 6px;
   box-sizing: border-box;
   /* `overflow: hidden` is required for `resize` to apply at all -- part of
-     the CSS spec's own resize behaviour, same as `.timeframe-panel`. */
-  resize: vertical;
+     the CSS spec's own resize behaviour, same as `.timeframe-panel`.
+
+     Width is a grid-column span rather than a free pixel width: a grid item
+     sits in a `1fr` track and is stretched to it, so an inline width could
+     only ever make a card narrower than its column and never wider. The
+     drag still feels continuous -- ChartCard snaps the dragged width to the
+     nearest whole number of columns on mouseup and clears the inline width
+     the browser wrote, leaving the span in charge. */
+  resize: both;
   overflow: hidden;
 }
 

@@ -46,19 +46,63 @@ export default function ChartCard({ card, tabSymbol, onChange, onDelete, onMove 
     setSymbolDraft(card.symbol ?? "");
   }, [card.symbol]);
 
-  // Native CSS resize gives no event, so the size is read back off the
-  // element once the drag ends. Without this the height would reset on every
+  // Native CSS resize fires no event, so the size is read back off the
+  // element once the drag ends. Without this the card would reset on every
   // reload -- which is exactly what the Multi-Timeframe panels did.
+  //
+  // Height is a plain pixel value, but width is snapped to a whole number of
+  // grid columns: a grid item is stretched to its `1fr` track, so an inline
+  // width can only shrink it within one column, never widen it across two.
+  // Snapping to a span is what makes dragging wider actually work.
   useEffect(() => {
     const frame = frameRef.current;
     if (!frame) return;
+
     const persist = () => {
-      const height = Math.round(frame.getBoundingClientRect().height);
-      if (height > 0 && height !== card.height) onChange({ height });
+      const rect = frame.getBoundingClientRect();
+      const height = Math.round(rect.height);
+      let width = card.width;
+
+      const grid = frame.parentElement;
+      if (grid) {
+        const styles = getComputedStyle(grid);
+        // Resolved to real pixels, e.g. "480px 480px 480px" -- one entry per
+        // column, however the `auto-fill` template worked out at this width.
+        const tracks = styles.gridTemplateColumns
+          .split(" ")
+          .map(Number.parseFloat)
+          .filter((n) => !Number.isNaN(n));
+        const gap = Number.parseFloat(styles.columnGap) || 0;
+
+        if (tracks.length > 0) {
+          let best = 1;
+          let bestDelta = Number.POSITIVE_INFINITY;
+          for (let span = 1; span <= tracks.length; span += 1) {
+            const spanned =
+              tracks.slice(0, span).reduce((sum, t) => sum + t, 0) + gap * (span - 1);
+            const delta = Math.abs(spanned - rect.width);
+            if (delta < bestDelta) {
+              bestDelta = delta;
+              best = span;
+            }
+          }
+          width = best;
+        }
+      }
+
+      // The browser writes an inline width while dragging. The span owns
+      // width from here, so clear it or the two fight and the card snaps
+      // back to the dragged pixel value on the next render.
+      frame.style.width = "";
+
+      if (height > 0 && (height !== card.height || width !== card.width)) {
+        onChange({ height, width });
+      }
     };
+
     frame.addEventListener("mouseup", persist);
     return () => frame.removeEventListener("mouseup", persist);
-  }, [card.height, onChange]);
+  }, [card.height, card.width, onChange]);
 
   const toggleIndicator = (id: string) => {
     const next = new Set(card.indicators);
@@ -75,7 +119,11 @@ export default function ChartCard({ card, tabSymbol, onChange, onDelete, onMove 
   };
 
   return (
-    <section className="chart-card" style={{ height: `${card.height}px` }} ref={frameRef}>
+    <section
+      className="chart-card"
+      style={{ height: `${card.height}px`, gridColumn: `span ${card.width}` }}
+      ref={frameRef}
+    >
       <header className="chart-card-header">
         <span className="chart-card-title">
           {symbol}
