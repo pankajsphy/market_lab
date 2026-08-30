@@ -19,6 +19,7 @@ from market_lab.core.smc_luxalgo import (
 from market_lab.core.structure import StructureEvent, SwingFailurePattern, SwingPoint
 from market_lab.core.trend_matrix import compute_trend_matrix
 from market_lab.core.trendlines import SwingTrendline
+from market_lab.core.waves import WaveCount, WavePoint
 from tests.synth import make_bars
 
 
@@ -786,3 +787,88 @@ def test_pool_size_thickens_the_line_but_is_bounded():
     lines = {s.y0: s for s in fig.layout.shapes if s.type == "line"}
     assert lines[120.0].line.width > lines[110.0].line.width
     assert lines[130.0].line.width <= 3.0  # a huge pool can't draw a slab
+
+
+def _wave(prices, *, direction="bullish", kind="impulse", score=0.82, extended=None):
+    df = _daily_bars(12)
+    return WaveCount(
+        points=[
+            WavePoint(label=str(i), date=df.index[i * 2], price=p)
+            for i, p in enumerate(prices)
+        ],
+        direction=direction, kind=kind, extended_wave=extended, ratios={}, score=score,
+    )
+
+
+def test_a_wave_count_draws_a_labelled_polyline_through_its_six_pivots():
+    """The one overlay in this file that needs lines and labels together:
+    the zig-zag shape is most of the information, and it is meaningless
+    without knowing which vertex is wave 3.
+    """
+    df = _daily_bars(12)
+    count = _wave([100.0, 200.0, 138.2, 300.0, 238.2, 338.2])
+
+    fig = build_interactive_chart("TEST", df, wave_count=count)
+
+    trace = next(t for t in fig.data if (t.name or "").startswith("Wave count"))
+    assert trace.mode == "lines+markers+text"
+    assert list(trace.text) == ["0", "1", "2", "3", "4", "5"]
+    assert list(trace.y) == [100.0, 200.0, 138.2, 300.0, 238.2, 338.2]
+
+
+def test_wave_labels_sit_above_highs_and_below_lows():
+    # Same per-point textposition device `_add_swings` uses, which also keeps
+    # these clear of that overlay's own HH/HL text when both are enabled.
+    count = _wave([100.0, 200.0, 138.2, 300.0, 238.2, 338.2])
+
+    fig = build_interactive_chart("TEST", _daily_bars(12), wave_count=count)
+
+    trace = next(t for t in fig.data if (t.name or "").startswith("Wave count"))
+    assert list(trace.textposition) == [
+        "bottom center", "top center", "bottom center",
+        "top center", "bottom center", "top center",
+    ]
+
+
+def test_the_fit_score_appears_in_the_legend():
+    # Counts are ambiguous, so the score has to be visible rather than
+    # implied by the drawing.
+    count = _wave([100.0, 200.0, 138.2, 300.0, 238.2, 338.2], score=0.47)
+
+    fig = build_interactive_chart("TEST", _daily_bars(12), wave_count=count)
+
+    assert any((t.name or "") == "Wave count (0.47)" for t in fig.data)
+
+
+def test_a_diagonal_draws_dashed_and_says_so():
+    count = _wave([100.0, 200.0, 150.0, 230.0, 195.0, 235.0], kind="diagonal")
+
+    fig = build_interactive_chart("TEST", _daily_bars(12), wave_count=count)
+
+    trace = next(t for t in fig.data if (t.name or "").startswith("Wave diagonal"))
+    assert trace.line.dash == "dot"
+
+
+def test_an_extended_wave_is_named_in_the_legend():
+    count = _wave([100.0, 200.0, 150.0, 550.0, 450.0, 600.0], extended="3")
+
+    fig = build_interactive_chart("TEST", _daily_bars(12), wave_count=count)
+
+    assert any("W3 extended" in (t.name or "") for t in fig.data)
+
+
+def test_bullish_and_bearish_counts_take_the_direction_colours():
+    df = _daily_bars(12)
+    bull = build_interactive_chart("TEST", df, wave_count=_wave([100.0, 200.0, 138.2, 300.0, 238.2, 338.2]))
+    bear = build_interactive_chart(
+        "TEST", df,
+        wave_count=_wave([300.0, 200.0, 261.8, 100.0, 161.8, 61.8], direction="bearish"),
+    )
+
+    assert next(t for t in bull.data if (t.name or "").startswith("Wave")).line.color == "#1a9850"
+    assert next(t for t in bear.data if (t.name or "").startswith("Wave")).line.color == "#d73027"
+
+
+def test_no_wave_trace_without_a_count():
+    fig = build_interactive_chart("TEST", _daily_bars(12))
+    assert not [t for t in fig.data if (t.name or "").startswith("Wave")]

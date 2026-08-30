@@ -20,6 +20,7 @@ from .patterns.candlestick_patterns import PatternResult
 from .pd_array import ZONE_STYLES, DealingRange, FairValueGap, PDArrayZone
 from .structure import StructureEvent, SwingFailurePattern, SwingPoint
 from .trendlines import SwingTrendline
+from .waves import WaveCount
 from .smc_luxalgo import (
     SmcEqualLevel,
     SmcFairValueGap,
@@ -450,6 +451,57 @@ def _add_trend_projection(fig: go.Figure, trend_projection: LinearTrendResult, r
         go.Scatter(
             x=trend_projection.projection_dates, y=trend_projection.projection_values,
             mode="lines", name="Trend projection (forecast)", line=dict(width=1.5, color=color, dash="dash"),
+        ),
+        row=row, col=1,
+    )
+
+
+# Elliott wave counts (see core.waves). Colour follows the direction pair
+# every other level overlay uses; a diagonal draws dashed so the documented
+# exception to rule 3 is visible as such rather than passing for a clean
+# impulse.
+_WAVE_COLORS = {"bullish": _LEVEL_DIRECTION_COLORS["long"], "bearish": _LEVEL_DIRECTION_COLORS["short"]}
+
+
+def _add_wave_count(fig: go.Figure, count: WaveCount, row: int) -> None:
+    """One Elliott count as a labelled polyline through its six pivots.
+
+    Unlike every other overlay here this is a `lines+markers+text` trace:
+    `_add_swings` labels points without connecting them, and
+    `_add_swing_trendlines` connects two points without labelling them. A
+    wave count needs both at once -- the zig-zag shape is most of the
+    information, and it is meaningless without knowing which vertex is
+    wave 3.
+
+    Labels sit above highs and below lows, the same per-point `textposition`
+    device `_add_swings` uses, which also keeps them clear of that overlay's
+    own HH/HL text when both are switched on.
+    """
+    color = _WAVE_COLORS.get(count.direction, "#666666")
+    name = f"Wave count ({count.score:.2f})"
+    if count.kind == "diagonal":
+        name = f"Wave diagonal ({count.score:.2f})"
+    if count.extended_wave:
+        name += f" \u00b7 W{count.extended_wave} extended"
+
+    # A point is a high when it sits above the one before it; the origin
+    # takes the opposite side from wave 1 so its label never lands on the
+    # line itself.
+    prices = [p.price for p in count.points]
+    is_high = [prices[1] < prices[0]] + [prices[i] > prices[i - 1] for i in range(1, len(prices))]
+
+    fig.add_trace(
+        go.Scatter(
+            x=[p.date for p in count.points],
+            y=prices,
+            mode="lines+markers+text",
+            text=[p.label for p in count.points],
+            textposition=["top center" if h else "bottom center" for h in is_high],
+            textfont=dict(size=11, color=color),
+            marker=dict(size=7, color=color),
+            line=dict(width=1.6, color=color, dash="dot" if count.kind == "diagonal" else "solid"),
+            name=name,
+            hovertemplate="Wave %{text}: %{y:.2f}<extra></extra>",
         ),
         row=row, col=1,
     )
@@ -1209,6 +1261,7 @@ def build_interactive_chart(
     candlestick_patterns: list[PatternResult] | None = None,
     trades: list[TradeMarker] | None = None,
     liquidity_levels: list[LiquidityLevel] | None = None,
+    wave_count: WaveCount | None = None,
     smc_internal_structure: list[SmcEvent] | None = None,
     smc_swing_structure: list[SmcEvent] | None = None,
     smc_internal_order_blocks: list[SmcOrderBlock] | None = None,
@@ -1278,6 +1331,9 @@ def build_interactive_chart(
             output -- the longest valid up/down support/resistance
             trendline(s) connecting swing points, extended to the chart's
             last bar.
+        wave_count: the best-scoring `core.waves.find_wave_counts` result
+            -- a single Elliott count drawn as a labelled polyline, with its
+            Fibonacci-conformance score in the legend.
         liquidity_levels: `core.liquidity.find_liquidity_levels`'s output
             -- unswept swing highs/lows as standing buyside/sellside
             liquidity, plus the recently swept ones faded.
@@ -1407,6 +1463,8 @@ def build_interactive_chart(
         _add_trade_markers(fig, df, trades, row=1)
     if liquidity_levels:
         _add_liquidity_levels(fig, liquidity_levels, df.index[-1], row=1)
+    if wave_count is not None:
+        _add_wave_count(fig, wave_count, row=1)
     if smc_internal_structure:
         _add_smc_structure(fig, smc_internal_structure, row=1, internal=True)
     if smc_swing_structure:

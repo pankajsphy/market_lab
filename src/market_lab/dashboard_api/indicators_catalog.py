@@ -348,6 +348,12 @@ INDICATORS: list[dict] = [
         "description": "Unswept swing highs (buyside) and lows (sellside) as standing pools of stop orders, plus recently swept ones faded. The levels themselves, persisted until taken -- Swing Failure Pattern above marks only the sweeping candle, and LuxAlgo's Equal Highs/Lows marks only the pivot pair. ICT naming: buyside sits above price.",
     },
     {
+        "id": "wave_count",
+        "label": "Elliott Wave Count",
+        "category": CATEGORY_STRUCTURE,
+        "description": "Best-fitting 5-wave impulse over the chart's swings, validated against Elliott's three rules and scored on the Fibonacci ratios (BigBeluga Wave Analysis, lessons 4 and 6). One degree only, and the legend carries the fit score -- wave counts are ambiguous, so a low score means treat it lightly.",
+    },
+    {
         "id": "weekly_high_low",
         "label": "Previous Week High/Low",
         "category": CATEGORY_STRUCTURE,

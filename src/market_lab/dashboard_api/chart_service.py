@@ -47,6 +47,7 @@ from market_lab.core.structure import (
 from market_lab.core.patterns.candlestick_patterns import CandlestickPatternDetector
 from market_lab.core.liquidity import find_liquidity_levels
 from market_lab.core.trendlines import find_swing_trendlines
+from market_lab.core.waves import find_wave_counts
 from market_lab.core.smc_luxalgo import (
     compute_premium_discount_zones as smc_compute_premium_discount_zones,
     compute_prior_period_high_low as smc_compute_prior_period_high_low,
@@ -256,7 +257,7 @@ def _fetch_ohlcv_with_timeout(symbol: str, ktype: str, lookback_days: int):
 _NEEDS_STRUCTURE = {
     "structure", "order_blocks", "mitigation_blocks", "breaker_blocks", "unicorn",
     "dealing_range", "swing_strength", "structural_swing_quality", "swing_failure_pattern",
-    "ob_fvg_confluence", "entry_zones", "resting_liquidity",
+    "ob_fvg_confluence", "entry_zones", "resting_liquidity", "wave_count",
 }
 _NEEDS_FVGS = {"fair_value_gap", "unicorn", "ob_fvg_confluence"}
 _NEEDS_ORDER_BLOCKS = {"order_blocks", "breaker_blocks", "unicorn", "ob_fvg_confluence", "entry_zones"}
@@ -522,6 +523,17 @@ def build_chart(
         except Exception:
             logger.exception("trendlines_swing failed for %s", symbol)
 
+    wave_count = None
+    if "wave_count" in wanted:
+        try:
+            # Best fit only -- Elliott counts are ambiguous by nature, so the
+            # chart shows one and puts its score in the legend rather than
+            # implying more certainty by drawing several.
+            found = find_wave_counts(swings)
+            wave_count = found[0] if found else None
+        except Exception:
+            logger.exception("wave_count failed for %s", symbol)
+
     liquidity_levels = []
     if "resting_liquidity" in wanted:
         try:
@@ -783,6 +795,7 @@ def build_chart(
         candlestick_patterns=candlestick_patterns or None,
         trades=trades or None,
         liquidity_levels=liquidity_levels or None,
+        wave_count=wave_count,
         smc_internal_structure=smc_internal_events if "smc_internal_structure" in wanted else None,
         smc_swing_structure=smc_swing_events if "smc_swing_structure" in wanted else None,
         smc_internal_order_blocks=smc_internal_blocks or None,

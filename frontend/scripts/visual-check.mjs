@@ -45,6 +45,8 @@ const GROUPS = {
   "trend-projection": ["Trend Projection (Linear Regression)"],
   "swing-trendlines": ["Swing Trendlines (Support/Resistance)"],
   liquidity: ["Buyside / Sellside Liquidity"],
+  waves: ["Elliott Wave Count"],
+  "waves-with-structure": ["Elliott Wave Count", "Structure (Swings + BOS/ChoCH)"],
   patterns: ["Bullish Engulfing", "Bearish Engulfing", "Morning Star", "Evening Star"],
   "patterns-dense": ["Hammer"],
   combined: [
