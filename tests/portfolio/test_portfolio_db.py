@@ -26,7 +26,21 @@ def test_insert_trade_validation(db):
     with pytest.raises(ValueError):
         db.insert_trade(ticker="AAPL", side="BUY", trade_date="2026-01-01", shares=-1, price=100.0)
     with pytest.raises(ValueError):
-        db.insert_trade(ticker="AAPL", side="BUY", trade_date="2026-01-01", shares=1, price=0)
+        db.insert_trade(ticker="AAPL", side="BUY", trade_date="2026-01-01", shares=1, price=-1)
+
+
+def test_a_zero_price_is_allowed_for_a_free_share(db):
+    """Brokers hand out promotional shares. They are real holdings acquired
+    at no cost, and forcing a nominal price onto them would invent a cost
+    basis -- overstating what was paid and understating the eventual gain.
+    """
+    trade_id = db.insert_trade(
+        ticker="TSLA", side="BUY", trade_date="2026-01-01", shares=0.01, price=0.0,
+        note="promotional grant",
+    )
+
+    assert db.list_trades().loc[0, "price"] == 0.0
+    assert trade_id
 
 
 def test_update_trade(db):

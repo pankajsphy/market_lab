@@ -240,8 +240,12 @@ class PortfolioDB:
             raise ValueError("side must be 'BUY' or 'SELL'")
         if shares <= 0:
             raise ValueError("shares must be > 0")
-        if price <= 0:
-            raise ValueError("price must be > 0")
+        # Zero is allowed, negative is not. A broker's promotional share grant
+        # is a real holding acquired at no cost, and forcing a nominal price
+        # onto it would invent a cost basis -- overstating what was paid and
+        # understating the gain when it is sold.
+        if price < 0:
+            raise ValueError("price must be >= 0")
         if commission < 0:
             raise ValueError("commission must be >= 0")
         if owner not in OWNERS:
