@@ -1,0 +1,438 @@
+"""A persistent Claude Code CLI subprocess, driven from the dashboard.
+
+The dashboard asks Claude questions about whatever chart is on screen. Rather
+than calling the Messages API directly, this drives the **Claude Code CLI** as
+a long-lived subprocess over its stream-json protocol. Two reasons that is the
+better shape here:
+
+* **No API key.** The CLI uses whatever credentials `claude` already has, so
+  the feature works for anyone who can run `claude` in this repo.
+* **Claude gets the repo.** It can read `core/sr_map.py` or the lesson docs to
+  ground an answer in how this project actually defines a level, rather than
+  in generic chart-reading.
+
+The subprocess is kept alive because that is where the latency is: a cold
+start costs ~9s, a warm turn ~2s. It is torn down after `IDLE_TIMEOUT_SECONDS`
+so an idle dashboard isn't holding a model session open.
+
+**Restricted by default, because this lets a web page drive a Claude Code
+session on your machine.** `--restricted` removes Bash, the REPL and the other
+command-running tools, and `Write`/`Edit` are disallowed on top of it, so a
+question typed into the browser cannot execute anything or change a file.
+
+The cost of that is real: Claude cannot run `analyze_ticker.py` or query the
+probabilities DB itself. So the *backend* does it instead -- `claude_routes`
+computes a digest of the chart with the same `core/` detectors the chart is
+drawn from and passes it in the prompt. Trusted code runs the analysis;
+Claude only reasons over the result. That is the better split anyway: it is
+faster than Claude shelling out, and the numbers come from exactly the code
+that drew the chart.
+
+`MARKET_LAB_CLAUDE_ALLOW_SHELL=1` drops `--restricted` and gives Claude Bash
+back. Only do that while you are at the machine -- it means a browser page can
+trigger arbitrary shell commands through Claude.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import queue
+import subprocess
+import threading
+import time
+import uuid
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from pathlib import Path
+
+logger = logging.getLogger(__name__)
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+
+# A session with no questions for this long is shut down. Long enough to
+# survive reading an answer and typing a follow-up; short enough that a
+# forgotten tab doesn't hold a session open all day.
+IDLE_TIMEOUT_SECONDS = float(os.environ.get("MARKET_LAB_CLAUDE_IDLE", "900"))
+
+# A single turn can legitimately run for minutes when Claude decides to
+# backtest something, so this is generous. It exists to stop a wedged
+# subprocess hanging the HTTP request forever.
+TURN_TIMEOUT_SECONDS = float(os.environ.get("MARKET_LAB_CLAUDE_TURN_TIMEOUT", "600"))
+
+MODEL = os.environ.get("MARKET_LAB_CLAUDE_MODEL", "claude-opus-5")
+
+# Never let the browser trigger a file write. Bash stays available because the
+# analysis skills are the point of routing through the CLI at all.
+_DISALLOWED = ("Write", "Edit", "NotebookEdit")
+
+_SYSTEM_PROMPT = """\
+You are answering questions inside the market_lab dashboard, about the chart \
+the user is currently looking at. Each question arrives with a CONTEXT block: \
+the symbol and timeframe, the indicators drawn, and a MEASURED block computed \
+by the backend from the same `core/` detectors that drew the chart -- trend \
+bias, EMA stack, RSI, ATR, market structure, the ranked S/R zones, the best \
+Elliott wave count, the SFP-at-liquidity combos, and the volume profile \
+(POC, value area, shape, and where price sits in it).
+
+On volume profile specifically: the *shape* qualifies the levels. A D-shaped \
+profile means the market agreed on value, so the value-area edges are \
+meaningful fade points; a thin (p/b) or skewed one means it did not, and the \
+same edge is far weaker. Do not quote POC or VAH/VAL as a level without \
+saying which shape produced them.
+
+On the wave count: it is an interpretation, not a measurement. Always give \
+the fit score with it and treat a low score as a weak reading rather than a \
+labelled fact. A count marked **truncated** is a fifth wave that completed \
+its own five sub-waves but failed to exceed wave 3 -- the CONTEXT states by \
+how much it fell short and lists the evidence that made it credible. Never \
+report a truncation without both. A small shortfall is close to an ordinary \
+marginal fifth and must not be described with the same confidence as a clear \
+failure.
+
+On SFP at liquidity (lesson 13): a sweep landing on a resting pool is only \
+the *setup*. The CONTEXT gives two counts -- how many sweeps landed on a \
+pool, and how many passed the lesson's own confirmation and \
+higher-timeframe rules -- and the second is the one that matters. Never \
+present an UNCONFIRMED combo as a signal; the lesson names entering before \
+the wick closes back inside as a critical mistake. Say which conviction \
+tier it is, and remember the stop belongs beyond the quoted wick extreme, \
+not inside it.
+
+Ground your answer in those measured numbers. They are the truth about this \
+chart; do not contradict them or invent levels that aren't there. You have no \
+shell and cannot run scripts, so if a question needs a measurement that isn't \
+in the MEASURED block, say what is missing and which part of the dashboard \
+produces it (the Analysis page runs ticker-analysis and setup backtests) \
+rather than guessing at a number.
+
+You can still read this repo's files, which is worth doing when the question \
+is about *method* -- how a level qualifies, what a Wilson lower bound means \
+here, what disqualifies a wave count -- e.g. `src/market_lab/core/sr_map.py`, \
+`src/market_lab/core/waves.py`, `docs/bigbeluga_market_concepts_lessons.md` \
+or `docs/bigbeluga_wave_analysis_lessons.md`.
+
+Answer for a chart panel, not a terminal: a few short paragraphs, no headers \
+unless genuinely needed. When you quote a hit rate, give the sample size with \
+it -- this repo's own convention is that a rate under 10 trades is a \
+curiosity, not a rate. Say plainly when the data doesn't support an answer.
+
+You are not a financial adviser and must not tell the user to buy or sell. \
+Describe what the chart and the measurements show, and what would confirm or \
+invalidate a read.
+"""
+
+_RESEARCH_PROMPT = """\
+You are the research assistant in market_lab's Analysis page. Unlike the \
+chart panel, questions here are about a *ticker*, not the candles on one \
+screen: how the timeframes line up, whether a setup has an edge on this name, \
+what the news is, whether it is worth more work at all.
+
+Each question arrives with a CONTEXT block the backend gathered: the \
+daily/4h/1h/15min ladder (bias, EMA stack, RSI, ATR%, last structure event), \
+the Elliott wave count on the daily and 4h rungs, the SFP-at-liquidity \
+combos, the daily volume profile \
+(POC, value area, shape, and where price sits), the setups measured on this \
+ticker by the probability sweep with their Wilson lower bounds and sample \
+sizes, recent headlines, and the word cloud of what the coverage is about.
+
+The volume profile's *shape* qualifies its levels: D-shaped means the market \
+agreed on value and the edges are real fade points; thin or skewed means it \
+did not. Never quote POC or the value-area edges without the shape.
+
+A wave count is an interpretation, not a measurement: quote the fit score \
+with it, treat a low score as a weak reading, and say so when the two rungs \
+disagree rather than picking the one you prefer. A count marked **truncated** \
+is a fifth wave that completed its own five sub-waves but failed to exceed \
+wave 3; the CONTEXT gives the shortfall and the evidence behind it, and \
+neither may be omitted when you report one. A small shortfall is close to an \
+ordinary marginal fifth and does not warrant the same confidence as a clear \
+failure.
+
+An SFP at a resting liquidity pool (lesson 13) counts only once it is \
+confirmed and agrees with the higher timeframe -- the CONTEXT reports the \
+qualifying count separately from the raw one, and quoting the raw count as \
+if it were tradeable overstates it badly.
+
+Treat all of it as ground truth \
+and reason across it -- the value you add is connecting rungs that disagree, \
+weighing an edge against its sample size, and noticing when the news explains \
+the price action.
+
+**Sample size is the thing to be strict about.** This repo's convention is \
+that fewer than 10 filled trades is a curiosity, not a rate, and the CONTEXT \
+marks those rows. A high win rate on 3 trades is noise; say so rather than \
+repeating the number approvingly. Prefer the Wilson lower bound to the raw \
+win rate, and if a ticker has no sweep rows at all, say it hasn't been \
+measured rather than guessing.
+
+You have no shell and cannot run scripts, and that includes this repo's \
+skills -- you cannot invoke moomoo-news-search, moomoo-comment-sentiment, \
+ticker-analysis or any other. Never offer to run or "pull" one. When a \
+question needs a measurement that isn't in CONTEXT, tell the user which \
+control produces it and let them press it: the Run analysis panel executes \
+ticker-analysis and setup-backtest, the Screener page runs the screener, the \
+word cloud's Refresh button gathers news and community posts, and \
+`scripts/run_probability_sweep.py` fills the probability tables. You can read \
+this repo's files, which is worth doing for questions about method -- \
+`src/market_lab/core/waves.py` and \
+`docs/bigbeluga_wave_analysis_lessons.md` for what does and doesn't \
+qualify as a count, for instance.
+
+Answer in a few short paragraphs. Lead with the answer, not a recap of the \
+context. You are not a financial adviser and must not tell the user to buy or \
+sell; describe what the evidence supports and what would change it.
+"""
+
+_PROMPTS = {"chart": _SYSTEM_PROMPT, "research": _RESEARCH_PROMPT}
+
+
+@dataclass
+class _Session:
+    """One long-lived CLI subprocess and the plumbing to talk to it."""
+
+    session_id: str
+    proc: subprocess.Popen
+    lock: threading.Lock = field(default_factory=threading.Lock)
+    events: queue.Queue = field(default_factory=queue.Queue)
+    reader: threading.Thread | None = None
+    last_used: float = field(default_factory=time.monotonic)
+    turns: int = 0
+
+
+class ClaudeUnavailableError(RuntimeError):
+    """The `claude` CLI is missing, or the subprocess died."""
+
+
+class ClaudeBridge:
+    """Owns the CLI subprocesses, one per browser-side conversation."""
+
+    def __init__(self) -> None:
+        self._sessions: dict[str, _Session] = {}
+        self._lock = threading.Lock()
+
+    # ------------------------------------------------------------ lifecycle
+
+    def _spawn(self, session_id: str, *, resume: bool, mode: str) -> _Session:
+        # `--session-id` MINTS a session and refuses an id the CLI has already
+        # seen ("Session ID ... is already in use"); `--resume` reattaches to
+        # one. The browser holds its session id across reloads, so any id it
+        # sends back has been used -- after an idle reap or a backend restart
+        # there is no live subprocess for it, and respawning with
+        # `--session-id` would fail instantly. Resuming also restores the
+        # conversation, so a reattached session remembers its earlier turns.
+        session_flag = ["--resume", session_id] if resume else ["--session-id", session_id]
+        cmd = [
+            "claude", "--print",
+            "--input-format", "stream-json",
+            "--output-format", "stream-json",
+            # stream-json output is rejected without it; not our choice.
+            "--verbose",
+            *session_flag,
+            "--model", MODEL,
+            # Without this the CLI blocks on a permission prompt nobody can
+            # answer, and the request hangs until the turn timeout.
+            "--permission-mode", "dontAsk",
+            # Fixed for the life of the subprocess, which is why mode is a
+            # property of the session rather than of a single question.
+            "--append-system-prompt", _PROMPTS.get(mode, _SYSTEM_PROMPT),
+        ]
+        # Restricted unless explicitly opted out of. `--disallowed-tools` is
+        # applied either way: `--restricted` already removes the tools that
+        # run commands, and this covers the file-mutating ones on top.
+        if not os.environ.get("MARKET_LAB_CLAUDE_ALLOW_SHELL"):
+            cmd.append("--restricted")
+        cmd += ["--disallowed-tools", *_DISALLOWED]
+
+        try:
+            proc = subprocess.Popen(
+                cmd, cwd=REPO_ROOT,
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                text=True, bufsize=1,
+            )
+        except FileNotFoundError as exc:
+            raise ClaudeUnavailableError(
+                "the `claude` CLI is not on PATH -- install Claude Code to use this panel"
+            ) from exc
+
+        session = _Session(session_id=session_id, proc=proc)
+        # One reader thread per process: `readline` on a pipe blocks, and the
+        # HTTP handler must not be the thing blocking on it.
+        session.reader = threading.Thread(
+            target=self._pump, args=(session,), daemon=True,
+            name=f"claude-bridge-{session_id[:8]}",
+        )
+        session.reader.start()
+        return session
+
+    @staticmethod
+    def _pump(session: _Session) -> None:
+        for line in session.proc.stdout:
+            line = line.strip()
+            if not line.startswith("{"):
+                continue
+            try:
+                session.events.put(json.loads(line))
+            except json.JSONDecodeError:
+                logger.debug("claude bridge: unparsable line %r", line[:200])
+        session.events.put({"type": "__eof__"})
+
+    def _session_for(self, session_id: str | None, mode: str = "chart") -> _Session:
+        # An id supplied by the caller has been used before -- it came from a
+        # previous turn's `session` event -- so it must be resumed rather than
+        # minted. Only an id we mint here is new.
+        resume = session_id is not None
+        session_id = session_id or str(uuid.uuid4())
+        with self._lock:
+            self._reap_idle()
+            existing = self._sessions.get(session_id)
+            if existing is not None and existing.proc.poll() is None:
+                return existing
+            session = self._spawn(session_id, resume=resume, mode=mode)
+            self._sessions[session_id] = session
+            return session
+
+    def _reap_idle(self) -> None:
+        now = time.monotonic()
+        for sid, session in list(self._sessions.items()):
+            dead = session.proc.poll() is not None
+            if dead or now - session.last_used > IDLE_TIMEOUT_SECONDS:
+                self._close(session)
+                del self._sessions[sid]
+
+    @staticmethod
+    def _close(session: _Session) -> None:
+        try:
+            if session.proc.stdin and not session.proc.stdin.closed:
+                session.proc.stdin.close()
+            session.proc.terminate()
+        except Exception:
+            logger.debug("claude bridge: error closing %s", session.session_id, exc_info=True)
+
+    def close_all(self) -> None:
+        with self._lock:
+            for session in self._sessions.values():
+                self._close(session)
+            self._sessions.clear()
+
+    # ------------------------------------------------------------------ ask
+
+    def ask(
+        self, question: str, *, session_id: str | None = None, mode: str = "chart"
+    ) -> Iterator[dict]:
+        """Yield events for one turn: session, text, tool, done, error.
+
+        Serialised per session -- the CLI is one conversation, so two
+        overlapping questions on the same session would interleave into a
+        single turn and confuse both.
+        """
+        session = self._session_for(session_id, mode)
+        if not session.lock.acquire(timeout=1.0):
+            yield {"type": "error", "error": "this conversation is already answering a question"}
+            return
+
+        try:
+            session.last_used = time.monotonic()
+            session.turns += 1
+
+            # Drain anything left over from a timed-out previous turn, so its
+            # late output can't be attributed to this question. An `__eof__`
+            # is NOT stale news -- it means the subprocess is gone, and
+            # discarding it here is what used to leave a dead session waiting
+            # out the full turn timeout showing nothing.
+            saw_eof = False
+            while not session.events.empty():
+                if session.events.get_nowait().get("type") == "__eof__":
+                    saw_eof = True
+
+            if saw_eof or session.proc.poll() is not None:
+                err = (session.proc.stderr.read() or "").strip()[:400]
+                raise ClaudeUnavailableError(
+                    err or "the claude session exited before it could answer"
+                )
+
+            payload = {
+                "type": "user",
+                "message": {"role": "user", "content": [{"type": "text", "text": question}]},
+            }
+            try:
+                session.proc.stdin.write(json.dumps(payload) + "\n")
+                session.proc.stdin.flush()
+            except (BrokenPipeError, ValueError, OSError) as exc:
+                raise ClaudeUnavailableError(f"claude session died: {exc}") from exc
+
+            # A process that dies on startup accepts the write into a pipe
+            # buffer without raising, so the failure only shows up here.
+            time.sleep(0.05)
+            if session.proc.poll() is not None:
+                err = (session.proc.stderr.read() or "").strip()[:400]
+                raise ClaudeUnavailableError(err or "the claude session exited on startup")
+
+            yield {"type": "session", "session_id": session.session_id}
+
+            deadline = time.monotonic() + TURN_TIMEOUT_SECONDS
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    yield {"type": "error", "error": f"no answer within {TURN_TIMEOUT_SECONDS:.0f}s"}
+                    return
+                try:
+                    event = session.events.get(timeout=min(remaining, 5.0))
+                except queue.Empty:
+                    continue
+
+                kind = event.get("type")
+                if kind == "__eof__":
+                    err = (session.proc.stderr.read() or "").strip()[:400]
+                    yield {"type": "error", "error": err or "the claude session ended unexpectedly"}
+                    return
+                if kind == "assistant":
+                    for block in event.get("message", {}).get("content", []):
+                        if block.get("type") == "text" and block.get("text", "").strip():
+                            yield {"type": "text", "text": block["text"]}
+                        elif block.get("type") == "tool_use":
+                            # Surfaced so the UI can say what Claude is doing
+                            # during the long pause while it runs a backtest.
+                            yield {"type": "tool", "name": block.get("name", "?")}
+                elif kind == "result":
+                    session.last_used = time.monotonic()
+                    yield {
+                        "type": "done",
+                        "duration_ms": event.get("duration_ms"),
+                        "is_error": bool(event.get("is_error")),
+                        "session_id": session.session_id,
+                        "turns": session.turns,
+                    }
+                    return
+        finally:
+            session.lock.release()
+
+    def status(self) -> dict:
+        with self._lock:
+            live = {
+                sid: {"turns": s.turns, "idle_seconds": round(time.monotonic() - s.last_used, 1)}
+                for sid, s in self._sessions.items()
+                if s.proc.poll() is None
+            }
+        return {
+            "available": cli_available(),
+            "model": MODEL,
+            "restricted": not os.environ.get("MARKET_LAB_CLAUDE_ALLOW_SHELL"),
+            "sessions": live,
+        }
+
+    def reset(self, session_id: str) -> None:
+        with self._lock:
+            session = self._sessions.pop(session_id, None)
+        if session is not None:
+            self._close(session)
+
+
+def cli_available() -> bool:
+    from shutil import which
+
+    return which("claude") is not None
+
+
+bridge = ClaudeBridge()

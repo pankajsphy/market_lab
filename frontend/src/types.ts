@@ -32,6 +32,9 @@ export type HoldingStatus = "Open" | "Closed";
 // null fields (last_price, market_value, etc.) mean "Closed, nothing
 // current to show" (matches the screenshot's "--" cells).
 export interface Holding {
+  // Whose position this is. Two people can hold the same ticker with
+  // different cost bases, so (owner, ticker) is the key, not ticker.
+  owner: string;
   ticker: string;
   status: HoldingStatus;
   shares: number;
@@ -62,6 +65,7 @@ export type TradeSide = "BUY" | "SELL";
 
 export interface Transaction {
   id: number;
+  owner: string;
   ticker: string;
   side: TradeSide;
   trade_date: string;
@@ -159,4 +163,294 @@ export interface ScreenerRow {
   market_cap: number | null;
   sector: string | null;
   watchlist: number | null;
+}
+
+// ------------------------------------------------------------ Skills
+
+/** One runnable skill in the picker. `setups`/`horizons`/`exit_rules` are
+ *  only present on the skills that take them. */
+export interface SkillInfo {
+  id: string;
+  name: string;
+  description: string;
+  params: string[];
+  setups?: string[];
+  horizons?: Record<string, { ktype: string; lookback_days: number; note: string }>;
+  exit_rules?: string[];
+}
+
+export interface SkillRunRequest {
+  skill: string;
+  ticker: string;
+  setup?: string;
+  horizon?: string;
+  exit_rule?: string;
+  stop_atr?: number;
+  target_atr?: number;
+  account_balance?: number | null;
+  risk_pct?: number;
+  optimize?: boolean;
+  compare_horizons?: boolean;
+  no_sentiment?: boolean;
+  setup_lookback?: number;
+}
+
+/** Mirrors `probabilities.measure.SetupMeasurement`. */
+export interface SetupMeasurement {
+  setup: string;
+  horizon: string;
+  variant: string;
+  levels: number;
+  entered: number;
+  no_entry: number;
+  wins: number;
+  losses: number;
+  timeouts: number;
+  session_closes: number;
+  win_rate: number | null;
+  /** Wilson lower bound -- the honest floor on the win rate given the sample. */
+  win_rate_lb: number | null;
+  avg_r: number | null;
+  total_r: number;
+  max_dd_r: number | null;
+  planned_rrr: number | null;
+  bars: number;
+  sessions: number;
+  exit_rule: string;
+  stop_atr_mult: number;
+  target_atr_mult: number;
+  note: string;
+}
+
+export interface TradePlan {
+  direction: string;
+  entry: number;
+  stop: number | null;
+  target: number | null;
+  catastrophic: number | null;
+  rrr: number | null;
+  shares: number | null;
+  detected: string;
+  distance_pct: number;
+}
+
+export interface BacktestResult {
+  ticker: string;
+  setup: string;
+  horizon: { key: string; ktype: string; lookback_days: number; note: string };
+  measurement: SetupMeasurement;
+  pending: TradePlan[];
+  optimize: Record<string, unknown>[];
+  compare_horizons: Record<string, unknown>[];
+  sentiment: unknown;
+}
+
+export interface TimeframeRead {
+  ktype: string;
+  lookback_days: number;
+  bars: number;
+  last_bar: string;
+  last_close: number;
+  trend_bias: string;
+  trend_matrix: string;
+  ema_stack: string;
+  rsi14: number | null;
+  atr14: number | null;
+  atr_pct: number | null;
+  swings: number;
+  structure_events: string;
+  range_position: number | null;
+  resting_liquidity: Record<string, number>;
+  nearest_liquidity: Record<string, number>;
+  trendlines: Record<string, number>;
+  wave: string | null;
+  patterns_recent: string[];
+  volume_profile: Record<string, number>;
+  error: string | null;
+}
+
+export interface SetupStats {
+  setup: string;
+  historical_levels: number;
+  entered: number;
+  no_entry: number;
+  win_rate: number | null;
+  avg_r: number | null;
+  total_r: number;
+  note: string;
+}
+
+export interface LiveLevel {
+  setup: string;
+  direction: string;
+  entry: number;
+  stop: number | null;
+  target: number | null;
+  detected: string;
+  distance_pct: number;
+}
+
+export interface TickerAnalysisResult {
+  ticker: string;
+  timeframes: TimeframeRead[];
+  setups: SetupStats[];
+  live_levels: LiveLevel[];
+  sentiment: unknown;
+}
+
+export interface SkillRunResponse<T = unknown> {
+  skill: string;
+  result: T;
+  /** Tail of the script's stderr -- stale-feed and connection warnings. */
+  warnings: string[];
+}
+
+// ------------------------------------------------------------ Moomoo live
+
+export interface MoomooHealth {
+  connected: boolean;
+  host: string;
+  security_firm?: string;
+  trd_market?: string;
+  accounts?: Record<string, unknown>[];
+  error?: string;
+}
+
+export interface MoomooPosition {
+  code: string;
+  stock_name: string;
+  position_market: string;
+  qty: number;
+  can_sell_qty: number;
+  cost_price: number;
+  average_cost: number;
+  nominal_price: number;
+  market_val: number;
+  pl_val: number;
+  pl_ratio: number;
+  unrealized_pl: number;
+  realized_pl: number;
+  currency: string;
+  position_side: string;
+}
+
+export interface MoomooAccount {
+  total_assets: number | null;
+  cash: number | null;
+  market_val: number | null;
+  power: number | null;
+  frozen_cash: number | null;
+  currency: string | null;
+}
+
+export interface OrderBookLevel {
+  price: number;
+  volume: number;
+  order_count: number | null;
+}
+
+export interface OrderBook {
+  code: string;
+  bids: OrderBookLevel[];
+  asks: OrderBookLevel[];
+}
+
+export interface Snapshot {
+  code: string;
+  name: string;
+  last_price: number | null;
+  open_price: number | null;
+  high_price: number | null;
+  low_price: number | null;
+  prev_close_price: number | null;
+  volume: number | null;
+  turnover: number | null;
+  change_pct?: number;
+  pe_ratio: number | null;
+  pb_ratio: number | null;
+  highest52weeks_price: number | null;
+  lowest52weeks_price: number | null;
+  update_time: string | null;
+  sec_status: string | null;
+}
+
+/** State of the screener's background scan (see screener_routes). */
+export interface ScreenerJob {
+  status: "idle" | "running" | "done" | "failed";
+  started_at?: string;
+  params?: { top_k: number; universe_limit: number | null; force_refresh_fundamentals: boolean };
+  run_date?: string | null;
+  rows?: number;
+  message?: string;
+  error?: string;
+  elapsed?: number;
+}
+
+export interface ScreenerRunRequest {
+  top_k: number;
+  universe_limit: number | null;
+  force_refresh_fundamentals: boolean;
+}
+
+// ------------------------------------------------------- Claude bridge
+
+export interface ClaudeStatus {
+  available: boolean;
+  model: string;
+  /** True when the CLI runs with --restricted (no shell, no code execution). */
+  restricted: boolean;
+  sessions: Record<string, { turns: number; idle_seconds: number }>;
+}
+
+/** One streamed event from POST /api/claude/ask. */
+export type ClaudeEvent =
+  | { type: "session"; session_id: string }
+  | { type: "text"; text: string }
+  | { type: "tool"; name: string }
+  | { type: "error"; error: string }
+  | { type: "done"; duration_ms: number; is_error: boolean; session_id: string; turns: number };
+
+export interface ChatTurn {
+  role: "user" | "claude";
+  text: string;
+  /** Tools Claude used answering this turn, shown while it works. */
+  tools?: string[];
+  durationMs?: number;
+  failed?: boolean;
+}
+
+export interface ClaudeAskRequest {
+  question: string;
+  /** "chart" = about the chart on screen; "research" = about the ticker
+   *  (timeframe ladder, measured setup edges, news). */
+  mode?: "chart" | "research";
+  session_id?: string | null;
+  symbol?: string | null;
+  ktype?: string | null;
+  lookback_days?: number | null;
+  indicators?: string[] | null;
+}
+
+// --------------------------------------------------------- Word cloud
+
+export interface WordCloudTerm {
+  term: string;
+  count: number;
+  /** 0..1, relative to the heaviest term -- what type size scales by. */
+  weight: number;
+}
+
+export interface WordCloudData {
+  ticker: string;
+  period: "daily" | "weekly";
+  start: string;
+  end: string;
+  documents: number;
+  terms: WordCloudTerm[];
+  generated_at: string;
+  /** True when the sources were unreachable, so an empty cloud means
+   *  "unknown", not "no news". */
+  stale_sources: boolean;
+  cached: boolean;
+  archive_items: number;
 }

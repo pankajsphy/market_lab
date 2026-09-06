@@ -5,6 +5,8 @@ K_60M, K_240M, ...).
 
 from __future__ import annotations
 
+import math
+
 # Friendly alias -> Moomoo KLType name. A few spellings map to the same
 # KLType so '5m', '5min', and '5minute' all work interchangeably.
 _ALIASES = {
@@ -44,6 +46,31 @@ MINUTES_PER_BAR = {
     "K_DAY": 1440, "K_WEEK": 1440 * 7, "K_MON": 1440 * 30,
     "K_QUARTER": 1440 * 91, "K_YEAR": 1440 * 365,
 }
+
+
+# Used by estimate_bar_count. Deliberately generous (US's 6.5h is the longest
+# session of the markets routed through OpenD -- HK is 5.5h, SH/SZ 4h), because
+# this estimate feeds a `max_count` *cap*: over-estimating just leaves headroom,
+# under-estimating silently truncates the window. That's the opposite of the
+# trade-off MoomooClient._estimate_calendar_days makes -- see its docstring.
+_TRADING_MINUTES_PER_DAY = 6.5 * 60
+_TRADING_DAYS_PER_WEEK = 5
+
+
+def estimate_bar_count(ktype: str, calendar_days: int) -> int:
+    """Roughly how many bars of `ktype` fall within `calendar_days`.
+
+    The inverse of `MoomooClient._estimate_calendar_days`, and the reason
+    `data.router` can ask Moomoo for a whole lookback window rather than
+    the client's 180-bar default. Errs long: see `_TRADING_MINUTES_PER_DAY`.
+    """
+    minutes_per_bar = MINUTES_PER_BAR.get(ktype, 1440)
+    trading_days = calendar_days * (_TRADING_DAYS_PER_WEEK / 7)
+    if minutes_per_bar >= 1440:
+        bars = trading_days / (minutes_per_bar / 1440)
+    else:
+        bars = trading_days * (_TRADING_MINUTES_PER_DAY / minutes_per_bar)
+    return max(math.ceil(bars), 1)
 
 
 def resolve_ktype(value: str) -> str:

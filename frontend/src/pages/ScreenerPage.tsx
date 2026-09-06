@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import SortableHeader from "../components/SortableHeader";
-import { createCard, fetchScreenerRun, fetchScreenerRuns, fetchTabs } from "../api";
+import {
+  createCard, fetchScreenerJob, fetchScreenerRun, fetchScreenerRuns, fetchTabs, startScreenerRun,
+} from "../api";
 import { useSort } from "../useSort";
-import type { ScreenerRow } from "../types";
+import type { ScreenerJob, ScreenerRow } from "../types";
 
 // Ported from the Streamlit viewer's own sidebar bands.
 const MARKET_CAP_BANDS: { label: string; min: number; max: number }[] = [
@@ -46,8 +48,11 @@ function fmtCap(value: number | null): string {
 }
 
 // A viewer over the screener's saved runs, replacing the Streamlit app on
-// port 8502. The batch job in scripts/run_screener.py remains the only
-// writer -- nothing here re-runs a scan.
+// port 8502, plus a control to start a new scan.
+//
+// A scan takes minutes, so it runs as a background job on the backend and
+// this page polls for the result; `scripts/run_screener.py` still writes the
+// same table the same way, for cron or a terminal.
 export default function ScreenerPage() {
   const navigate = useNavigate();
   const [runDates, setRunDates] = useState<string[]>([]);
@@ -60,6 +65,11 @@ export default function ScreenerPage() {
   const [sectors, setSectors] = useState<Set<string>>(new Set());
   const [minScore, setMinScore] = useState(0);
   const [band, setBand] = useState("All");
+
+  const [job, setJob] = useState<ScreenerJob | null>(null);
+  const [topK, setTopK] = useState(20);
+  const [universeLimit, setUniverseLimit] = useState("");
+  const [forceRefresh, setForceRefresh] = useState(false);
 
   useEffect(() => {
     fetchScreenerRuns()
@@ -88,6 +98,48 @@ export default function ScreenerPage() {
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
   }, [runDate]);
+
+  // Pick up a run already in flight -- started before this page was opened,
+  // or still going after a reload.
+  useEffect(() => {
+    fetchScreenerJob().then(setJob).catch(() => setJob(null));
+  }, []);
+
+  // Poll only while something is actually running.
+  useEffect(() => {
+    if (job?.status !== "running") return;
+    const id = window.setInterval(() => {
+      fetchScreenerJob()
+        .then((next) => {
+          setJob(next);
+          if (next.status === "done" && next.run_date) {
+            // Show the new run straight away rather than making the user
+            // hunt for today's date in the picker.
+            fetchScreenerRuns().then((dates) => {
+              setRunDates(dates);
+              setRunDate(next.run_date!);
+            });
+          }
+        })
+        .catch(() => undefined);
+    }, 3000);
+    return () => window.clearInterval(id);
+  }, [job?.status]);
+
+  const runScreener = async () => {
+    setError(null);
+    try {
+      setJob(await startScreenerRun({
+        top_k: topK,
+        universe_limit: universeLimit.trim() === "" ? null : Number(universeLimit),
+        force_refresh_fundamentals: forceRefresh,
+      }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const running = job?.status === "running";
 
   const allMarkets = useMemo(
     () => [...new Set(rows.map((r) => r.market).filter(Boolean))].sort(),
@@ -144,6 +196,36 @@ export default function ScreenerPage() {
   return (
     <div className="screener">
       <aside className="screener-filters">
+        <div className="screener-run">
+          <button type="button" className="run-btn" onClick={() => void runScreener()} disabled={running}>
+            {running ? "Scanning…" : "Run screener"}
+          </button>
+          <label>
+            Top K
+            <input type="number" min={1} max={500} value={topK}
+                   onChange={(e) => setTopK(Number(e.target.value))} disabled={running} />
+          </label>
+          <label title="Blank scans the whole universe; a small number is a quick smoke test">
+            Universe limit
+            <input type="number" min={1} placeholder="all" value={universeLimit}
+                   onChange={(e) => setUniverseLimit(e.target.value)} disabled={running} />
+          </label>
+          <label className="indicator-checkbox" title="Ignore the fundamentals cache TTL and refetch">
+            <input type="checkbox" checked={forceRefresh}
+                   onChange={(e) => setForceRefresh(e.target.checked)} disabled={running} />
+            Refetch fundamentals
+          </label>
+          {job && job.status !== "idle" && (
+            <p className={job.status === "failed" ? "error" : "hint"}>
+              {job.status === "running"
+                ? "Scanning the universe — this takes a few minutes. Safe to leave the page."
+                : job.status === "failed"
+                  ? job.error
+                  : `${job.message} (${job.elapsed}s)`}
+            </p>
+          )}
+        </div>
+
         <label>
           Run date
           <select value={runDate} onChange={(e) => setRunDate(e.target.value)}>

@@ -27,15 +27,37 @@ DEFAULT_DB_PATH = Path(__file__).resolve().parent / "data" / "portfolio.db"
 _BACKUP_DIR_NAME = "backups"
 _MAX_BACKUPS = 50
 
-_TRADE_FIELDS = {"ticker", "side", "trade_date", "shares", "price", "commission", "note"}
-_DIVIDEND_FIELDS = {"ticker", "pay_date", "amount", "note"}
+_TRADE_FIELDS = {"ticker", "side", "trade_date", "shares", "price", "commission", "note", "owner", "broker"}
+_DIVIDEND_FIELDS = {"ticker", "pay_date", "amount", "note", "owner"}
 _CASH_FIELDS = {"type", "txn_date", "amount", "note", "owner"}
 
-# Whose money a cash transaction is. Kept as a closed set so a typo can't
+# Whose money or holding this is. Kept as a closed set so a typo can't
 # silently create a third owner (the dashboard renders one panel per
 # owner, so a stray value would show up as a phantom panel).
-CASH_OWNERS = ("Pankaj", "Shivani")
-DEFAULT_CASH_OWNER = CASH_OWNERS[0]
+#
+# Originally cash-only; trades and dividends now carry it too, because a
+# single ledger covering two people's accounts cannot otherwise be
+# reconciled against a broker feed -- OpenD logs in as one person, so
+# "which of these trades should the broker know about" is unanswerable
+# without this column.
+OWNERS = ("Pankaj", "Shivani")
+DEFAULT_OWNER = OWNERS[0]
+
+# The original cash-only names, kept so existing imports keep working.
+CASH_OWNERS = OWNERS
+DEFAULT_CASH_OWNER = DEFAULT_OWNER
+
+# Where a trade was executed. Only `moomoo` can be reconciled -- OpenD is the
+# only broker feed this app can read -- so a trade from anywhere else would
+# otherwise sit in the reconciliation report as a permanent discrepancy,
+# indistinguishable from a genuinely missing fill. Recording the broker is
+# what lets those be set aside instead of re-examined every time.
+#
+# The empty string means "not recorded", which is what every pre-existing row
+# gets: it is honest about not knowing, where defaulting them to `moomoo`
+# would quietly assert something untrue about the CMC trades.
+BROKERS = ("moomoo", "cmc", "other")
+RECONCILABLE_BROKER = "moomoo"
 
 
 class PortfolioDB:
@@ -139,6 +161,43 @@ class PortfolioDB:
             # Runs after the CREATE above, so a fresh database already has the
             # column and this is a no-op; only pre-split files are altered.
             self._migrate_cash_owner(conn)
+            self._migrate_owner(conn, "trades")
+            self._migrate_owner(conn, "dividends")
+            self._migrate_broker(conn)
+
+    @staticmethod
+    def _migrate_owner(conn, table: str) -> None:
+        """Add an `owner` column to `table`, defaulting existing rows.
+
+        Same one-statement ADD COLUMN backfill as the cash migration below:
+        every pre-existing row lands on `DEFAULT_OWNER` because it predates
+        the split, and is re-attributed from the dashboard afterwards.
+
+        The backfill is deliberately *not* inferred from the broker feed.
+        Matching the ledger against OpenD's fills leaves a large ambiguous
+        middle -- fills the broker no longer serves, orders filled in several
+        parts, quantities that disagree -- and a wrong guess here silently
+        moves someone's trade into the other person's account. A default plus
+        a reassignment UI is reversible; a bad inference is not.
+        """
+        columns = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+        if "owner" not in columns:
+            conn.execute(
+                f"ALTER TABLE {table} ADD COLUMN owner TEXT NOT NULL DEFAULT '{DEFAULT_OWNER}'"
+            )
+
+    @staticmethod
+    def _migrate_broker(conn) -> None:
+        """Add `trades.broker`, defaulting existing rows to '' (unrecorded).
+
+        Deliberately not defaulted to 'moomoo'. Most rows are moomoo trades,
+        but some are not, and stamping them all would turn a gap in knowledge
+        into a false claim -- the reconciliation would then treat a CMC trade
+        as a moomoo fill that never arrived.
+        """
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(trades)")}
+        if "broker" not in columns:
+            conn.execute("ALTER TABLE trades ADD COLUMN broker TEXT NOT NULL DEFAULT ''")
 
     @staticmethod
     def _migrate_cash_owner(conn) -> None:
@@ -173,6 +232,8 @@ class PortfolioDB:
         price: float,
         commission: float = 0.0,
         note: Optional[str] = None,
+        owner: str = DEFAULT_OWNER,
+        broker: str = "",
     ) -> int:
         ticker = ticker.strip().upper()
         if side not in ("BUY", "SELL"):
@@ -183,15 +244,20 @@ class PortfolioDB:
             raise ValueError("price must be > 0")
         if commission < 0:
             raise ValueError("commission must be >= 0")
+        if owner not in OWNERS:
+            raise ValueError(f"owner must be one of {OWNERS}")
+        if broker not in ("", *BROKERS):
+            raise ValueError(f"broker must be '' or one of {BROKERS}")
         now = self._now()
         with self._get_conn() as conn:
             cursor = conn.execute(
                 """
                 INSERT INTO trades
-                    (ticker, side, trade_date, shares, price, commission, note, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    (ticker, side, trade_date, shares, price, commission, note, owner,
+                     broker, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (ticker, side, trade_date, shares, price, commission, note, now, now),
+                (ticker, side, trade_date, shares, price, commission, note, owner, broker, now, now),
             )
             trade_id = cursor.lastrowid
         self._backup()
@@ -207,6 +273,10 @@ class PortfolioDB:
             fields["ticker"] = fields["ticker"].strip().upper()
         if "side" in fields and fields["side"] not in ("BUY", "SELL"):
             raise ValueError("side must be 'BUY' or 'SELL'")
+        if "owner" in fields and fields["owner"] not in OWNERS:
+            raise ValueError(f"owner must be one of {OWNERS}")
+        if "broker" in fields and fields["broker"] not in ("", *BROKERS):
+            raise ValueError(f"broker must be '' or one of {BROKERS}")
         set_clause = ", ".join(f"{k} = ?" for k in fields)
         with self._get_conn() as conn:
             cursor = conn.execute(
@@ -224,30 +294,40 @@ class PortfolioDB:
                 raise KeyError(f"No trade with id {trade_id}")
         self._backup()
 
-    def list_trades(self, ticker: Optional[str] = None) -> pd.DataFrame:
+    def list_trades(self, ticker: Optional[str] = None, owner: Optional[str] = None) -> pd.DataFrame:
         query = (
-            "SELECT id, ticker, side, trade_date, shares, price, commission, note, "
-            "created_at, updated_at FROM trades"
+            "SELECT id, ticker, side, trade_date, shares, price, commission, note, owner, "
+            "broker, created_at, updated_at FROM trades"
         )
-        params: tuple = ()
+        clauses, params_list = [], []
         if ticker:
-            query += " WHERE ticker = ?"
-            params = (ticker.strip().upper(),)
+            clauses.append("ticker = ?")
+            params_list.append(ticker.strip().upper())
+        if owner:
+            clauses.append("owner = ?")
+            params_list.append(owner)
+        if clauses:
+            query += " WHERE " + " AND ".join(clauses)
+        params: tuple = tuple(params_list)
         query += " ORDER BY trade_date, id"
         with self._get_conn() as conn:
             return pd.read_sql_query(query, conn, params=params)
 
     # ------------------------------------------------------------- dividends
     def insert_dividend(
-        self, *, ticker: str, pay_date: str, amount: float, note: Optional[str] = None
+        self, *, ticker: str, pay_date: str, amount: float, note: Optional[str] = None,
+        owner: str = DEFAULT_OWNER,
     ) -> int:
         ticker = ticker.strip().upper()
         if amount <= 0:
             raise ValueError("amount must be > 0")
+        if owner not in OWNERS:
+            raise ValueError(f"owner must be one of {OWNERS}")
         with self._get_conn() as conn:
             cursor = conn.execute(
-                "INSERT INTO dividends (ticker, pay_date, amount, note, created_at) VALUES (?, ?, ?, ?, ?)",
-                (ticker, pay_date, amount, note, self._now()),
+                "INSERT INTO dividends (ticker, pay_date, amount, note, owner, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?)",
+                (ticker, pay_date, amount, note, owner, self._now()),
             )
             dividend_id = cursor.lastrowid
         self._backup()
@@ -259,6 +339,8 @@ class PortfolioDB:
         unknown = set(fields) - _DIVIDEND_FIELDS
         if unknown:
             raise ValueError(f"Unknown dividend field(s): {unknown}")
+        if "owner" in fields and fields["owner"] not in OWNERS:
+            raise ValueError(f"owner must be one of {OWNERS}")
         if "ticker" in fields and fields["ticker"] is not None:
             fields["ticker"] = fields["ticker"].strip().upper()
         set_clause = ", ".join(f"{k} = ?" for k in fields)
@@ -277,12 +359,18 @@ class PortfolioDB:
                 raise KeyError(f"No dividend with id {dividend_id}")
         self._backup()
 
-    def list_dividends(self, ticker: Optional[str] = None) -> pd.DataFrame:
-        query = "SELECT id, ticker, pay_date, amount, note, created_at FROM dividends"
-        params: tuple = ()
+    def list_dividends(self, ticker: Optional[str] = None, owner: Optional[str] = None) -> pd.DataFrame:
+        query = "SELECT id, ticker, pay_date, amount, note, owner, created_at FROM dividends"
+        clauses, params_list = [], []
         if ticker:
-            query += " WHERE ticker = ?"
-            params = (ticker.strip().upper(),)
+            clauses.append("ticker = ?")
+            params_list.append(ticker.strip().upper())
+        if owner:
+            clauses.append("owner = ?")
+            params_list.append(owner)
+        if clauses:
+            query += " WHERE " + " AND ".join(clauses)
+        params: tuple = tuple(params_list)
         query += " ORDER BY pay_date, id"
         with self._get_conn() as conn:
             return pd.read_sql_query(query, conn, params=params)

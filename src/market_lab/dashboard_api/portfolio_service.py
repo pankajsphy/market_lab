@@ -20,7 +20,7 @@ import plotly.graph_objects as go
 
 from market_lab.core.plotly_charts import apply_crosshair
 from market_lab.portfolio import ledger
-from market_lab.portfolio.db import CASH_OWNERS, DEFAULT_CASH_OWNER, PortfolioDB
+from market_lab.portfolio.db import CASH_OWNERS, DEFAULT_CASH_OWNER, DEFAULT_OWNER, OWNERS, PortfolioDB
 from market_lab.portfolio.live_prices import fetch_last_and_prev_close, fetch_price_history
 
 # Matches the screenshot's range buttons. "Custom" is handled by the
@@ -47,21 +47,44 @@ def _empty_or(value: Optional[float]) -> Optional[float]:
 
 
 # --------------------------------------------------------------- holdings
-def list_holdings(db: PortfolioDB) -> list[dict]:
-    """One row per ticker ever traded -- the Holdings table."""
-    by_ticker = ledger.group_trades_by_ticker(db.list_trades())
-    positions = ledger.compute_holdings(by_ticker)
+def _replay_each_owner(df) -> None:
+    """Replay every owner's book separately, raising on any oversell.
 
-    dividends_df = db.list_dividends()
+    Grouping by ticker alone would let one person's shares cover the other's
+    sell -- both hold ASX names, and a household ledger that silently permits
+    that is worse than no validation. Ownership partitions the book before
+    the ticker does.
+    """
+    if df.empty:
+        return
+    for _, part in df.groupby("owner"):
+        ledger.compute_holdings(ledger.group_trades_by_ticker(part))
+
+
+def list_holdings(db: PortfolioDB, owner: Optional[str] = None) -> list[dict]:
+    """One row per (owner, ticker) ever traded -- the Holdings table.
+
+    Positions are replayed per owner, never pooled. Two people holding the
+    same ticker are two positions with their own cost bases; merging them
+    would invent an average cost neither of them paid.
+    """
+    trades_df = db.list_trades(owner=owner)
+    positions = []
+    for who, part in ([] if trades_df.empty else trades_df.groupby("owner")):
+        for position in ledger.compute_holdings(ledger.group_trades_by_ticker(part)):
+            positions.append((who, position))
+
+    dividends_df = db.list_dividends(owner=owner)
     div_income_by_ticker = (
-        dividends_df.groupby("ticker")["amount"].sum().to_dict() if not dividends_df.empty else {}
+        dividends_df.groupby(["owner", "ticker"])["amount"].sum().to_dict()
+        if not dividends_df.empty else {}
     )
 
-    open_tickers = [p.ticker for p in positions if p.status == "Open"]
+    open_tickers = sorted({p.ticker for _, p in positions if p.status == "Open"})
     quotes = fetch_last_and_prev_close(open_tickers) if open_tickers else {}
 
     holdings = []
-    for p in positions:
+    for who, p in positions:
         quote = quotes.get(p.ticker)
         last_price = quote.last if quote else None
         prev_close = quote.prev_close if quote else None
@@ -87,6 +110,7 @@ def list_holdings(db: PortfolioDB) -> list[dict]:
 
         holdings.append(
             {
+                "owner": who,
                 "ticker": p.ticker,
                 "status": p.status,
                 "shares": p.shares if is_open else 0.0,
@@ -94,7 +118,7 @@ def list_holdings(db: PortfolioDB) -> list[dict]:
                 "avg_cost": _empty_or(p.avg_cost) if is_open else None,
                 "total_cost": _empty_or(p.total_cost) if is_open else None,
                 "market_value": _empty_or(market_value),
-                "div_income": float(div_income_by_ticker.get(p.ticker, 0.0)),
+                "div_income": float(div_income_by_ticker.get((who, p.ticker), 0.0)),
                 "day_gain_dollar": _empty_or(day_gain_dollar),
                 "day_gain_pct": _empty_or(day_gain_pct),
                 "total_gain_dollar": _empty_or(total_gain_dollar),
@@ -105,8 +129,14 @@ def list_holdings(db: PortfolioDB) -> list[dict]:
     return holdings
 
 
-def get_summary(db: PortfolioDB) -> dict:
-    holdings = list_holdings(db)
+def get_summary(db: PortfolioDB, owner: Optional[str] = None) -> dict:
+    """Portfolio totals, for one owner or the household.
+
+    `cash_balance` is not owner-scoped here: cash already has its own
+    per-owner panel, and quietly filtering it would make one person's summary
+    disagree with the cash table they are looking at.
+    """
+    holdings = list_holdings(db, owner=owner)
     cash = db.cash_balance()
 
     market_value = sum(h["market_value"] or 0.0 for h in holdings)
@@ -211,8 +241,10 @@ def get_performance_figure(
 
 
 # ------------------------------------------------------------- trades CRUD
-def list_transactions(db: PortfolioDB, ticker: Optional[str] = None) -> list[dict]:
-    df = db.list_trades(ticker=ticker)
+def list_transactions(
+    db: PortfolioDB, ticker: Optional[str] = None, owner: Optional[str] = None
+) -> list[dict]:
+    df = db.list_trades(ticker=ticker, owner=owner)
     if df.empty:
         return []
     by_ticker = ledger.group_trades_by_ticker(df)
@@ -246,6 +278,8 @@ def add_transaction(
     price: float,
     commission: float = 0.0,
     note: Optional[str] = None,
+    owner: str = DEFAULT_OWNER,
+    broker: str = "",
 ) -> int:
     if side not in ("BUY", "SELL"):
         raise ValueError("side must be 'BUY' or 'SELL'")
@@ -255,12 +289,15 @@ def add_transaction(
     # trades plus the not-yet-persisted candidate, so an oversell is
     # rejected as a 400 rather than silently written and only discovered
     # on a later read.
-    existing = db.list_trades(ticker=ticker_norm)
+    # Scoped to this owner: the other person's shares in the same ticker
+    # must not be able to cover this sell.
+    existing = db.list_trades(ticker=ticker_norm, owner=owner)
     candidate = pd.DataFrame(
         [
             {
                 "id": _NEW_ROW_SENTINEL_ID, "ticker": ticker_norm, "side": side, "trade_date": trade_date,
                 "shares": shares, "price": price, "commission": commission, "note": note,
+                "owner": owner, "broker": broker,
             }
         ]
     )
@@ -268,7 +305,7 @@ def add_transaction(
 
     return db.insert_trade(
         ticker=ticker, side=side, trade_date=trade_date, shares=shares, price=price,
-        commission=commission, note=note,
+        commission=commission, note=note, owner=owner, broker=broker,
     )
 
 
@@ -289,7 +326,9 @@ def update_transaction(db: PortfolioDB, trade_id: int, **fields) -> None:
     row_mask = hypothetical["id"] == trade_id
     for key, value in fields.items():
         hypothetical.loc[row_mask, key] = value
-    ledger.compute_holdings(ledger.group_trades_by_ticker(hypothetical))
+    # Per owner, so reassigning a row between people is validated on both
+    # books -- the move can strand a sell in the book it left.
+    _replay_each_owner(hypothetical)
 
     db.update_trade(trade_id, **fields)
 
@@ -303,18 +342,25 @@ def delete_transaction(db: PortfolioDB, trade_id: int) -> None:
     # longer has the shares it needs) -- validate the deletion the same
     # way an edit is validated, before it's persisted.
     remaining = all_trades[all_trades["id"] != trade_id]
-    ledger.compute_holdings(ledger.group_trades_by_ticker(remaining))
+    _replay_each_owner(remaining)
 
     db.delete_trade(trade_id)
 
 
 # ---------------------------------------------------------- dividends CRUD
-def list_dividends(db: PortfolioDB, ticker: Optional[str] = None) -> list[dict]:
-    return db.list_dividends(ticker=ticker).to_dict(orient="records")
+def list_dividends(
+    db: PortfolioDB, ticker: Optional[str] = None, owner: Optional[str] = None
+) -> list[dict]:
+    return db.list_dividends(ticker=ticker, owner=owner).to_dict(orient="records")
 
 
-def add_dividend(db: PortfolioDB, *, ticker: str, pay_date: str, amount: float, note: Optional[str] = None) -> int:
-    return db.insert_dividend(ticker=ticker, pay_date=pay_date, amount=amount, note=note)
+def add_dividend(
+    db: PortfolioDB, *, ticker: str, pay_date: str, amount: float, note: Optional[str] = None,
+    owner: str = DEFAULT_OWNER,
+) -> int:
+    return db.insert_dividend(
+        ticker=ticker, pay_date=pay_date, amount=amount, note=note, owner=owner
+    )
 
 
 def update_dividend(db: PortfolioDB, dividend_id: int, **fields) -> None:

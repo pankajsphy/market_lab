@@ -13,13 +13,15 @@ which covers the same author's earlier Market Concepts series.
 >
 > Lesson 01 states "new lessons will be added here as they are published",
 > and Lesson 06 refers forward to Lesson 07 as upcoming. Lessons 01-10 are
-> confirmed to exist by title.
+> confirmed to exist by title, and Lesson 12 has since been published.
+> **Lesson 11's title is not known** — it is listed below as a gap rather
+> than skipped, so the numbering stays honest.
 >
-> **Only lessons 01, 04 and 06 below are summarized from their actual
+> **Only lessons 01, 04, 06 and 12 below are summarized from their actual
 > text** — those are the ones read in full. The rest are listed by title
 > only, deliberately left un-summarized rather than guessed at. Fill them in
-> when read; the detector in `core/waves.py` implements only what 01, 04
-> and 06 actually say.
+> when read; the detector in `core/waves.py` implements only what 01, 04,
+> 06 and 12 actually say.
 
 Series index:
 1. [Wave Analysis Foundations](https://www.tradingview.com/chart/BTCUSDT/OkhQhOI0-Trading-Roadmap-Wave-Analysis-Lesson-01/)
@@ -32,6 +34,8 @@ Series index:
 8. Corrective Triangles
 9. Combinations and Complex Corrections
 10. Leading and Ending Diagonals
+11. *(title not known — not yet located)*
+12. [Truncation](https://www.tradingview.com/chart/ETHUSDT/9mtnrgzY-Trading-Roadmap-Wave-Analysis-Lesson-12-Truncation/)
 
 ---
 
@@ -170,6 +174,50 @@ may enter wave 1's territory.
 
 ---
 
+## Lesson 11 — *(title not known)*
+
+*Not located.* Listed only so the numbering between Lesson 10 and Lesson 12
+is visibly a gap rather than an omission.
+
+---
+
+## Lesson 12 — Truncation
+
+**Definition:** a truncation is a fifth wave that *completes its own internal
+five waves* but "fails to exceed the extreme of wave three". The advance
+finishes structurally without finishing in price.
+
+**All three of Elliott's rules still apply.** Truncation is not a fourth
+exception alongside diagonals — a truncated count that breaks rule 1, 2 or 3
+is simply an invalid count. The only thing it relaxes is the *progress* test
+(wave 5 must travel beyond wave 3), which was never one of the rules.
+
+**The essential confirmation is internal completeness** — "five smaller
+waves, finished". The lesson is emphatic that calling a truncation while
+wave 5 is still subdividing is "one of the more expensive mistakes" in wave
+analysis: the count says the move is over while the move is still going.
+
+**Context that makes a truncation credible:**
+- an **extended third** — the impulse spent its energy earlier
+- momentum **divergence** into the fifth
+- the **lowest volume** of the impulse
+
+**More frequent on lower timeframes**, where a fifth has less room to
+complete.
+
+**Proportion:** wave 5 is "usually shorter than wave one … often around
+0.618 or less". Stated as a *ceiling*, not a target — a truncated fifth
+being under 0.618 of wave 1 is unremarkable; being above it is evidence
+against the reading.
+
+**Corrective equivalent:** a **failed wave C**, which stops short of wave A's
+extreme by the same logic.
+
+**Aftermath:** a sharp reversal that retests the impulse's origin quickly —
+the market makes up the distance it declined to make in wave 5.
+
+---
+
 ## Cross-lesson themes worth noting
 
 - **The rules invalidate; the ratios only rank.** Lesson 04's three rules
@@ -182,6 +230,13 @@ may enter wave 1's territory.
   it into rule 3. Lesson 10 then carves out diagonals as the exception —
   so the same measurement is a heuristic, a rule, and a classifier
   depending on context.
+- **The wave-5 progress test does the same thing, one lesson later.** "Wave
+  5 exceeds wave 3" reads as a structural requirement everywhere up to
+  Lesson 10, and Lesson 12 turns it into a classifier: failing it is a
+  *truncation* when wave 5 is internally complete and a rejection when it is
+  not. Note what changes and what doesn't — the same price comparison, now
+  qualified by evidence from a lower degree. It is the second measurement in
+  this series to graduate from test to label.
 - **"Wave 3 is not the shortest" (rule) is weaker than "wave 3 is usually
   extended" (guideline).** Conflating them rejects perfectly valid counts
   where wave 1 or 5 is the extended one.

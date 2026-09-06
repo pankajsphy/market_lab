@@ -18,6 +18,7 @@ from .indicators import LinearTrendResult
 from .liquidity import LiquidityLevel
 from .patterns.candlestick_patterns import PatternResult
 from .pd_array import ZONE_STYLES, DealingRange, FairValueGap, PDArrayZone
+from .sr_map import SRLevel
 from .structure import StructureEvent, SwingFailurePattern, SwingPoint
 from .trendlines import SwingTrendline
 from .waves import WaveCount
@@ -230,6 +231,53 @@ def _add_structural_protection_labels(fig: go.Figure, swings: list[SwingPoint], 
             xanchor="right", yanchor="bottom" if is_high else "top",
             yshift=_LABEL_CLEARANCE_PX if is_high else -_LABEL_CLEARANCE_PX,
             font=dict(color=color, size=8, family="monospace"), row=row, col=1,
+        )
+
+
+# SFP at resting liquidity (see core.sfp_liquidity). A deliberately louder
+# colour than plain SFP's purple: the whole claim of Lesson 13 is that these
+# are the sweeps worth looking at, so they must not disappear into the
+# hundreds of ordinary SFPs when both overlays are on.
+_COMBO_COLOR = "#d35400"
+
+
+def _add_sfp_liquidity_combos(fig: go.Figure, combos: list, row: int) -> None:
+    """Mark each SFP that landed on an unswept liquidity pool (Lesson 13).
+
+    Filled once the next bar confirms it and hollow while it hasn't, the same
+    device `_add_swing_failure_patterns` uses -- the two overlays are read
+    together, so confirmation has to mean the same thing in both. Triple
+    conviction (an order block or FVG in the swept wick's path) takes a
+    larger marker and says so in the legend.
+    """
+    groups = {}
+    for c in combos:
+        groups.setdefault((c.conviction, c.confirmed), []).append(c)
+
+    for (conviction, confirmed), pts in sorted(groups.items()):
+        label = f"SFP+Liquidity ({conviction}, {'confirmed' if confirmed else 'unconfirmed'})"
+        fig.add_trace(
+            go.Scatter(
+                x=[c.date for c in pts],
+                y=[c.level for c in pts],
+                mode="markers+text",
+                text=["SFP+L"] * len(pts),
+                textposition=["bottom center" if c.direction == "short" else "top center" for c in pts],
+                textfont=dict(size=8, color=_COMBO_COLOR),
+                marker=dict(
+                    size=14 if conviction == "triple" else 11,
+                    symbol=["triangle-down" if c.direction == "short" else "triangle-up" for c in pts],
+                    color=_COMBO_COLOR if confirmed else "rgba(0,0,0,0)",
+                    line=dict(color=_COMBO_COLOR, width=1.6),
+                ),
+                name=label,
+                customdata=[[c.side, c.pool_size, c.wick_extreme] for c in pts],
+                hovertemplate=(
+                    "Swept %{y:.2f} (%{customdata[0]}, pool x%{customdata[1]})"
+                    "<br>wick to %{customdata[2]:.2f}<extra></extra>"
+                ),
+            ),
+            row=row, col=1,
         )
 
 
@@ -457,10 +505,20 @@ def _add_trend_projection(fig: go.Figure, trend_projection: LinearTrendResult, r
 
 
 # Elliott wave counts (see core.waves). Colour follows the direction pair
-# every other level overlay uses; a diagonal draws dashed so the documented
-# exception to rule 3 is visible as such rather than passing for a clean
-# impulse.
+# every other level overlay uses.
 _WAVE_COLORS = {"bullish": _LEVEL_DIRECTION_COLORS["long"], "bearish": _LEVEL_DIRECTION_COLORS["short"]}
+
+# Legend prefix and line dash per count kind. A map rather than a chain of
+# `== "diagonal"` comparisons so a new kind cannot silently inherit the
+# impulse styling and pass for a clean count -- both documented exceptions
+# (rule 3 for diagonals, the wave-5 progress test for truncations) have to
+# be visible as such. Every prefix keeps the "Wave " stem the legend
+# selectors rely on.
+_WAVE_KIND_STYLE = {
+    "impulse": ("Wave count", "solid"),
+    "diagonal": ("Wave diagonal", "dot"),
+    "truncated": ("Wave truncated", "dashdot"),
+}
 
 
 def _add_wave_count(fig: go.Figure, count: WaveCount, row: int) -> None:
@@ -478,11 +536,15 @@ def _add_wave_count(fig: go.Figure, count: WaveCount, row: int) -> None:
     own HH/HL text when both are switched on.
     """
     color = _WAVE_COLORS.get(count.direction, "#666666")
-    name = f"Wave count ({count.score:.2f})"
-    if count.kind == "diagonal":
-        name = f"Wave diagonal ({count.score:.2f})"
+    prefix, dash = _WAVE_KIND_STYLE.get(count.kind, _WAVE_KIND_STYLE["impulse"])
+    name = f"{prefix} ({count.score:.2f})"
     if count.extended_wave:
         name += f" \u00b7 W{count.extended_wave} extended"
+    # How far wave 5 fell short is the whole content of a truncation, so it
+    # belongs in the legend beside the score rather than only in the ratios.
+    shortfall = count.ratios.get("w5_shortfall", 0.0)
+    if count.kind == "truncated" and shortfall == shortfall:
+        name += f" \u00b7 missed by {shortfall:.0%}"
 
     # A point is a high when it sits above the one before it; the origin
     # takes the opposite side from wave 1 so its label never lands on the
@@ -499,7 +561,7 @@ def _add_wave_count(fig: go.Figure, count: WaveCount, row: int) -> None:
             textposition=["top center" if h else "bottom center" for h in is_high],
             textfont=dict(size=11, color=color),
             marker=dict(size=7, color=color),
-            line=dict(width=1.6, color=color, dash="dot" if count.kind == "diagonal" else "solid"),
+            line=dict(width=1.6, color=color, dash=dash),
             name=name,
             hovertemplate="Wave %{text}: %{y:.2f}<extra></extra>",
         ),
@@ -808,6 +870,95 @@ def _add_liquidity_levels(fig: go.Figure, levels: list[LiquidityLevel], x1, row:
             xshift=28,
             font=dict(color=color, size=9), row=row, col=1,
         )
+
+
+_SR_ROLE_COLORS = {"support": _SMC_BULLISH_COLOR, "resistance": _SMC_BEARISH_COLOR}
+# Dash carries the timeframe a level came from, so the higher-timeframe
+# backbone reads at a glance without another legend entry per tier.
+_SR_TIMEFRAME_DASH = {"1d": "solid", "4h": "dash", "chart": "dot"}
+_SR_TIMEFRAME_TAGS = {"1d": "D", "4h": "4H", "chart": "TF"}
+
+
+def _add_sr_map(fig: go.Figure, levels: list[SRLevel], x0, x1, row: int) -> None:
+    """The S/R map as a shaded zone plus an anchor line per level.
+
+    A band rather than a line: Lesson 14 names "treating levels as
+    razor-thin lines" as one of four common errors, so drawing a bare line
+    here would contradict the very source. `add_shape`, not `add_hrect` /
+    `add_hline`, for the same reason as `_add_liquidity_levels` -- those
+    span the whole x-domain and would draw a level back before it existed.
+
+    Each level starts at its own origin, **clamped to the visible window**.
+    A Daily level's first swing routinely predates the left edge of a 15-min
+    chart, and an unclamped x0 silently stretches the figure's x-range back
+    months, squashing the candles into the right-hand sliver.
+
+    Score drives line width and band opacity; the timeframe drives the dash;
+    the role drives colour, so a flipped level takes the colour of the role
+    it plays *now*, which is the point of a flip.
+    """
+    tiers: dict[str, int] = {}
+    for level in levels:
+        color = _SR_ROLE_COLORS.get(level.role, _SMC_BULLISH_COLOR)
+        start = max(level.first_date, x0)
+        tiers[level.timeframe] = tiers.get(level.timeframe, 0) + 1
+
+        fig.add_shape(
+            type="rect",
+            x0=start, x1=x1, y0=level.low, y1=level.high,
+            fillcolor=color, opacity=0.06 + 0.14 * level.score,
+            line=dict(width=0), layer="below", row=row, col=1,
+        )
+        fig.add_shape(
+            type="line",
+            x0=start, x1=x1, y0=level.price, y1=level.price,
+            line=dict(
+                color=color,
+                dash=_SR_TIMEFRAME_DASH.get(level.timeframe, "dot"),
+                width=min(1.0 + 2.0 * level.score, 3.0),
+            ),
+            row=row, col=1,
+        )
+
+        text = f"{_SR_TIMEFRAME_TAGS.get(level.timeframe, level.timeframe)}"
+        text += " S" if level.role == "support" else " R"
+        text += f" x{level.test_count}"
+        if level.flipped:
+            text += " ⇄"
+        if level.absorbed:
+            text += " +"
+        if level.round_number:
+            text += " ⌾"
+        fig.add_annotation(
+            x=x1, y=level.price, text=text, showarrow=False,
+            xanchor="left", yanchor="middle",
+            # Further out than `_add_liquidity_levels`' own 28, so the two
+            # horizontal-level overlays don't overprint each other when both
+            # are enabled -- the pairing most likely to be on at once.
+            xshift=60,
+            font=dict(color=color, size=9), row=row, col=1,
+        )
+
+    if not levels:
+        return
+    # One legend entry for the whole overlay, naming the hierarchy the lesson
+    # is about -- the same trick `_add_wave_count` uses to surface its score.
+    # Coarsest first, whatever order the levels happened to be drawn in --
+    # the hierarchy is the point, so "4xD / 3x4H" must not come out as
+    # "3x4H / 4xD" just because the lowest-priced level was a 4H one.
+    order = list(_SR_TIMEFRAME_DASH)
+    summary = " / ".join(
+        f"{tiers[tf]}\u00d7{_SR_TIMEFRAME_TAGS.get(tf, tf)}"
+        for tf in sorted(tiers, key=lambda t: order.index(t) if t in order else len(order))
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=[None], y=[None], mode="lines", name=f"S/R Map — {summary}",
+            line=dict(color=_SMC_BULLISH_COLOR, width=2),
+            hoverinfo="skip", showlegend=True,
+        ),
+        row=row, col=1,
+    )
 
 
 def _add_smc_equal_highs_lows(fig: go.Figure, levels: list[SmcEqualLevel], row: int) -> None:
@@ -1252,6 +1403,7 @@ def build_interactive_chart(
     swing_strengths: list | None = None,
     structural_protection: list[str] | None = None,
     swing_failure_patterns: list[SwingFailurePattern] | None = None,
+    sfp_liquidity_combos: list | None = None,
     entry_markers: list[tuple] | None = None,
     embedded_volume_profiles: list[tuple] | None = None,
     trend_matrix: TrendMatrixResult | None = None,
@@ -1261,6 +1413,7 @@ def build_interactive_chart(
     candlestick_patterns: list[PatternResult] | None = None,
     trades: list[TradeMarker] | None = None,
     liquidity_levels: list[LiquidityLevel] | None = None,
+    sr_levels: list[SRLevel] | None = None,
     wave_count: WaveCount | None = None,
     smc_internal_structure: list[SmcEvent] | None = None,
     smc_swing_structure: list[SmcEvent] | None = None,
@@ -1307,6 +1460,11 @@ def build_interactive_chart(
         swing_failure_patterns: `structure.find_swing_failure_patterns`'
             output, marked with a triangle at the sweeping candle's extreme
             (solid once confirmed, hollow while not).
+        sfp_liquidity_combos: `sfp_liquidity.find_sfp_liquidity_combos`'
+            output -- the subset of those SFPs that landed on an unswept
+            liquidity pool (BigBeluga Market Concepts lesson 13), drawn
+            larger and in their own colour so they stand out from the
+            ordinary sweeps around them.
         entry_markers: `(zone, pd_array.zone_entry_prices(df, zone))` tuples
             -- marks each zone's aggressive ("A") / conservative ("C")
             entry price just left of the zone.
@@ -1334,6 +1492,11 @@ def build_interactive_chart(
         wave_count: the best-scoring `core.waves.find_wave_counts` result
             -- a single Elliott count drawn as a labelled polyline, with its
             Fibonacci-conformance score in the legend.
+        sr_levels: `core.sr_map.build_sr_map`'s output -- the pruned,
+            ranked map of horizontal S/R zones, typically built from
+            separately fetched higher-timeframe bars and projected onto this
+            chart. Distinct from `swing_trendlines` (sloped) and from
+            `liquidity_levels` (extremes price has *not* yet taken).
         liquidity_levels: `core.liquidity.find_liquidity_levels`'s output
             -- unswept swing highs/lows as standing buyside/sellside
             liquidity, plus the recently swept ones faded.
@@ -1451,6 +1614,8 @@ def build_interactive_chart(
         _add_structural_protection_labels(fig, swings, structural_protection, row=1)
     if swing_failure_patterns:
         _add_swing_failure_patterns(fig, swing_failure_patterns, row=1)
+    if sfp_liquidity_combos:
+        _add_sfp_liquidity_combos(fig, sfp_liquidity_combos, row=1)
     if trend_matrix is not None:
         _add_trend_matrix(fig, df, trend_matrix, row=1, show_stop=trend_matrix_show_stop)
     if trend_projection is not None:
@@ -1463,6 +1628,8 @@ def build_interactive_chart(
         _add_trade_markers(fig, df, trades, row=1)
     if liquidity_levels:
         _add_liquidity_levels(fig, liquidity_levels, df.index[-1], row=1)
+    if sr_levels:
+        _add_sr_map(fig, sr_levels, df.index[0], df.index[-1], row=1)
     if wave_count is not None:
         _add_wave_count(fig, wave_count, row=1)
     if smc_internal_structure:

@@ -12,11 +12,12 @@ other supported market goes through OpenD.
 from __future__ import annotations
 
 import datetime as dt
+import warnings
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeoutError
 
 import pandas as pd
 
-from market_lab.core.ktypes import resolve_ktype
+from market_lab.core.ktypes import estimate_bar_count, resolve_ktype
 from market_lab.data.moomoo_client import MoomooClient
 from market_lab.data.yfinance_source import default_timezone, fetch_ohlcv as fetch_from_yfinance, resample_ohlcv
 
@@ -43,6 +44,69 @@ _YFINANCE_INTERVAL = {
     "1min": "1m", "1m": "1m",
 }
 _RESAMPLE_TO = {"4h": "4h"}
+
+# yfinance serves intraday history only inside a fixed trailing window, and
+# an over-long request fails the *whole* download -- returning an empty frame
+# with the reason on stderr rather than raising. So the lookback is clamped
+# here instead of being discovered as "no data". Measured against the live
+# API (the boundaries are exclusive: a 60-day 5m request is rejected, 55 works;
+# an 8-day 1m request is rejected, 6 works):
+#
+#   1m   -> ~5 sessions      5m/15m/30m -> ~40 sessions      60m -> ~500 sessions
+_YFINANCE_MAX_LOOKBACK_DAYS = {
+    "1m": 7,
+    "5m": 55, "15m": 55, "30m": 55,
+    "60m": 729,
+}
+
+# Headroom on the bar-count estimate handed to OpenD, so a market with a
+# longer session than the estimator assumes still gets its whole window.
+_MAX_COUNT_HEADROOM = 1.5
+_MAX_COUNT_FLOOR = 180  # MoomooClient's own default -- never ask for less
+
+
+def _opend_max_count(ktype: str, lookback_days: int) -> int:
+    """How many bars to let OpenD return for a `lookback_days` window.
+
+    `MoomooClient.get_historical_klines` defaults to `max_count=180` and
+    Moomoo paginates *forward* from `start`, so a router request that
+    doesn't set this gets the *oldest* 180 bars of the window -- a daily
+    frame ending 15 months ago rather than yesterday. That silent staleness
+    is what `ticker-analysis` reports as its "!! STALE DATA" warning.
+    """
+    estimated = estimate_bar_count(resolve_ktype(ktype), lookback_days)
+    return max(int(estimated * _MAX_COUNT_HEADROOM), _MAX_COUNT_FLOOR)
+
+
+def max_lookback_days(market: str, ktype: str) -> int | None:
+    """The longest `lookback_days` this market/ktype pair can actually serve,
+    or None when it isn't bounded by the source.
+
+    Only the yfinance path is bounded -- OpenD serves months of intraday
+    history for the markets it covers. `market_lab.horizons` uses this to
+    degrade an intraday horizon on an ASX name rather than silently
+    measuring a setup over an empty frame.
+    """
+    if market.upper() in OPEND_SUPPORTED_MARKETS:
+        return None
+    return _YFINANCE_MAX_LOOKBACK_DAYS.get(_YFINANCE_INTERVAL.get(ktype, ktype))
+
+
+def clamp_yfinance_lookback(interval: str, lookback_days: int) -> int:
+    """`lookback_days`, reduced to what yfinance will actually serve for
+    `interval`. Warns when it bites, since the caller asked for more history
+    than the result can possibly contain.
+    """
+    cap = _YFINANCE_MAX_LOOKBACK_DAYS.get(interval)
+    if cap is None or lookback_days <= cap:
+        return lookback_days
+
+    warnings.warn(
+        f"yfinance serves at most ~{cap} days of {interval} bars; "
+        f"clamping the requested {lookback_days}-day lookback to {cap}.",
+        stacklevel=3,
+    )
+    return cap
 
 
 def market_of(symbol: str) -> str:
@@ -95,15 +159,19 @@ def get_ohlcv(
     """
     market = market_of(symbol)
     end = end or dt.date.today()
-    start = end - dt.timedelta(days=lookback_days)
 
     if market in OPEND_SUPPORTED_MARKETS:
+        start = end - dt.timedelta(days=lookback_days)
         code = _to_futu_code(symbol, market)
         client = MoomooClient()
         try:
             client.connect()
             return client.get_historical_klines(
-                code, ktype=resolve_ktype(ktype), start=start.isoformat(), end=end.isoformat()
+                code,
+                ktype=resolve_ktype(ktype),
+                start=start.isoformat(),
+                end=end.isoformat(),
+                max_count=_opend_max_count(ktype, lookback_days),
             )
         finally:
             client.close()
@@ -111,6 +179,7 @@ def get_ohlcv(
     # Fall back to yfinance for markets OpenD can't serve on this account.
     yf_symbol = _to_yfinance_symbol(symbol, market)
     interval = _YFINANCE_INTERVAL.get(ktype, ktype)
+    start = end - dt.timedelta(days=clamp_yfinance_lookback(interval, lookback_days))
     df = fetch_from_yfinance(
         yf_symbol,
         start=start.isoformat(),
@@ -141,13 +210,27 @@ def run_with_timeout(func, *args, timeout_seconds: float = DEFAULT_OHLCV_TIMEOUT
     connection attempt keeps retrying in the background even after this
     returns -- this stops the *caller* from hanging, not the underlying
     retry loop. A real fix belongs in `moomoo_client` itself.
+
+    The pool is shut down with `wait=False`, and that is load-bearing rather
+    than a micro-optimisation. Using the executor as a context manager --
+    which this did -- makes `__exit__` call `shutdown(wait=True)`, so the
+    `with` block blocks until the abandoned worker finishes and the timeout
+    bounds nothing at all. Measured: a 12s budget around an unreachable news
+    endpoint took 30s to return, because the worker's own retries ran to
+    completion first.
+
+    A stranded worker still keeps a non-daemon thread alive, so a short-lived
+    *script* can pause at exit waiting for it. A long-running server does not
+    care; that is the trade for a timeout that actually times out.
     """
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        future = pool.submit(func, *args, **kwargs)
-        try:
-            return future.result(timeout=timeout_seconds)
-        except FutureTimeoutError as exc:
-            raise OhlcvTimeoutError(f"Timed out after {timeout_seconds}s") from exc
+    pool = ThreadPoolExecutor(max_workers=1)
+    future = pool.submit(func, *args, **kwargs)
+    try:
+        return future.result(timeout=timeout_seconds)
+    except FutureTimeoutError as exc:
+        raise OhlcvTimeoutError(f"Timed out after {timeout_seconds}s") from exc
+    finally:
+        pool.shutdown(wait=False)
 
 
 def get_ohlcv_with_timeout(

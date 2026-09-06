@@ -11,6 +11,14 @@ Routers, each carrying its own `/api/...` prefix:
                            tabs and the chart cards on them
     screener_routes     -- /api/screener/runs, read-only views of the
                            weekend batch job's saved runs
+    skills_routes       -- /api/skills, running the analysis skills'
+                           scripts (ticker-analysis, setup-backtest)
+    moomoo_routes       -- /api/moomoo/..., live broker account, positions,
+                           order book and snapshots from the OpenD gateway
+    claude_routes       -- /api/claude/..., questions about the chart on
+                           screen, answered by a persistent Claude Code CLI
+    wordcloud_routes    -- /api/wordcloud, what a ticker's news and community
+                           chatter is about, daily or weekly
 
 This backend does all indicator detection and chart composition itself
 (reusing `core.plotly_charts.build_interactive_chart` exactly as the
@@ -24,6 +32,8 @@ Dev usage:
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
+
 import plotly.io as pio
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
@@ -31,12 +41,31 @@ from fastapi.responses import Response
 
 from .annotations_routes import router as annotations_router
 from .cards_routes import router as cards_router
+from .claude_bridge import bridge as _claude_bridge
+from .claude_routes import router as claude_router
 from .chart_service import OhlcvTimeoutError, UnknownIndicatorError, build_chart
 from .indicators_catalog import INDICATORS
+from .moomoo_routes import close_contexts
+from .moomoo_routes import router as moomoo_router
 from .portfolio_routes import router as portfolio_router
 from .screener_routes import router as screener_router
+from .wordcloud_routes import router as wordcloud_router
+from .skills_routes import router as skills_router
 
-app = FastAPI(title="market_lab dashboard API")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    """Release the OpenD sockets on shutdown.
+
+    The moomoo SDK's contexts run non-daemon reader threads, so a process
+    that opened one will not exit on its own until they are closed.
+    """
+    yield
+    close_contexts()
+    _claude_bridge.close_all()
+
+
+app = FastAPI(title="market_lab dashboard API", lifespan=lifespan)
 
 # Vite's dev server default origin. Widen this (or make it env-driven) before
 # ever deploying this somewhere reachable beyond localhost.
@@ -51,6 +80,10 @@ app.include_router(portfolio_router)
 app.include_router(annotations_router)
 app.include_router(cards_router)
 app.include_router(screener_router)
+app.include_router(skills_router)
+app.include_router(moomoo_router)
+app.include_router(claude_router)
+app.include_router(wordcloud_router)
 
 
 @app.get("/api/indicators")

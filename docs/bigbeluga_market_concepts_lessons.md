@@ -1,10 +1,12 @@
-# Market Concepts — Lessons 1-12 (BigBeluga, TradingView)
+# Market Concepts — Lessons 1-14 (BigBeluga, TradingView)
 
 Source: BigBeluga's "Market Concepts" educational series on TradingView
-(BTCUSDT chart annotations), lessons 1 through 12. Summarized from the
-published lesson text for use as a reference when reviewing/extending
-market_lab's structure & PD-array detectors. Educational content only, not
-financial advice — same disclaimer the original series carries.
+(BTCUSDT chart annotations). Summarized from the published lesson text for
+use as a reference when reviewing/extending market_lab's structure &
+PD-array detectors. Educational content only, not financial advice — same
+disclaimer the original series carries.
+
+Lessons 01-14 below are all summarized from their actual text.
 
 Series index:
 1. [What Order Blocks Are](https://www.tradingview.com/chart/BTCUSDT/ovh1CgYr-Market-Concepts-Lesson-01-What-Order-Blocks-Are/)
@@ -19,6 +21,8 @@ Series index:
 10. [Order Blocks + FVG Confluence](https://www.tradingview.com/chart/BTCUSDT/pR161lGR-Market-Concepts-Lesson-10-Order-Blocks-FVG-Confluence/)
 11. [Swing Failure Patterns (SFP)](https://www.tradingview.com/chart/BTCUSDT/QxTvjNHh-Market-Concepts-Lesson-11-Swing-Failure-Patterns-SFP/)
 12. [Buyside & Sellside Liquidity](https://www.tradingview.com/chart/ETHUSDT/MmS5ooGd-Market-Concepts-Lesson-12-Buyside-Sellside-Liquidity/)
+13. [SFP + Liquidity Combo](https://www.tradingview.com/chart/BTCUSDT/dmbcVnZu-Market-Concepts-Lesson-13-SFP-Liquidity-Combo/)
+14. [Building A Solid S/R Map](https://www.tradingview.com/chart/ETHUSDT/w1bB9bQs-Market-Concepts-Lesson-14-Building-A-Solid-S-R-Map/)
 
 ---
 
@@ -358,6 +362,105 @@ gaps for confluence.
 spent, not defended; ignoring that the most recent swing is not yet
 confirmed as a pivot, so the freshest level is invisible to a symmetric
 fractal detector.
+
+---
+
+## Lesson 13 — SFP + Liquidity Combo
+
+**The claim:** two independent signals converging on one price beat either
+alone. An SFP (Lesson 11) that happens *at* an unswept liquidity pool
+(Lesson 12) produces reactions that "tend to be faster and more decisive"
+than a standalone sweep.
+
+**The exclusion is the definition.** "A wick that closes back inside a
+candle doesn't count as an SFP+liquidity setup if there's no liquidity zone
+at that level." Both signals, or it is not this setup.
+
+**Three stages, in order:**
+1. an **unswept** liquidity zone sits on the chart,
+2. price drifts toward it,
+3. a wick sweeps through it and closes back inside — the SFP forms *at* the
+   pool.
+
+**Entry / stop / target:**
+- **Entry** after the sweep candle closes back inside, "on the next candle
+  showing rejection".
+- **Stop** beyond the extreme of the sweep wick — explicitly *not* inside it.
+- **Target** set by structure: prior swing points, opposing liquidity zones,
+  or an order block on the other side.
+
+**Critical mistakes:** forcing the pattern when only one of the two signals
+is present; entering before the wick closes back inside; "ignoring the
+higher-timeframe trend — a bullish sweep-and-reverse setup inside a strong
+daily downtrend is still fighting the trend"; placing stops too tight inside
+the wick itself.
+
+**Conviction tiers:** the pair is the setup; sweep + SFP + an order block or
+FVG at the same place is triple confluence and "merits highest conviction".
+
+> ### ⚠️ Same naming inversion as Lesson 12
+>
+> This lesson also names a zone for who is positioned there — "buyside
+> (below) or sellside (above)". `core/liquidity.py` and `core/sfp_liquidity.py`
+> follow ICT, which is the exact opposite. See the warning box under Lesson
+> 12 for why.
+
+---
+
+## Lesson 14 — Building A Solid S/R Map
+
+**The complaint:** most S/R maps are useless because they mark every swing
+point. The lesson's map is deliberately small — about eight lines, not
+dozens.
+
+**What qualifies a level** (four traits):
+
+1. **Multiple tests** — "Price has reacted from that level more than once —
+   a single touch is a coincidence."
+2. **Decisive reactions** — "Sharp rejections with clear momentum away, not
+   slow drifts."
+3. **Higher-timeframe visibility** — the level must appear on Daily/4H, not
+   only on the timeframe being traded.
+4. **Confluence** — alignment with "a prior swing high or low, a round
+   number, an old range boundary".
+
+"When two or three of these traits stack, you're looking at a level worth
+marking."
+
+**The build process is hierarchical:**
+
+| Step | Timeframe | What to mark |
+|---|---|---|
+| 1 | Daily | "2-4 clear, obvious levels that have been respected multiple times" |
+| 2 | 4-Hour | "2-3 intermediate levels that sit between the daily ones" |
+| 3 | Trading timeframe | "only the levels that are directly relevant to your current setup" |
+
+**Strength is ranked on four observable metrics:** test count (more
+reactions without breaks = stronger); age ("weeks-old levels outweigh recent
+ones"); reaction quality ("clean, decisive bounces beat weak, hesitant
+reactions"); and volume ("heavier volume on the bounce suggests real
+participation"). "The strongest levels usually have all four working for
+them."
+
+**Role reversal:** broken resistance "commonly flips to become support on
+the next retest", and vice versa — because "traders who were positioned at
+the original level" are "looking to exit at breakeven when price comes
+back".
+
+**Usage:** levels are "decision points, not entry triggers"; combine with
+order blocks, FVGs and liquidity zones; update the chart regularly to drop
+outdated levels; "trade the reactions, not the touches".
+
+**Common mistakes:** marking every swing point; ignoring higher-timeframe
+context; treating levels as "razor-thin lines" rather than zones; failing to
+remove obsolete levels.
+
+**In market_lab:** `core/sr_map.py` (`find_sr_levels` per timeframe,
+`build_sr_map` for the hierarchy), drawn as the "S/R Map (Multi-Timeframe)"
+indicator. The two tradeable readings of it — the reaction and the flip
+retest — are `strategies/setups/swing/sr_map_reaction.py` and
+`sr_map_flip_retest.py`; note that the lesson itself gives no entry rule, so
+those are market_lab's, taken from "trade the reactions, not the touches".
 
 ---
 

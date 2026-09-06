@@ -38,18 +38,29 @@ def test_build_strategy_constructs_every_registered_strategy(key):
     assert strategy.config is not None
 
 
-def test_list_all_trading_logic_covers_both_families():
+def test_list_all_trading_logic_covers_every_family():
     entries = list_all_trading_logic()
     families = {e["family"] for e in entries}
     keys_by_family = {f: {e["key"] for e in entries if e["family"] == f} for f in families}
 
-    assert families == {"generic", "vp_playbook"}
+    # "generic" is STRATEGY_REGISTRY; SETUP_REGISTRY spans two families --
+    # the vp_playbook book setups and the "library" swing/intraday ones.
+    assert families == {"generic", "vp_playbook", "library"}
     assert keys_by_family["generic"] == set(STRATEGY_REGISTRY.keys())
-    assert keys_by_family["vp_playbook"] == set(SETUP_REGISTRY.keys())
+    assert keys_by_family["vp_playbook"] | keys_by_family["library"] == set(SETUP_REGISTRY.keys())
+
+
+def test_every_setup_declares_known_horizons():
+    from market_lab.horizons import HORIZONS
+
+    for key, definition in SETUP_REGISTRY.items():
+        assert definition.horizons, f"{key} declares no horizons"
+        unknown = set(definition.horizons) - set(HORIZONS)
+        assert not unknown, f"{key} declares unknown horizons: {unknown}"
 
 
 @pytest.mark.parametrize("key", sorted(SETUP_REGISTRY.keys()))
-def test_every_vp_playbook_setup_is_callable_and_empty_on_no_data(key):
+def test_every_setup_is_callable_and_empty_on_no_data(key):
     df = pd.DataFrame(columns=["open", "high", "low", "close", "volume"])
     atr = pd.Series(dtype=float)
     detect_fn = SETUP_REGISTRY[key].detect_fn

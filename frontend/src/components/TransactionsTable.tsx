@@ -7,6 +7,11 @@ import SortableHeader from "./SortableHeader";
 
 interface Props {
   ticker: string;
+  // Whose book this ticker's trades come from. Without it the table would
+  // list both people's trades under one person's holding row, and a new
+  // trade entered here would land on the default owner rather than the
+  // panel it was typed into.
+  owner: string;
   // Bumped by the parent whenever a change here should also refresh the
   // Holdings table (which shows this ticker's aggregate numbers).
   onChanged: () => void;
@@ -40,7 +45,7 @@ const TRANSACTION_COLUMNS: { key: SortKey; label: string }[] = [
   { key: "note", label: "Note" },
 ];
 
-export default function TransactionsTable({ ticker, onChanged }: Props) {
+export default function TransactionsTable({ ticker, owner, onChanged }: Props) {
   const [rows, setRows] = useState<Transaction[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -56,13 +61,13 @@ export default function TransactionsTable({ ticker, onChanged }: Props) {
 
   const load = () => {
     setLoading(true);
-    fetchTransactions(ticker)
+    fetchTransactions(ticker, owner)
       .then(setRows)
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
   };
 
-  useEffect(load, [ticker]);
+  useEffect(load, [ticker, owner]);
 
   const startEdit = (row: Transaction) => {
     setEditingId(row.id);
@@ -111,6 +116,7 @@ export default function TransactionsTable({ ticker, onChanged }: Props) {
     try {
       await addTransaction({
         ticker,
+        owner,
         side: addDraft.side,
         trade_date: addDraft.trade_date,
         shares: Number(addDraft.shares),
@@ -132,6 +138,14 @@ export default function TransactionsTable({ ticker, onChanged }: Props) {
   return (
     <div className="transactions-table">
       {error && <p className="error">{error}</p>}
+      {/* Above the table, with the draft row: a ledger grows over time, so a
+          control pinned under the last row drifts further off-screen with
+          every trade added. */}
+      {!addingRow && (
+        <button type="button" className="add-transaction" onClick={() => setAddingRow(true)}>
+          Add Transaction
+        </button>
+      )}
       <table>
         <thead>
           <tr>
@@ -140,6 +154,64 @@ export default function TransactionsTable({ ticker, onChanged }: Props) {
           </tr>
         </thead>
         <tbody>
+          {addingRow && (
+            <tr>
+              <td>
+                <input
+                  type="date"
+                  value={addDraft.trade_date}
+                  onChange={(e) => setAddDraft({ ...addDraft, trade_date: e.target.value })}
+                />
+              </td>
+              <td>
+                <select
+                  value={addDraft.side}
+                  onChange={(e) => setAddDraft({ ...addDraft, side: e.target.value as TradeSide })}
+                >
+                  <option value="BUY">Buy</option>
+                  <option value="SELL">Sell</option>
+                </select>
+              </td>
+              <td>
+                <input
+                  type="number"
+                  placeholder="Shares"
+                  value={addDraft.shares}
+                  onChange={(e) => setAddDraft({ ...addDraft, shares: e.target.value })}
+                />
+              </td>
+              <td>
+                <input
+                  type="number"
+                  placeholder="Price"
+                  value={addDraft.price}
+                  onChange={(e) => setAddDraft({ ...addDraft, price: e.target.value })}
+                />
+              </td>
+              <td>
+                <input
+                  type="number"
+                  value={addDraft.commission}
+                  onChange={(e) => setAddDraft({ ...addDraft, commission: e.target.value })}
+                />
+              </td>
+              <td colSpan={2}>
+                <input
+                  value={addDraft.note}
+                  placeholder="Note"
+                  onChange={(e) => setAddDraft({ ...addDraft, note: e.target.value })}
+                />
+              </td>
+              <td colSpan={2}>
+                <button type="button" onClick={saveAdd}>
+                  Save
+                </button>
+                <button type="button" onClick={() => setAddingRow(false)}>
+                  Cancel
+                </button>
+              </td>
+            </tr>
+          )}
           {sortedRows.map((row) =>
             editingId === row.id ? (
               <tr key={row.id}>
@@ -221,71 +293,8 @@ export default function TransactionsTable({ ticker, onChanged }: Props) {
               </tr>
             ),
           )}
-          {addingRow && (
-            <tr>
-              <td>
-                <input
-                  type="date"
-                  value={addDraft.trade_date}
-                  onChange={(e) => setAddDraft({ ...addDraft, trade_date: e.target.value })}
-                />
-              </td>
-              <td>
-                <select
-                  value={addDraft.side}
-                  onChange={(e) => setAddDraft({ ...addDraft, side: e.target.value as TradeSide })}
-                >
-                  <option value="BUY">Buy</option>
-                  <option value="SELL">Sell</option>
-                </select>
-              </td>
-              <td>
-                <input
-                  type="number"
-                  placeholder="Shares"
-                  value={addDraft.shares}
-                  onChange={(e) => setAddDraft({ ...addDraft, shares: e.target.value })}
-                />
-              </td>
-              <td>
-                <input
-                  type="number"
-                  placeholder="Price"
-                  value={addDraft.price}
-                  onChange={(e) => setAddDraft({ ...addDraft, price: e.target.value })}
-                />
-              </td>
-              <td>
-                <input
-                  type="number"
-                  value={addDraft.commission}
-                  onChange={(e) => setAddDraft({ ...addDraft, commission: e.target.value })}
-                />
-              </td>
-              <td colSpan={2}>
-                <input
-                  value={addDraft.note}
-                  placeholder="Note"
-                  onChange={(e) => setAddDraft({ ...addDraft, note: e.target.value })}
-                />
-              </td>
-              <td colSpan={2}>
-                <button type="button" onClick={saveAdd}>
-                  Save
-                </button>
-                <button type="button" onClick={() => setAddingRow(false)}>
-                  Cancel
-                </button>
-              </td>
-            </tr>
-          )}
         </tbody>
       </table>
-      {!addingRow && (
-        <button type="button" onClick={() => setAddingRow(true)}>
-          Add Transaction
-        </button>
-      )}
     </div>
   );
 }

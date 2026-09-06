@@ -1,5 +1,7 @@
 import { BrowserRouter, NavLink, Navigate, Route, Routes } from "react-router-dom";
+import AnalysisPage from "./pages/AnalysisPage";
 import DashboardPage from "./pages/DashboardPage";
+import FullChartPage from "./pages/FullChartPage";
 import PortfolioView from "./components/PortfolioView";
 import ScreenerPage from "./pages/ScreenerPage";
 import "./App.css";
@@ -22,6 +24,9 @@ export default function App() {
           <NavLink to="/portfolio" className={({ isActive }) => (isActive ? "tab active" : "tab")}>
             Portfolio
           </NavLink>
+          <NavLink to="/analysis" className={({ isActive }) => (isActive ? "tab active" : "tab")}>
+            Analysis
+          </NavLink>
         </nav>
 
         <Routes>
@@ -30,6 +35,9 @@ export default function App() {
           <Route path="/dashboard/:tabId" element={<DashboardPage />} />
           <Route path="/screener" element={<ScreenerPage />} />
           <Route path="/portfolio" element={<PortfolioView />} />
+          <Route path="/analysis" element={<AnalysisPage />} />
+          {/* Full-size single chart, opened in its own browser tab from a card. */}
+          <Route path="/chart/:cardId" element={<FullChartPage />} />
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Routes>
       </div>

@@ -182,7 +182,7 @@ export default function HoldingsTable({ holdings, onChanged }: Props) {
       </thead>
       <tbody>
         {sortedHoldings.map((h) => (
-          <Fragment key={h.ticker}>
+          <Fragment key={`${h.owner}-${h.ticker}`}>
             <tr className="holdings-row" onClick={() => toggle(h.ticker)}>
               <td>{expanded === h.ticker ? "▾" : "▸"}</td>
               <td>{h.ticker}</td>
@@ -221,7 +221,7 @@ export default function HoldingsTable({ holdings, onChanged }: Props) {
                     </button>
                   </div>
                   {detailTab === "transactions" ? (
-                    <TransactionsTable ticker={h.ticker} onChanged={onChanged} />
+                    <TransactionsTable ticker={h.ticker} owner={h.owner} onChanged={onChanged} />
                   ) : (
                     <DividendsPanel ticker={h.ticker} onChanged={onChanged} />
                   )}

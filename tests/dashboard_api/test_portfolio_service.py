@@ -224,3 +224,85 @@ def test_get_performance_figure_rejects_unknown_range(db):
 def test_get_performance_figure_rejects_start_after_end(db):
     with pytest.raises(ValueError):
         service.get_performance_figure(db, start="2026-02-01", end="2026-01-01")
+
+
+# ---------------------------------------------------------------------------
+# Owner split -- the ledger covers two people, OpenD logs in as one
+# ---------------------------------------------------------------------------
+
+
+def test_two_owners_holding_the_same_ticker_are_two_positions(db):
+    """Pooling them would average two different cost bases into a price
+    neither person paid, and would make either one's panel wrong.
+    """
+    service.add_transaction(
+        db, ticker="BHP.AX", side="BUY", trade_date="2026-05-01",
+        shares=10, price=40.0, owner="Pankaj",
+    )
+    service.add_transaction(
+        db, ticker="BHP.AX", side="BUY", trade_date="2026-05-02",
+        shares=10, price=60.0, owner="Shivani",
+    )
+
+    holdings = service.list_holdings(db)
+
+    by_owner = {h["owner"]: h for h in holdings if h["ticker"] == "BHP.AX"}
+    assert set(by_owner) == {"Pankaj", "Shivani"}
+    assert by_owner["Pankaj"]["avg_cost"] == 40.0
+    assert by_owner["Shivani"]["avg_cost"] == 60.0
+
+
+def test_one_owners_shares_cannot_cover_the_others_sell(db):
+    """The whole reason ownership partitions the book before the ticker
+    does. Without it, Shivani's BHP would silently fund Pankaj's sell.
+    """
+    service.add_transaction(
+        db, ticker="BHP.AX", side="BUY", trade_date="2026-05-01",
+        shares=10, price=40.0, owner="Shivani",
+    )
+
+    with pytest.raises(OversellError):
+        service.add_transaction(
+            db, ticker="BHP.AX", side="SELL", trade_date="2026-05-02",
+            shares=10, price=45.0, owner="Pankaj",
+        )
+
+
+def test_holdings_can_be_scoped_to_one_owner(db):
+    service.add_transaction(
+        db, ticker="BHP.AX", side="BUY", trade_date="2026-05-01",
+        shares=10, price=40.0, owner="Pankaj",
+    )
+    service.add_transaction(
+        db, ticker="CBA.AX", side="BUY", trade_date="2026-05-01",
+        shares=5, price=100.0, owner="Shivani",
+    )
+
+    assert [h["ticker"] for h in service.list_holdings(db, owner="Pankaj")] == ["BHP.AX"]
+    assert [h["ticker"] for h in service.list_holdings(db, owner="Shivani")] == ["CBA.AX"]
+
+
+def test_reassigning_a_trade_is_validated_on_the_book_it_leaves(db):
+    """Moving a BUY to the other person can strand a SELL that depended on
+    it -- the edit has to be replayed on both books, not just the new one.
+    """
+    buy = service.add_transaction(
+        db, ticker="BHP.AX", side="BUY", trade_date="2026-05-01",
+        shares=10, price=40.0, owner="Pankaj",
+    )
+    service.add_transaction(
+        db, ticker="BHP.AX", side="SELL", trade_date="2026-05-02",
+        shares=10, price=45.0, owner="Pankaj",
+    )
+
+    with pytest.raises(OversellError):
+        service.update_transaction(db, buy, owner="Shivani")
+
+
+def test_existing_rows_default_to_the_primary_owner(db):
+    """The migration's choice: pre-split rows predate the split and belong
+    to the original account holder, to be reassigned in the dashboard.
+    """
+    db.insert_trade(ticker="BHP.AX", side="BUY", trade_date="2026-05-01", shares=1, price=40.0)
+
+    assert db.list_trades()["owner"].tolist() == ["Pankaj"]

@@ -522,3 +522,75 @@ def test_resting_liquidity_survives_a_structure_failure(monkeypatch):
     )
 
     assert build_chart("TEST", indicator_ids=["resting_liquidity"]) is not None
+
+
+# ------------------------------------------------- S/R map (lesson 14)
+
+def test_sr_map_fetches_the_higher_timeframes_it_needs(monkeypatch):
+    """The lesson's whole claim is higher-timeframe visibility, so a 15-min
+    chart must actually go and get Daily and 4H bars."""
+    seen = []
+
+    def _record(symbol, **kw):
+        seen.append(kw.get("ktype"))
+        return _fake_ohlcv()
+
+    monkeypatch.setattr(chart_service, "get_ohlcv", _record)
+    build_chart("X", ktype="15min", indicator_ids=["sr_map"])
+    assert "daily" in seen
+    assert "4h" in seen
+
+
+def test_sr_map_on_a_daily_chart_does_not_fetch_anything_finer(monkeypatch):
+    """Drawing 4H levels on a Daily chart would mark levels finer than the
+    chart being read -- the opposite of the exercise."""
+    seen = []
+
+    def _record(symbol, **kw):
+        seen.append(kw.get("ktype"))
+        return _fake_ohlcv()
+
+    monkeypatch.setattr(chart_service, "get_ohlcv", _record)
+    build_chart("X", ktype="daily", indicator_ids=["sr_map"])
+    assert "4h" not in seen
+
+
+def test_a_failed_higher_timeframe_fetch_still_returns_a_chart(monkeypatch):
+    def _fails_on_4h(symbol, **kw):
+        if kw.get("ktype") == "4h":
+            raise RuntimeError("no 4h data for this symbol")
+        return _fake_ohlcv()
+
+    monkeypatch.setattr(chart_service, "get_ohlcv", _fails_on_4h)
+    fig = build_chart("X", ktype="15min", indicator_ids=["sr_map"])
+    assert fig is not None
+
+
+def test_no_extra_fetches_happen_when_sr_map_is_not_selected(monkeypatch):
+    """The performance guarantee: users who never tick it pay nothing."""
+    calls = []
+
+    def _record(symbol, **kw):
+        calls.append(kw.get("ktype"))
+        return _fake_ohlcv()
+
+    monkeypatch.setattr(chart_service, "get_ohlcv", _record)
+    build_chart("X", ktype="15min", indicator_ids=["structure"])
+    assert len(calls) == 1, f"expected one fetch, got {calls}"
+
+
+def test_the_wave_count_dispatch_passes_the_bars(monkeypatch):
+    """`bars` is what makes a truncation reachable (Lesson 12) -- the
+    sub-count inside wave 5 needs the frame, and without it the detector
+    falls back to rejecting truncated counts silently.
+    """
+    seen = {}
+
+    def _spy(swings, **kwargs):
+        seen.update(kwargs)
+        return []
+
+    monkeypatch.setattr(chart_service, "find_wave_counts", _spy)
+    build_chart("TEST", indicator_ids=["wave_count"])
+
+    assert seen.get("bars") is not None

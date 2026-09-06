@@ -548,28 +548,21 @@
   width: 110px;
 }
 
+/* Pinned to the top of the scrolling dashboard. With one shared settings
+   bar instead of per-card panels, selecting a card far down the grid would
+   otherwise leave its controls scrolled out of sight. */
 .dashboard-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
   flex-shrink: 0;
   display: flex;
-  align-items: flex-end;
-  gap: 12px;
-  padding: 10px 16px;
-}
-
-.dashboard-symbol-form {
-  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-}
-
-.dashboard-symbol-form label {
-  font-size: 12px;
-  font-weight: 600;
-  opacity: 0.75;
-}
-
-.dashboard-symbol-form .symbol-input {
-  min-width: 190px;
+  gap: 8px 12px;
+  padding: 8px 16px;
+  background: Canvas;
+  border-bottom: 1px solid rgba(128, 128, 128, 0.25);
 }
 
 /* Cards flow into as many columns as fit; each one then resizes on its own
@@ -737,3 +730,601 @@
   opacity: 0.6;
   margin: 0 0 10px;
 }
+
+/* ---------------------------------------------------------- Analysis */
+
+.analysis-page {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 20px 40px;
+}
+
+.panel-switch {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.panel-switch button {
+  padding: 6px 14px;
+  border: 1px solid rgba(128, 128, 128, 0.35);
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.panel-switch button.active {
+  background: rgba(128, 128, 128, 0.18);
+  font-weight: 600;
+}
+
+.skill-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 14px;
+  padding: 12px;
+  border: 1px solid rgba(128, 128, 128, 0.22);
+  border-radius: 6px;
+}
+
+.skill-controls label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+  opacity: 0.85;
+}
+
+.skill-controls label.check {
+  flex-direction: row;
+  align-items: center;
+  gap: 5px;
+  padding-bottom: 5px;
+}
+
+.skill-controls input[type="number"] { width: 88px; }
+.skill-controls input,
+.skill-controls select {
+  padding: 5px 7px;
+  font-size: 13px;
+  border: 1px solid rgba(128, 128, 128, 0.35);
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+}
+
+.run-btn {
+  padding: 7px 20px;
+  font-size: 13px;
+  font-weight: 600;
+  border: 1px solid rgba(128, 128, 128, 0.45);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.run-btn:disabled { opacity: 0.55; cursor: progress; }
+
+.skill-blurb,
+.hint,
+.caveat {
+  font-size: 12px;
+  opacity: 0.72;
+  margin: 10px 0;
+  max-width: 90ch;
+}
+
+.caveat { font-style: italic; }
+
+.warnings {
+  font-size: 12px;
+  margin: 8px 0;
+}
+
+.warnings pre {
+  white-space: pre-wrap;
+  opacity: 0.75;
+  font-size: 11px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.result h2 {
+  font-size: 15px;
+  margin: 22px 0 8px;
+}
+
+.result h3 {
+  font-size: 13px;
+  margin: 18px 0 6px;
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.data-table th,
+.data-table td {
+  padding: 5px 8px;
+  text-align: left;
+  border-bottom: 1px solid rgba(128, 128, 128, 0.18);
+  white-space: nowrap;
+}
+
+.data-table th {
+  font-weight: 600;
+  opacity: 0.75;
+  border-bottom-width: 2px;
+}
+
+/* Numeric columns read far faster right-aligned. */
+.data-table .r { text-align: right; font-variant-numeric: tabular-nums; }
+.data-table td.note { white-space: normal; opacity: 0.7; font-size: 11.5px; }
+.data-table.depth { max-width: 380px; }
+
+.metric-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.metric {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid rgba(128, 128, 128, 0.22);
+  border-radius: 5px;
+}
+
+.metric-label { font-size: 11px; opacity: 0.65; }
+.metric-value { font-size: 17px; font-variant-numeric: tabular-nums; }
+
+.live-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+  font-size: 12px;
+}
+
+.live-header .ok { opacity: 0.75; }
+.live-header .bad { color: #d73027; }
+
+.acct-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border: 1px solid rgba(128, 128, 128, 0.22);
+  border-radius: 5px;
+  font-size: 12px;
+}
+
+.acct-strip b { font-size: 14px; font-variant-numeric: tabular-nums; }
+
+.live-split {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 24px;
+  margin-top: 22px;
+}
+
+.inline-form {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.inline-form input {
+  flex: 1;
+  padding: 5px 7px;
+  font-size: 13px;
+  border: 1px solid rgba(128, 128, 128, 0.35);
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+}
+
+/* -------------------------------------------- Dashboard card settings */
+
+.dashboard-toolbar .hint { margin: 0; }
+
+/* Vertical rule separating the tab-wide controls from the selected card's. */
+.toolbar-divider {
+  width: 1px;
+  align-self: stretch;
+  min-height: 22px;
+  background: rgba(128, 128, 128, 0.3);
+  margin: 0 2px;
+}
+
+.settings-target {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.settings-field {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  opacity: 0.9;
+}
+
+.settings-field input[type="number"] { width: 72px; }
+.settings-field .symbol-input { min-width: 150px; }
+.settings-field label { font-weight: 600; opacity: 0.75; }
+
+.settings-field input,
+.settings-field select {
+  padding: 4px 6px;
+  font-size: 12px;
+  border: 1px solid rgba(128, 128, 128, 0.35);
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+}
+
+.settings-clipboard {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.dashboard-toolbar .add-chart { order: 1; }
+
+.indicator-anchor { position: relative; display: inline-flex; }
+
+/* Above the click-away backdrop, so the button stays a real toggle rather
+   than being swallowed by the backdrop while the drawer is open. */
+.indicator-anchor > button { position: relative; z-index: 20; }
+
+/* Popover, so opening the catalog doesn't shove the charts down the page. */
+.settings-indicator-drawer {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 20;
+  width: 300px;
+  max-height: 60vh;
+  overflow-y: auto;
+  padding: 10px 12px;
+  border: 1px solid rgba(128, 128, 128, 0.35);
+  border-radius: 6px;
+  background: Canvas;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+}
+
+/* Click-away target for the popover. */
+.popover-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+}
+
+/* The selected card is the settings bar's target, so the highlight has to
+   be unmistakable at a glance across a grid of otherwise identical cards. */
+.chart-card.selected {
+  border-color: rgba(70, 130, 200, 0.9);
+  box-shadow: 0 0 0 2px rgba(70, 130, 200, 0.28);
+}
+
+.refresh-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.live-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+  opacity: 0.8;
+}
+
+.refresh-status {
+  opacity: 0.6;
+  font-variant-numeric: tabular-nums;
+  min-width: 96px;
+}
+
+.transactions-table .add-transaction {
+  margin-bottom: 8px;
+}
+
+/* ------------------------------------------------- Full-size single chart */
+
+.full-chart-page {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.full-chart-header {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px;
+  border-bottom: 1px solid rgba(128, 128, 128, 0.25);
+}
+
+.full-chart-header h1 {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 16px;
+}
+
+.full-chart-meta {
+  font-size: 12px;
+  opacity: 0.6;
+}
+
+.full-chart-header .tab { margin-left: auto; }
+
+/* The chart takes every pixel the header leaves. Must be a flex column:
+   ChartView's own `.chart-with-toolbar` is `flex: 1`, so a plain block
+   parent gives it zero height and the plot renders invisible. */
+.full-chart-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 8px 16px 16px;
+  box-sizing: border-box;
+}
+
+/* With the chat open the body becomes a row: chart left, conversation right.
+   The plot keeps its own column so it stays the flex parent ChartView needs. */
+.full-chart-body.with-chat { flex-direction: row; gap: 12px; }
+
+.full-chart-plot {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.full-chart-chat {
+  flex: 0 0 380px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 10px 12px;
+  border: 1px solid rgba(128, 128, 128, 0.25);
+  border-radius: 6px;
+  background: rgba(128, 128, 128, 0.04);
+}
+
+/* Below ~1100px a 380px column leaves the chart too narrow to read, so the
+   two stack instead. */
+@media (max-width: 1100px) {
+  .full-chart-body.with-chat { flex-direction: column; }
+  .full-chart-chat { flex: 0 0 320px; }
+}
+
+.chart-card-header { cursor: default; }
+
+.screener-run {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid rgba(128, 128, 128, 0.25);
+}
+
+.screener-run input[type="number"] { width: 70px; }
+.screener-run .hint,
+.screener-run .error { margin: 2px 0 0; font-size: 11.5px; }
+
+/* ----------------------------------------------------------- Ask Claude */
+
+.claude-chat {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  gap: 8px;
+}
+
+.claude-context {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.claude-target { font-weight: 600; }
+.claude-meta { opacity: 0.55; }
+
+.claude-transcript {
+  flex: 1;
+  min-height: 160px;
+  overflow-y: auto;
+  padding: 10px 12px;
+  border: 1px solid rgba(128, 128, 128, 0.25);
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.claude-turn { margin-bottom: 14px; }
+.claude-turn.user .claude-text {
+  font-weight: 600;
+  opacity: 0.85;
+}
+/* Claude's own answers keep the model's line breaks; the CLI writes prose in
+   paragraphs and collapsing them makes a long answer unreadable. */
+.claude-turn.claude .claude-text { white-space: pre-wrap; }
+.claude-turn.failed .claude-text { color: #d73027; }
+
+.claude-tools {
+  font-size: 11px;
+  opacity: 0.55;
+  font-style: italic;
+  margin-bottom: 2px;
+}
+
+.claude-duration {
+  font-size: 11px;
+  opacity: 0.45;
+  margin-top: 2px;
+}
+
+.claude-input {
+  display: flex;
+  gap: 6px;
+  align-items: flex-end;
+}
+
+.claude-input textarea {
+  flex: 1;
+  resize: vertical;
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 13px;
+  border: 1px solid rgba(128, 128, 128, 0.35);
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+}
+
+.claude-input button {
+  padding: 8px 16px;
+  font-weight: 600;
+  border: 1px solid rgba(128, 128, 128, 0.45);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.claude-input button:disabled { opacity: 0.5; cursor: default; }
+
+/* Analysis page: fills the panel. */
+.claude-panel {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  max-width: 900px;
+  height: 70vh;
+}
+
+/* Dashboard: a docked column beside the card grid. */
+.claude-dock {
+  flex-shrink: 0;
+  height: 340px;
+  margin: 0 16px 12px;
+  padding: 10px 12px;
+  border: 1px solid rgba(128, 128, 128, 0.25);
+  border-radius: 6px;
+  background: rgba(128, 128, 128, 0.04);
+}
+
+.dashboard-toolbar .add-chart.active {
+  background: rgba(128, 128, 128, 0.18);
+  font-weight: 600;
+}
+
+.claude-clear {
+  margin-left: auto;
+  padding: 2px 8px;
+  font-size: 11px;
+  border: 1px solid rgba(128, 128, 128, 0.35);
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.claude-clear:disabled { opacity: 0.4; cursor: default; }
+
+/* The popped-out chart's settings row: same bar as the dashboard, but it
+   isn't sticky here -- the page doesn't scroll, the chart fills it. */
+.full-chart-toolbar {
+  position: static;
+  border-bottom: 1px solid rgba(128, 128, 128, 0.2);
+}
+
+/* ------------------------------------------------------------ Word cloud */
+
+.word-cloud {
+  flex-shrink: 0;
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  border: 1px solid rgba(128, 128, 128, 0.25);
+  border-radius: 6px;
+}
+
+.word-cloud-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.word-cloud-periods { display: flex; gap: 2px; margin-left: auto; }
+
+.word-cloud-head button {
+  padding: 2px 8px;
+  font-size: 11px;
+  border: 1px solid rgba(128, 128, 128, 0.35);
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.word-cloud-head button.active { background: rgba(128, 128, 128, 0.2); font-weight: 600; }
+
+/* Baseline-aligned so terms of very different sizes still read as one block. */
+.word-cloud-terms {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  max-height: 160px;
+  overflow-y: auto;
+  line-height: 1.35;
+}
+
+.word-cloud .hint { margin: 6px 0 0; font-size: 11px; }
+
+.claude-ticker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: 12px;
+}
+
+.claude-ticker label { font-weight: 600; opacity: 0.75; }
+
+.claude-ticker input {
+  padding: 4px 7px;
+  font-size: 13px;
+  min-width: 160px;
+  border: 1px solid rgba(128, 128, 128, 0.35);
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+}
+
+.claude-ticker .hint { margin: 0; }

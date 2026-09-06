@@ -10,7 +10,21 @@ import type {
   Indicator,
   PlotlyFigure,
   PortfolioSummary,
+  MoomooAccount,
+  MoomooHealth,
+  MoomooPosition,
+  OrderBook,
+  ClaudeAskRequest,
+  ClaudeEvent,
+  ClaudeStatus,
+  ScreenerJob,
   ScreenerRow,
+  ScreenerRunRequest,
+  SkillInfo,
+  SkillRunRequest,
+  SkillRunResponse,
+  Snapshot,
+  WordCloudData,
   TradeSide,
   Transaction,
 } from "./types";
@@ -73,8 +87,9 @@ function send<T>(path: string, method: string, body?: unknown): Promise<T> {
   }).then((res) => unwrap<T>(res, `${method} ${path}`));
 }
 
-export function fetchHoldings(): Promise<Holding[]> {
-  return fetch(`${PORTFOLIO_BASE}/holdings`).then((res) => unwrap<Holding[]>(res, "Fetch holdings"));
+export function fetchHoldings(owner?: string): Promise<Holding[]> {
+  const query = owner ? `?owner=${encodeURIComponent(owner)}` : "";
+  return fetch(`${PORTFOLIO_BASE}/holdings${query}`).then((res) => unwrap<Holding[]>(res, "Fetch holdings"));
 }
 
 export function fetchPortfolioSummary(): Promise<PortfolioSummary> {
@@ -90,8 +105,13 @@ export function fetchPortfolioPerformance(range: string, start?: string, end?: s
   );
 }
 
-export function fetchTransactions(ticker?: string): Promise<Transaction[]> {
-  const query = ticker ? `?ticker=${encodeURIComponent(ticker)}` : "";
+export function fetchTransactions(ticker?: string, owner?: string): Promise<Transaction[]> {
+  const params = new URLSearchParams();
+  if (ticker) params.set("ticker", ticker);
+  // Without this, one person's holding row lists both people's trades in
+  // that ticker -- they are separate positions with separate cost bases.
+  if (owner) params.set("owner", owner);
+  const query = params.toString() ? `?${params}` : "";
   return fetch(`${PORTFOLIO_BASE}/transactions${query}`).then((res) => unwrap<Transaction[]>(res, "Fetch transactions"));
 }
 
@@ -103,6 +123,7 @@ export interface TransactionInput {
   price: number;
   commission?: number;
   note?: string | null;
+  owner?: string;
 }
 
 export function addTransaction(input: TransactionInput): Promise<{ id: number }> {
@@ -143,6 +164,13 @@ export function deleteDividend(id: number): Promise<{ ok: boolean }> {
 
 export function fetchCashOwners(): Promise<CashOwner[]> {
   return fetch(`${PORTFOLIO_BASE}/cash/owners`).then((res) => unwrap<CashOwner[]>(res, "Fetch cash owners"));
+}
+
+// Everyone the ledger can attribute a holding or trade to. Same closed set
+// as the cash owners -- kept as its own endpoint because cash and holdings
+// are separate concerns and one could gain an owner the other lacks.
+export function fetchOwners(): Promise<CashOwner[]> {
+  return fetch(`${PORTFOLIO_BASE}/owners`).then((res) => unwrap<CashOwner[]>(res, "Fetch owners"));
 }
 
 export function fetchCash(): Promise<CashEntry[]> {
@@ -234,6 +262,10 @@ export function createCard(id: string, tabId: string, fields: NewCard = {}): Pro
   return sendJson("/api/cards", "POST", { id, tab_id: tabId, ...fields });
 }
 
+export function fetchCard(id: string): Promise<ChartCardConfig> {
+  return fetch(`/api/cards/${id}`).then((res) => unwrap<ChartCardConfig>(res, "Fetch card"));
+}
+
 export function updateCard(id: string, fields: NewCard): Promise<{ ok: boolean }> {
   return sendJson(`/api/cards/${id}`, "PUT", fields);
 }
@@ -256,4 +288,120 @@ export function fetchScreenerRun(runDate: string): Promise<ScreenerRow[]> {
   return fetch(`/api/screener/runs/${encodeURIComponent(runDate)}`).then((res) =>
     unwrap<ScreenerRow[]>(res, "Fetch screener run"),
   );
+}
+
+// -------------------------------------------------------------- Skills
+
+export function fetchSkills(): Promise<SkillInfo[]> {
+  return fetch("/api/skills").then((res) => unwrap<SkillInfo[]>(res, "Fetch skills"));
+}
+
+/** Run one skill's script. Slow by nature -- a ticker-analysis walks four
+ *  timeframes and backtests the whole registry -- so callers should show a
+ *  pending state rather than assume this returns quickly. */
+export function runSkill<T>(req: SkillRunRequest): Promise<SkillRunResponse<T>> {
+  return sendJson<SkillRunResponse<T>>("/api/skills/run", "POST", req);
+}
+
+// -------------------------------------------------------- Moomoo live
+
+export function fetchMoomooHealth(): Promise<MoomooHealth> {
+  return fetch("/api/moomoo/health").then((res) => unwrap<MoomooHealth>(res, "Moomoo health"));
+}
+
+export function fetchMoomooAccount(): Promise<{ acc_id: number; account: MoomooAccount }> {
+  return fetch("/api/moomoo/account").then((res) =>
+    unwrap<{ acc_id: number; account: MoomooAccount }>(res, "Moomoo account"),
+  );
+}
+
+export function fetchMoomooPositions(): Promise<{ acc_id: number; positions: MoomooPosition[] }> {
+  return fetch("/api/moomoo/positions").then((res) =>
+    unwrap<{ acc_id: number; positions: MoomooPosition[] }>(res, "Moomoo positions"),
+  );
+}
+
+export function fetchOrderBook(code: string, num = 10): Promise<OrderBook> {
+  const query = new URLSearchParams({ code, num: String(num) });
+  return fetch(`/api/moomoo/orderbook?${query}`).then((res) => unwrap<OrderBook>(res, "Order book"));
+}
+
+export function fetchSnapshot(codes: string[]): Promise<Snapshot[]> {
+  const query = new URLSearchParams({ codes: codes.join(",") });
+  return fetch(`/api/moomoo/snapshot?${query}`).then((res) => unwrap<Snapshot[]>(res, "Snapshot"));
+}
+
+export function startScreenerRun(body: ScreenerRunRequest): Promise<ScreenerJob> {
+  return sendJson<ScreenerJob>("/api/screener/runs", "POST", body);
+}
+
+export function fetchScreenerJob(): Promise<ScreenerJob> {
+  return fetch("/api/screener/job").then((res) => unwrap<ScreenerJob>(res, "Fetch screener job"));
+}
+
+// ------------------------------------------------------- Claude bridge
+
+export function fetchClaudeStatus(): Promise<ClaudeStatus> {
+  return fetch("/api/claude/status").then((res) => unwrap<ClaudeStatus>(res, "Claude status"));
+}
+
+/**
+ * Ask Claude about a chart, streaming the answer.
+ *
+ * Server-Sent Events over POST, so `EventSource` (GET-only) can't be used --
+ * this reads the body stream directly. A turn can take minutes when the
+ * backend is computing a chart digest, which is the whole reason it streams
+ * rather than resolving with one blob at the end.
+ */
+export async function askClaude(
+  body: ClaudeAskRequest,
+  onEvent: (event: ClaudeEvent) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const res = await fetch("/api/claude/ask", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal,
+  });
+  if (!res.ok) {
+    const detail = await res.json().catch(() => ({}));
+    throw new Error(detail.detail ?? `Ask Claude failed: ${res.status}`);
+  }
+  if (!res.body) throw new Error("Ask Claude returned no stream");
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+
+    // SSE frames are separated by a blank line; a frame can arrive split
+    // across reads, so only whole ones are consumed and the rest kept.
+    const frames = buffer.split("\n\n");
+    buffer = frames.pop() ?? "";
+    for (const frame of frames) {
+      const line = frame.split("\n").find((l) => l.startsWith("data: "));
+      if (!line) continue;
+      try {
+        onEvent(JSON.parse(line.slice(6)) as ClaudeEvent);
+      } catch {
+        // A malformed frame shouldn't kill the rest of the answer.
+      }
+    }
+  }
+}
+
+// ----------------------------------------------------------- Word cloud
+
+export function fetchWordCloud(
+  symbol: string,
+  period: "daily" | "weekly" = "weekly",
+  refresh = false,
+): Promise<WordCloudData> {
+  const query = new URLSearchParams({ symbol, period, refresh: String(refresh) });
+  return fetch(`/api/wordcloud?${query}`).then((res) => unwrap<WordCloudData>(res, "Word cloud"));
 }

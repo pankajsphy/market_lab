@@ -4,7 +4,7 @@ import type { ModeBarDefaultButtons } from "plotly.js";
 import { fetchChart } from "../api";
 import { useCrosshair } from "../crosshair";
 import { useDrawnAnnotations } from "../useDrawnAnnotations";
-import { useScrollRefresh } from "../useScrollRefresh";
+import { useContainerResize, useScrollRefresh } from "../useScrollRefresh";
 import type { PlotlyFigure } from "../types";
 
 interface Props {
@@ -13,6 +13,9 @@ interface Props {
   lookbackDays: number;
   indicatorIds: string[];
   indicatorKtype?: string;
+  /** Bumped by the dashboard's auto-refresh to force a refetch of the same
+   *  chart. Any change to it re-runs the fetch effect. */
+  refreshToken?: number;
 }
 
 // Modebar draw tools: freehand lines/shapes the user can draw directly on
@@ -35,18 +38,33 @@ const PLOT_CONFIG = {
   responsive: true,
   modeBarButtonsToAdd: DRAW_MODEBAR_BUTTONS,
   edits: { shapePosition: true, annotationPosition: true, annotationText: true },
+  // Mouse wheel zooms the chart under the cursor. Note the trade-off this
+  // buys: the wheel no longer scrolls the *page* while the pointer is over a
+  // plot, and on a dashboard of tall cards the plots are most of the
+  // viewport. Scroll using the gaps between cards, the scrollbar, or the
+  // keyboard; double-click a plot to reset its zoom.
+  //
+  // Independent of `useScrollRefresh`, which listens for `scroll` (not
+  // `wheel`) to keep Plotly's cached geometry fresh as the page moves.
+  scrollZoom: true,
 };
 
-export default function ChartView({ symbol, ktype, lookbackDays, indicatorIds, indicatorKtype }: Props) {
+export default function ChartView({
+  symbol, ktype, lookbackDays, indicatorIds, indicatorKtype, refreshToken = 0,
+}: Props) {
   const [figure, setFigure] = useState<PlotlyFigure | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const graphDivRef = useRef<HTMLElement | null>(null);
+  // State, not a ref: the wrapper only mounts once the figure has loaded, and
+  // a ref wouldn't re-run the observer effect when it finally appears.
+  const [plotContainer, setPlotContainer] = useState<HTMLDivElement | null>(null);
   const onInitialized = useCallback((_figure: unknown, graphDiv: HTMLElement) => {
     graphDivRef.current = graphDiv;
   }, []);
   const { overlayRef, onHover, onUnhover, resetCrosshair } = useCrosshair();
   useScrollRefresh(graphDivRef);
+  useContainerResize(plotContainer, graphDivRef);
   const {
     userShapes,
     userAnnotations,
@@ -101,7 +119,7 @@ export default function ChartView({ symbol, ktype, lookbackDays, indicatorIds, i
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [symbol, ktype, lookbackDays, indicatorKey, indicatorKtype, resetCrosshair, setIndicatorCounts]);
+  }, [symbol, ktype, lookbackDays, indicatorKey, indicatorKtype, refreshToken, resetCrosshair, setIndicatorCounts]);
 
   // Merge onto the figure's own shapes/annotations (zone rectangles, order
   // blocks, etc.) rather than replacing them -- the user's drawings are
@@ -138,7 +156,11 @@ export default function ChartView({ symbol, ktype, lookbackDays, indicatorIds, i
   if (error) {
     return <p className="error">{error}</p>;
   }
-  if (loading || !figure || !layout) {
+  // Only the FIRST load blocks. A refresh keeps the existing figure mounted:
+  // swapping in a placeholder would unmount the <Plot>, and Plotly's pan/zoom
+  // state lives on that DOM node -- so an auto-refresh would reset the view
+  // on every tick no matter what `uirevision` says.
+  if (!figure || !layout) {
     return <p>Loading chart…</p>;
   }
 
@@ -151,9 +173,10 @@ export default function ChartView({ symbol, ktype, lookbackDays, indicatorIds, i
         <button type="button" onClick={clearDrawings}>
           Clear my drawings
         </button>
+        {loading && <span className="save-status">Updating…</span>}
         {status !== "idle" && <span className="save-status">{status === "saving" ? "Saving…" : "Saved"}</span>}
       </div>
-      <div className="chart-plot-container">
+      <div className="chart-plot-container" ref={setPlotContainer}>
         <Plot
           data={figure.data as never}
           layout={layout}

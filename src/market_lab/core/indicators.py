@@ -83,6 +83,29 @@ def atr(df: pd.DataFrame, window: int = 14) -> pd.Series:
     return true_range.ewm(alpha=1 / window, min_periods=window, adjust=False).mean()
 
 
+def median_atr(df: pd.DataFrame, mult: float = 1.0) -> float:
+    """Whole-chart volatility scale: the median of `atr(df)`, times `mult`.
+
+    A single scalar rather than the per-bar series, because "how far apart
+    are two prices, in this instrument's terms" is a whole-chart question --
+    and `atr` is NaN for its first `window` bars, so a per-bar lookup would
+    fail exactly where the earliest swings sit.
+
+    Falls back to the frame's full high-low range on a series too short for
+    ATR to produce anything, and to 1.0 on a frame with no range at all, so
+    callers can always divide or multiply by the result.
+
+    Used by `liquidity.find_liquidity_levels` (how close two swings must be
+    to count as one pool) and `sr_map.find_sr_levels` (cluster tolerance and
+    zone width) -- both need one number describing this instrument's normal
+    bar, and both would otherwise hand-roll it.
+    """
+    scale = atr(df).median()
+    if scale != scale or scale <= 0:  # NaN on very short series
+        scale = float(df["high"].max() - df["low"].min()) or 1.0
+    return float(scale) * mult
+
+
 def volume_ratio(df: pd.DataFrame, window: int = 20) -> pd.Series:
     """A bar's volume relative to its own trailing rolling average --
     1.0 means average volume, 2.0 means double the recent average, etc.

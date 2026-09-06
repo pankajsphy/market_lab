@@ -1,0 +1,607 @@
+"""FastAPI routes over the Claude Code bridge.
+
+Answers stream as Server-Sent Events rather than arriving in one response: a
+turn takes ~2s when Claude just answers and minutes when it decides to run a
+backtest, and a chat panel that shows nothing for two minutes is
+indistinguishable from a broken one. The `tool` events are forwarded for the
+same reason -- they are what the panel shows during the long pause.
+
+The chart context is assembled here rather than in the browser so the prompt
+shape stays server-side, next to the code that knows what a card is.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterator
+from typing import Optional
+
+import logging
+
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+
+from .claude_bridge import ClaudeUnavailableError, bridge, cli_available
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/api/claude")
+
+
+class AskRequest(BaseModel):
+    question: str = Field(..., min_length=1, max_length=4000)
+    # "chart" answers about the one chart on screen. "research" is the
+    # Analysis page: the whole timeframe ladder, the measured setup edges from
+    # the probability sweep, and recent news -- the questions you'd ask before
+    # opening a position rather than about the candles in front of you.
+    mode: str = "chart"
+    # Omitted on the first question; the browser echoes back whatever the
+    # `session` event gave it, which is what keeps the conversation going.
+    session_id: Optional[str] = None
+    # The chart the question is about. All optional -- the Analysis page can
+    # ask about a ticker with no card behind it.
+    symbol: Optional[str] = None
+    ktype: Optional[str] = None
+    lookback_days: Optional[int] = None
+    indicators: Optional[list[str]] = None
+
+
+# The digest costs ~10s, nearly all of it in `build_sr_map` (it resamples the
+# frame into tiers and runs the detector on each). That is per *chart*, not
+# per question -- the chart does not change while someone asks three questions
+# about it -- so it is cached briefly. Short enough that a refreshed chart
+# doesn't answer from stale levels.
+_DIGEST_TTL_SECONDS = 180.0
+_digest_cache: dict[tuple, tuple[float, list[str]]] = {}
+
+
+def _measured(symbol: str, ktype: str, lookback_days: int) -> list[str]:
+    """What the chart actually measures, computed here rather than by Claude.
+
+    Claude runs `--restricted` and has no shell, so it cannot run the analysis
+    scripts. Computing the numbers here is the better split regardless: it is
+    the same `core/` code that drew the chart, so the answer cannot disagree
+    with what the user is looking at.
+
+    Every block is individually guarded -- a detector that fails costs its own
+    line, never the whole answer.
+    """
+    import time
+
+    key = (symbol, ktype, lookback_days)
+    hit = _digest_cache.get(key)
+    if hit is not None and time.monotonic() - hit[0] < _DIGEST_TTL_SECONDS:
+        return hit[1]
+    from market_lab.core.indicators import atr as compute_atr
+    from market_lab.core.indicators import ema, rsi
+    from market_lab.core.sr_map import build_sr_map, frames_from_single
+    from market_lab.core.structure import analyze_structure, current_bias
+
+    from .chart_service import _fetch_ohlcv_with_timeout
+
+    df = _fetch_ohlcv_with_timeout(symbol, ktype, lookback_days)
+    if df is None or df.empty:
+        return ["(no bars available for this symbol/timeframe)"]
+    df.columns = [str(c).lower() for c in df.columns]
+
+    last = float(df["close"].iloc[-1])
+    out = [
+        f"bars: {len(df)} from {df.index[0]:%Y-%m-%d} to {df.index[-1]:%Y-%m-%d}",
+        f"last close: {last:.4f}",
+    ]
+
+    try:
+        # `rsi`/`ema` take a Series; only `atr` takes the frame.
+        r = rsi(df["close"]).iloc[-1]
+        a = compute_atr(df).iloc[-1]
+        out.append(f"RSI(14): {r:.1f}   ATR(14): {a:.4f} ({a / last * 100:.2f}% of price)")
+        e10, e30 = ema(df["close"], 10).iloc[-1], ema(df["close"], 30).iloc[-1]
+        stack = "10>30 (up)" if e10 > e30 else "10<30 (down)"
+        out.append(f"EMA10 {e10:.4f} / EMA30 {e30:.4f} -- {stack}")
+    except Exception:
+        logger.exception("claude digest: indicators failed for %s", symbol)
+
+    # Hoisted out of the try below so the wave block can reuse it -- the
+    # swings are the expensive half of a wave count, and recomputing them
+    # would double that cost for nothing.
+    swings = []
+    try:
+        swings, events = analyze_structure(df, lookback=3)
+        bias = current_bias(events) or "unclear"
+        recent = " ".join(f"{e.label}({e.direction})" for e in events[-4:])
+        out.append(f"structure bias: {bias}; last events: {recent or 'none'}")
+    except Exception:
+        logger.exception("claude digest: structure failed for %s", symbol)
+
+    try:
+        if swings:
+            out.extend(_wave_lines(df, swings))
+    except Exception:
+        logger.exception("claude digest: wave count failed for %s", symbol)
+
+    try:
+        if swings:
+            out.extend(_combo_lines(df, swings))
+    except Exception:
+        logger.exception("claude digest: sfp/liquidity combos failed for %s", symbol)
+
+    try:
+        levels = build_sr_map(frames_from_single(df))
+        if levels:
+            out.append("S/R map (BigBeluga lesson 14), nearest first:")
+            for lv in sorted(levels, key=lambda x: abs(x.price - last))[:6]:
+                away = (lv.price - last) / last * 100
+                flag = " FLIPPED" if lv.flipped else ""
+                out.append(
+                    f"  {lv.price:.4f} [{lv.low:.4f}-{lv.high:.4f}] {lv.role}"
+                    f" tf={lv.timeframe} tests={lv.test_count} score={lv.score:.2f}"
+                    f" {away:+.1f}% away{flag}"
+                )
+    except Exception:
+        logger.exception("claude digest: sr_map failed for %s", symbol)
+
+    try:
+        out.extend(_profile_lines(df, last))
+    except Exception:
+        logger.exception("claude digest: volume profile failed for %s", symbol)
+
+    _digest_cache[key] = (time.monotonic(), out)
+    if len(_digest_cache) > 32:
+        oldest = min(_digest_cache, key=lambda k: _digest_cache[k][0])
+        del _digest_cache[oldest]
+    return out
+
+
+
+def _profile_lines(df, last: float, *, label: str = "") -> list[str]:
+    """Volume profile for one frame: POC, value area, shape, and where price
+    sits in it.
+
+    The shape is the part worth having. A D-shaped profile says the market
+    agreed on value and the edges are fade candidates; a thin or skewed one
+    says it did not, and the same edge means something different. Quoting POC
+    without it invites reading every value-area edge as a fade.
+    """
+    from market_lab.core.volume_profile import classify_relative_to_profile, compute_volume_profile
+    from market_lab.scanning.profile_shapes import classify_profile_shape
+
+    profile = compute_volume_profile(df)
+    if profile is None:
+        return [f"volume profile{label}: not computable (no range or no volume)"]
+
+    where = classify_relative_to_profile(last, profile)
+    out = [
+        f"volume profile{label}: POC {profile.poc_price:.4f}"
+        # `va_volume_pct` is already scaled to percent by compute_volume_profile
+        # (it multiplies by 100), so `:.0%` would multiply again -- 7379%.
+        f"  VA {profile.val:.4f}-{profile.vah:.4f} ({profile.va_volume_pct:.0f}% of volume)"
+        f"  price is {where}"
+    ]
+    try:
+        shape = classify_profile_shape(profile)
+        out.append(
+            f"  shape {shape.shape} (POC sits {shape.poc_position:.0%} up the range,"
+            f" VA spans {shape.value_area_width_frac:.0%} of it,"
+            f" {shape.upper_volume_frac:.0%} of volume above POC)"
+        )
+    except Exception:
+        logger.exception("volume profile: shape classification failed")
+    return out
+
+
+def _wave_lines(df, swings, *, label: str = "") -> list[str]:
+    """The best Elliott count over one frame, with the evidence behind it.
+
+    Carries *why* rather than only the verdict. A wave count is the most
+    seductive thing in the digest -- a label like "truncated" reads as a
+    fact -- so the pivots, the fit score, the shortfall and the sub-count
+    all travel with it, and Claude can qualify the read instead of
+    repeating a word.
+
+    Says so explicitly when nothing counted, rather than returning nothing:
+    an absent block would leave the answer unable to tell "no valid count"
+    from "waves weren't looked at".
+    """
+    from market_lab.core.waves import find_wave_counts
+
+    found = find_wave_counts(swings, bars=df)
+    if not found:
+        return [f"Elliott count{label}: no valid five-wave count over these swings"]
+
+    c = found[0]
+    out = [f"Elliott count{label}: {c.direction} {c.kind}, fit {c.score:.2f}"]
+    out.append(
+        "  " + " -> ".join(f"{p.label} {p.price:.4f}" for p in c.points)
+        + f"  ({c.points[0].date:%Y-%m-%d} to {c.points[-1].date:%Y-%m-%d})"
+    )
+
+    notes = []
+    if c.extended_wave:
+        notes.append(f"wave {c.extended_wave} extended")
+    r = c.ratios
+    notes.append(f"w3 = {r['w3_projection']:.2f}x w1, w5 = {r['w5_projection']:.2f}x w1")
+    out.append("  " + "; ".join(notes))
+
+    if c.kind == "truncated":
+        out.append(
+            f"  wave 5 fell short of wave 3's extreme by {r['w5_shortfall']:.0%} of wave 3;"
+            " its own five sub-waves are confirmed complete (this is what makes it a"
+            " truncation rather than an unfinished fifth)"
+        )
+        out.append(
+            "  truncation evidence: "
+            + ", ".join(f"{k} {v:.2f}" for k, v in sorted(c.evidence.items()))
+        )
+    return out
+
+
+def _combo_lines(df, swings, *, label: str = "", limit: int = 4) -> list[str]:
+    """Recent SFP-at-liquidity combos, and what the setup would take.
+
+    Two numbers rather than one, because the gap between them *is* Lesson
+    13's argument: how many sweeps landed on a resting pool, and how many of
+    those survived the confirmation and trend rules the lesson insists on.
+    Reporting only the first would let a wall of unconfirmed sweeps read as
+    signal.
+    """
+    from market_lab.core import pd_array
+    from market_lab.core.indicators import atr as compute_atr
+    from market_lab.core.sfp_liquidity import find_sfp_liquidity_combos
+    from market_lab.core.structure import analyze_structure
+    from market_lab.strategies.setups.swing import sfp_liquidity_combo
+
+    _, events = analyze_structure(df, lookback=3)
+    zones = list(pd_array.find_order_blocks(df, events)) + list(
+        pd_array.find_fair_value_gaps(df, max_gaps_per_side=len(df))
+    )
+    combos = find_sfp_liquidity_combos(df, swings, zones=zones)
+    if not combos:
+        return [f"SFP at liquidity{label} (BigBeluga lesson 13): none on this frame"]
+
+    tradeable = sfp_liquidity_combo.detect(df, compute_atr(df))
+    verb = "passes" if len(tradeable) == 1 else "pass"
+    out = [
+        f"SFP at liquidity{label} (BigBeluga lesson 13): {len(combos)} sweeps landed on a"
+        f" resting pool; {len(tradeable)} {verb} the lesson's confirmation + higher-timeframe"
+        " rules and are what the sfp_liquidity_combo setup would trade. Most recent:"
+    ]
+    for c in combos[-limit:]:
+        out.append(
+            f"  {c.date:%Y-%m-%d} {c.side} {c.level:.4f} -> {c.direction}"
+            f"  wick to {c.wick_extreme:.4f}, pool x{c.pool_size},"
+            f" closed {c.close_back_ratio:.0%} back inside,"
+            f" {'confirmed' if c.confirmed else 'UNCONFIRMED'}, {c.conviction}"
+            + (f" ({c.confluence_kind})" if c.confluence_kind else "")
+        )
+    return out
+
+
+# The ladder the ticker-analysis skill uses, minus the fetch cost of the
+# rungs that rarely change an answer at this altitude.
+_RESEARCH_LADDER = (("daily", 730), ("4h", 180), ("1h", 60), ("15min", 40))
+
+# The news block is best-effort and bounded: it reaches a public endpoint that
+# is regularly slow or unreachable, and no answer is worth making every
+# question wait on it.
+_NEWS_BUDGET_SECONDS = 10.0
+
+# The ladder fetches four timeframes and costs ~20s cold. Like the chart
+# digest, that is per *ticker*, not per question -- three questions about the
+# same name should pay for it once.
+_LADDER_TTL_SECONDS = 180.0
+_ladder_cache: dict[str, tuple[float, list[str]]] = {}
+
+
+def _ladder(symbol: str) -> list[str]:
+    """One line per timeframe: where price sits on each rung."""
+    import time
+
+    hit = _ladder_cache.get(symbol)
+    if hit is not None and time.monotonic() - hit[0] < _LADDER_TTL_SECONDS:
+        return hit[1]
+
+    from market_lab.core.indicators import atr as compute_atr
+    from market_lab.core.indicators import ema, rsi
+    from market_lab.core.structure import analyze_structure, current_bias
+
+    from .chart_service import _fetch_ohlcv_with_timeout
+
+    out = ["timeframe ladder (bias / RSI / ATR% / last structure event):"]
+    for ktype, lookback in _RESEARCH_LADDER:
+        try:
+            df = _fetch_ohlcv_with_timeout(symbol, ktype, lookback)
+            if df is None or df.empty:
+                out.append(f"  {ktype:6s} no data")
+                continue
+            df.columns = [str(c).lower() for c in df.columns]
+            last = float(df["close"].iloc[-1])
+            r = rsi(df["close"]).iloc[-1]
+            a = compute_atr(df).iloc[-1]
+            e10, e30 = ema(df["close"], 10).iloc[-1], ema(df["close"], 30).iloc[-1]
+            _, events = analyze_structure(df, lookback=3)
+            bias = current_bias(events) or "unclear"
+            evt = f"{events[-1].label}({events[-1].direction})" if events else "none"
+            out.append(
+                f"  {ktype:6s} close {last:.4f}  bias {bias:8s} EMA{'10>30' if e10 > e30 else '10<30'}"
+                f"  RSI {r:.0f}  ATR {a / last * 100:.2f}%  last {evt}"
+            )
+        except Exception:
+            logger.exception("research ladder: %s %s failed", symbol, ktype)
+            out.append(f"  {ktype:6s} unavailable")
+
+    _ladder_cache[symbol] = (time.monotonic(), out)
+    if len(_ladder_cache) > 32:
+        oldest = min(_ladder_cache, key=lambda k: _ladder_cache[k][0])
+        del _ladder_cache[oldest]
+    return out
+
+
+def _edges(symbol: str) -> list[str]:
+    """What the probability sweep measured for this ticker.
+
+    Read straight from probabilities.db rather than re-running anything: the
+    sweep is the artefact, and re-measuring here would take minutes and could
+    disagree with the matrices on disk.
+    """
+    from market_lab.probabilities.db import ProbabilityDB
+    from market_lab.probabilities.measure import MIN_MEANINGFUL_SAMPLE
+
+    out: list[str] = []
+    for horizon in ("swing", "intraday"):
+        try:
+            df = ProbabilityDB().latest_per_ticker_setup(horizon=horizon)
+        except Exception:
+            logger.exception("research edges: db read failed")
+            return ["measured setup edges: unavailable"]
+        if df.empty or "ticker" not in df:
+            continue
+        rows = df[df["ticker"].str.upper() == symbol.upper()]
+        rows = rows[rows["entered"] > 0].sort_values("win_rate_lb", ascending=False).head(5)
+        if rows.empty:
+            continue
+        out.append(f"measured setups on {symbol} -- {horizon} (Wilson lower bound, ranked):")
+        for _, r in rows.iterrows():
+            thin = "  <-- too few trades to read as a rate" if r["entered"] < MIN_MEANINGFUL_SAMPLE else ""
+            out.append(
+                f"  {r['setup']:26s} n={int(r['entered']):3d} win {r['win_rate']:.0%}"
+                f" lb {r['win_rate_lb']:.0%} avgR {r['avg_r']:+.2f}{thin}"
+            )
+    if not out:
+        out.append(
+            f"no probability-sweep rows for {symbol} -- run "
+            "scripts/run_probability_sweep.py to measure it"
+        )
+    return out
+
+
+def _news(symbol: str, *, days: int = 14, limit: int = 6) -> list[str]:
+    """Recent headlines, via the same connector the moomoo news skills use.
+
+    The connector talks to moomoo's news endpoint over the public internet and
+    is the flakiest thing in this context -- it times out often enough that a
+    failure has to read as "no news", not as a broken answer.
+    """
+    import datetime as dt
+
+    from market_lab.data.news_client import MoomooConnector
+    from market_lab.data.router import run_with_timeout
+
+    end = dt.date.today()
+    start = end - dt.timedelta(days=days)
+
+    def _fetch():
+        # Construction is INSIDE the budget on purpose: MoomooConnector's
+        # __init__ probes the endpoint (`self.is_available = self._check_api()`),
+        # so building it costs ~10s on its own when the service is down.
+        # Timing only the fetch left the real cost outside the clock.
+        connector = MoomooConnector()
+        if not connector.is_available:
+            return None  # distinct from "returned nothing"
+        return connector.fetch_news(symbol, start.isoformat(), end.isoformat(), size=limit * 3)
+
+    # Hard budget. The connector retries each news type with its own 8-10s
+    # timeouts, so an unreachable endpoint costs ~30s -- long enough to make
+    # every research question feel broken, for the least important of the
+    # three blocks.
+    try:
+        items = run_with_timeout(_fetch, timeout_seconds=_NEWS_BUDGET_SECONDS)
+    except Exception as exc:
+        logger.warning("research news failed for %s: %s", symbol, exc)
+        return ["news: the moomoo news service did not respond -- unknown, not absent"]
+
+    # The connector swallows connection errors and returns an empty list, so
+    # "no items" alone must not be reported as "no news" -- that would have
+    # Claude assert a quiet news week when the endpoint is simply unreachable.
+    if items is None:
+        return ["news: the moomoo news service is unreachable -- unknown, not absent"]
+    if not items:
+        return [f"news: nothing published for {symbol} in the last {days} days"]
+
+    out = [f"recent news ({len(items)} items in {days} days, newest first):"]
+    for item in items[:limit]:
+        when = str(getattr(item, "publish_time", "") or "")[:16]
+        out.append(f"  [{when}] {(getattr(item, 'title', '') or '')[:140]}")
+    return out
+
+
+def _cloud(symbol: str) -> list[str]:
+    """What the coverage is *about*, from the cached word cloud.
+
+    Cache-only: rebuilding reaches the same flaky endpoint `_news` already
+    budgets for, and a term cloud is never worth making a question wait. If
+    nothing is cached, the block simply says so.
+    """
+    from market_lab.data.word_cloud import archive_size, cached_word_cloud
+
+    out: list[str] = []
+    for period in ("daily", "weekly"):
+        cloud = cached_word_cloud(symbol, period)
+        if cloud is None or not cloud.terms:
+            continue
+        terms = ", ".join(f"{t.term}({t.count})" for t in cloud.terms[:12])
+        out.append(f"word cloud {period} ({cloud.documents} items {cloud.start}..{cloud.end}): {terms}")
+    if not out:
+        n = archive_size(symbol)
+        out.append(
+            f"word cloud: nothing cached yet ({n} items archived) -- "
+            "GET /api/wordcloud?refresh=true builds it"
+        )
+    return out
+
+
+def _daily_profile(symbol: str) -> list[str]:
+    """Volume profile on the daily frame -- the rung people mean by "value"."""
+    from .chart_service import _fetch_ohlcv_with_timeout
+
+    try:
+        df = _fetch_ohlcv_with_timeout(symbol, "daily", 380)
+        if df is None or df.empty:
+            return []
+        df.columns = [str(c).lower() for c in df.columns]
+        return _profile_lines(df, float(df["close"].iloc[-1]), label=" (daily, 380d)")
+    except Exception:
+        logger.exception("research: daily volume profile failed for %s", symbol)
+        return ["volume profile: unavailable"]
+
+
+# Daily and 4h, not daily alone. Lesson 12 says truncations are more
+# frequent on lower timeframes, so a daily-only view would systematically
+# under-report the thing the count is there to catch -- and two rungs that
+# disagree is itself the answer to most wave questions.
+_WAVE_RUNGS = (("daily", 730), ("4h", 180))
+
+
+def _waves(symbol: str) -> list[str]:
+    """The Elliott count on each of two rungs."""
+    from market_lab.core.structure import find_swings
+
+    from .chart_service import _fetch_ohlcv_with_timeout
+
+    out: list[str] = []
+    for ktype, lookback in _WAVE_RUNGS:
+        try:
+            df = _fetch_ohlcv_with_timeout(symbol, ktype, lookback)
+            if df is None or df.empty:
+                continue
+            df.columns = [str(c).lower() for c in df.columns]
+            out.extend(_wave_lines(df, find_swings(df, lookback=3), label=f" ({ktype})"))
+        except Exception:
+            logger.exception("research: wave count %s %s failed", symbol, ktype)
+            out.append(f"Elliott count ({ktype}): unavailable")
+    return out
+
+
+def _combos(symbol: str) -> list[str]:
+    """SFP-at-liquidity combos on the daily frame."""
+    from market_lab.core.structure import find_swings
+
+    from .chart_service import _fetch_ohlcv_with_timeout
+
+    try:
+        df = _fetch_ohlcv_with_timeout(symbol, "daily", 730)
+        if df is None or df.empty:
+            return []
+        df.columns = [str(c).lower() for c in df.columns]
+        return _combo_lines(df, find_swings(df, lookback=3), label=" (daily)")
+    except Exception:
+        logger.exception("research: sfp/liquidity combos failed for %s", symbol)
+        return ["SFP at liquidity: unavailable"]
+
+
+def _research(symbol: str) -> list[str]:
+    """The Analysis page's wider context: ladder, waves, combos, profile,
+    edges, news, cloud."""
+    return (
+        _ladder(symbol) + [""]
+        + _waves(symbol) + [""]
+        + _combos(symbol) + [""]
+        + _daily_profile(symbol) + [""]
+        + _edges(symbol) + [""]
+        + _news(symbol) + [""]
+        + _cloud(symbol)
+    )
+
+
+def _prompt(req: AskRequest) -> str:
+    """The user's question, prefixed with what they're looking at."""
+    if req.mode == "research":
+        if not req.symbol:
+            return (
+                "CONTEXT: no ticker set -- the user hasn't named one yet, so no "
+                f"measurements were gathered.\n\n{req.question}"
+            )
+        try:
+            gathered = _research(req.symbol)
+        except Exception as exc:
+            logger.exception("research context failed for %s", req.symbol)
+            gathered = [f"(context unavailable: {type(exc).__name__})"]
+        return (
+            f"CONTEXT (research on {req.symbol}, gathered by market_lab)\n"
+            + "\n".join(gathered)
+            + f"\n\n{req.question}"
+        )
+
+    if not req.symbol:
+        return req.question
+
+    lines = [f"symbol: {req.symbol}", f"timeframe: {req.ktype or 'daily'}"]
+    if req.lookback_days:
+        lines.append(f"lookback: {req.lookback_days} days")
+    if req.indicators:
+        # Truncated: a card can carry 25+ indicators and the full list buries
+        # the question without telling Claude much it can't re-derive.
+        shown = ", ".join(req.indicators[:12])
+        if len(req.indicators) > 12:
+            shown += f", and {len(req.indicators) - 12} more"
+        lines.append(f"indicators drawn: {shown}")
+
+    block = "CONTEXT (the chart on screen)\n" + "\n".join(lines)
+
+    try:
+        measured = _measured(req.symbol, req.ktype or "daily", req.lookback_days or 380)
+        block += "\n\nMEASURED (computed by market_lab, treat as ground truth)\n" + "\n".join(measured)
+    except Exception as exc:
+        logger.exception("claude digest failed for %s", req.symbol)
+        block += f"\n\nMEASURED: unavailable ({type(exc).__name__})"
+
+    return f"{block}\n\n{req.question}"
+
+
+def _sse(events: Iterator[dict]) -> Iterator[str]:
+    for event in events:
+        yield f"data: {json.dumps(event)}\n\n"
+
+
+@router.get("/status")
+def status() -> dict:
+    return bridge.status()
+
+
+@router.post("/ask")
+def ask(req: AskRequest) -> StreamingResponse:
+    if not cli_available():
+        raise HTTPException(
+            status_code=503,
+            detail="the `claude` CLI is not on PATH -- install Claude Code to use this panel",
+        )
+
+    def stream() -> Iterator[str]:
+        try:
+            yield from _sse(bridge.ask(_prompt(req), session_id=req.session_id, mode=req.mode))
+        except ClaudeUnavailableError as exc:
+            yield f"data: {json.dumps({'type': 'error', 'error': str(exc)})}\n\n"
+
+    return StreamingResponse(
+        stream(),
+        media_type="text/event-stream",
+        # nginx and friends buffer SSE into uselessness without this.
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.post("/reset")
+def reset(session_id: str) -> dict:
+    """End a conversation and free its subprocess."""
+    bridge.reset(session_id)
+    return {"ok": True}

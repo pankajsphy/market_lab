@@ -35,8 +35,28 @@ from market_lab.strategies.generic.price_action import (
 )
 from market_lab.strategies.generic.volatility import BollingerDirectedConfig, BollingerDirectedStrategy
 from market_lab.strategies.generic.volatility import DoubleBollingerConfig, DoubleBollingerStrategy
+from market_lab.strategies.setups.intraday import (
+    initial_balance_failure,
+    intraday_fvg_retest,
+    opening_range_break_retest,
+    prior_day_level_reaction,
+    session_vwap_reclaim,
+    vwap_band_fade,
+)
+from market_lab.strategies.setups.swing import (
+    breaker_block_retest,
+    liquidity_sweep_reversal,
+    order_block_retest,
+    sfp_liquidity_combo,
+    smc_order_block,
+    sr_map_flip_retest,
+    sr_map_reaction,
+    unicorn,
+    value_area_edge_fade,
+)
 from market_lab.strategies.vp_playbook.setups import (
     fair_value_gap,
+    price_action,
     rejection,
     trend,
     volume_accumulation,
@@ -145,38 +165,49 @@ class SetupDefinition:
     detect_fn: Callable[..., list]
     family: str
     notes: str
+    # Which `market_lab.horizons` keys this setup is meant to be measured on.
+    # Session-anchored setups return [] on daily bars, and a daily-structure
+    # setup measured on 5-minute bars answers a question nobody asked -- so
+    # the sweep reads this rather than running every setup on every horizon.
+    horizons: tuple[str, ...] = ("swing",)
 
 
 # Mirrors `scanning.scanner.DEFAULT_SETUPS` (volume_accumulation/trend/
-# rejection) plus fair_value_gap -- vp_playbook's Price Action confirmation
-# strategies (sr_flip, open_drive, ab_cd, ...) and the Reversal-on-fail
-# wrapper are compositional helpers over these, not standalone setups, so
-# they're not listed as their own registry entries either (same line
-# `scanner.py` itself already draws).
+# rejection) plus fair_value_gap -- vp_playbook's remaining Price Action
+# confirmation strategies (ab_cd, session_open, daily_open, ...) and the
+# Reversal-on-fail wrapper are compositional helpers over these, not
+# standalone setups, so they're not listed as their own registry entries
+# (same line `scanner.py` itself already draws). `open_drive` and `sr_flip`
+# are the exceptions: both detect their own levels, so both are registered
+# as-is.
 SETUP_REGISTRY: dict[str, SetupDefinition] = {
     "volume_accumulation": SetupDefinition(
         name="Volume Accumulation",
         detect_fn=volume_accumulation.detect,
         family="vp_playbook",
         notes="Rotation-then-breakout, priced at the rotation's Volume Profile POC.",
+        horizons=("intraday", "swing", "position"),
     ),
     "trend": SetupDefinition(
         name="Trend",
         detect_fn=trend.detect,
         family="vp_playbook",
         notes="Same rotation-then-breakout shape as Volume Accumulation, but only when it continues an existing trend.",
+        horizons=("intraday", "swing", "position"),
     ),
     "rejection": SetupDefinition(
         name="Rejection",
         detect_fn=rejection.detect,
         family="vp_playbook",
         notes="Strong swing rejection, priced at the rejection window's Volume Profile POC.",
+        horizons=("intraday", "swing", "position"),
     ),
     "fair_value_gap": SetupDefinition(
         name="Fair Value Gap",
         detect_fn=fair_value_gap.detect,
         family="vp_playbook",
         notes="3-candle imbalance traded from its starting edge; meant to be combined with the other setups via add_confluences.",
+        horizons=("intraday", "swing", "position"),
     ),
     "volume_weighted_order_block": SetupDefinition(
         name="Volume-Weighted Order Block",
@@ -187,6 +218,147 @@ SETUP_REGISTRY: dict[str, SetupDefinition] = {
             "strength; ported from the TradingView indicator 'Volume-Weighted Order Block Zones' "
             "[BigBeluga]. Opt-in like fair_value_gap -- not in scanning.scanner.DEFAULT_SETUPS."
         ),
+        horizons=("intraday", "swing", "position"),
+    ),
+    # --- library/swing: structure and profile setups, most natural on daily
+    # bars but measurable intraday too (see SetupDefinition.horizons).
+    "order_block_retest": SetupDefinition(
+        name="Order Block Retest",
+        detect_fn=order_block_retest.detect,
+        family="library",
+        notes="Last opposite-coloured candle before a BOS/ChoCH, traded on the return to its near edge.",
+        horizons=("intraday", "swing", "position"),
+    ),
+    "breaker_block_retest": SetupDefinition(
+        name="Breaker Block Retest",
+        detect_fn=breaker_block_retest.detect,
+        family="library",
+        notes="An order block price closed through, flipped in polarity and traded from its near edge.",
+        horizons=("intraday", "swing", "position"),
+    ),
+    "unicorn": SetupDefinition(
+        name="Unicorn",
+        detect_fn=unicorn.detect,
+        family="library",
+        notes="Same-bias Breaker Block and Fair Value Gap whose ranges overlap; priced at the overlap's near edge.",
+        horizons=("intraday", "swing", "position"),
+    ),
+    "liquidity_sweep_reversal": SetupDefinition(
+        name="Liquidity Sweep Reversal",
+        detect_fn=liquidity_sweep_reversal.detect,
+        family="library",
+        notes="A resting liquidity pool wicked through and rejected, traded back against the sweep.",
+        horizons=("intraday", "swing", "position"),
+    ),
+    "sfp_liquidity_combo": SetupDefinition(
+        name="SFP at Liquidity",
+        detect_fn=sfp_liquidity_combo.detect,
+        family="library",
+        notes=(
+            "A Swing Failure Pattern at an unswept liquidity pool, confirmed by the next bar and "
+            "aligned with the trend one timeframe up -- BigBeluga Market Concepts lesson 13. "
+            "liquidity_sweep_reversal is the deliberate baseline: the bare combo is ~90% the same "
+            "trades, so the confirmation and trend rules are what this has to be earning its keep on. "
+            "Measured, it does not -- the baseline wins on both horizons (see "
+            "docs/market_concepts_gap_analysis.md); registered so the claim stays measurable."
+        ),
+        horizons=("intraday", "swing"),
+    ),
+    "smc_order_block": SetupDefinition(
+        name="SMC Order Block",
+        detect_fn=smc_order_block.detect,
+        family="library",
+        notes=(
+            "LuxAlgo-style order block (the impulse leg's most extreme parsed candle) -- an independent "
+            "second opinion on order_block_retest, which anchors to the last opposite candle instead."
+        ),
+        horizons=("intraday", "swing", "position"),
+    ),
+    "value_area_edge_fade": SetupDefinition(
+        name="Value Area Edge Fade",
+        detect_fn=value_area_edge_fade.detect,
+        family="library",
+        notes="VAH/VAL faded back toward the POC, gated to balanced (D-shaped) rolling profiles.",
+        horizons=("intraday", "swing", "position"),
+    ),
+    # --- library/intraday: session-anchored. These return [] on daily bars.
+    "opening_range_break_retest": SetupDefinition(
+        name="Opening Range Break Retest",
+        detect_fn=opening_range_break_retest.detect,
+        family="library",
+        notes="The session's opening range breaks, and the broken edge is traded on the retest.",
+        horizons=("scalp", "intraday"),
+    ),
+    "vwap_band_fade": SetupDefinition(
+        name="VWAP Band Fade",
+        detect_fn=vwap_band_fade.detect,
+        family="library",
+        notes="A close outside the session VWAP's standard-deviation band, faded back toward VWAP.",
+        horizons=("scalp", "intraday"),
+    ),
+    "session_vwap_reclaim": SetupDefinition(
+        name="Session VWAP Reclaim",
+        detect_fn=session_vwap_reclaim.detect,
+        family="library",
+        notes="Price closes back across session VWAP after holding the other side, traded on the retest of VWAP.",
+        horizons=("scalp", "intraday"),
+    ),
+    "prior_day_level_reaction": SetupDefinition(
+        name="Prior Day Level Reaction",
+        detect_fn=prior_day_level_reaction.detect,
+        family="library",
+        notes="Yesterday's high as resistance and low as support, live from each session's open.",
+        horizons=("scalp", "intraday"),
+    ),
+    "intraday_fvg_retest": SetupDefinition(
+        name="Intraday FVG Retest",
+        detect_fn=intraday_fvg_retest.detect,
+        family="library",
+        notes="Fair Value Gaps whose three candles fall inside one session, excluding the overnight gap.",
+        horizons=("scalp", "intraday"),
+    ),
+    "initial_balance_failure": SetupDefinition(
+        name="Initial Balance Failure",
+        detect_fn=initial_balance_failure.detect,
+        family="library",
+        notes="Price probes outside the first hour's range and closes back inside; the failed edge is faded.",
+        horizons=("scalp", "intraday"),
+    ),
+    "sr_map_reaction": SetupDefinition(
+        name="S/R Map Reaction",
+        detect_fn=sr_map_reaction.detect,
+        family="library",
+        notes="Decisive rejection at a multi-timeframe S/R zone that had already been tested twice (BigBeluga lesson 14).",
+        horizons=("intraday", "swing"),
+    ),
+    "sr_map_flip_retest": SetupDefinition(
+        name="S/R Map Flip Retest",
+        detect_fn=sr_map_flip_retest.detect,
+        family="library",
+        notes="A tested zone that broke and is now being retested from its new side -- the lesson's role reversal.",
+        horizons=("intraday", "swing"),
+    ),
+    "sr_flip": SetupDefinition(
+        name="S/R Flip",
+        detect_fn=price_action.sr_flip,
+        family="vp_playbook",
+        notes=(
+            "Role reversal off a single strong swing, with no clustering, multi-touch gate or ranking. "
+            "Registered as the deliberate baseline for sr_map_flip_retest: if the ranked multi-touch "
+            "version cannot beat this, the extra machinery is not earning its keep."
+        ),
+        horizons=("intraday", "swing"),
+    ),
+    "open_drive": SetupDefinition(
+        name="Open Drive",
+        detect_fn=price_action.open_drive,
+        family="vp_playbook",
+        notes=(
+            "A one-sided push straight from the session open, traded back to the session's opening price. "
+            "Already implemented as a vp_playbook Price Action confirmation strategy and registered here "
+            "as-is -- it detects its own levels, so it is a setup in its own right on intraday data."
+        ),
+        horizons=("scalp", "intraday"),
     ),
 }
 

@@ -1,4 +1,4 @@
-# Market Concepts (Lessons 1-12) — Gap Analysis & Implementation Plan for market_lab
+# Market Concepts (Lessons 1-14) — Gap Analysis & Implementation Plan for market_lab
 
 **Status: all 6 gaps below are now implemented** (`core/structure.py`,
 `core/pd_array.py`, `core/plotly_charts.py`, `dashboard_api/`) and covered
@@ -30,9 +30,75 @@ detectors, then plans the work needed to close the real gaps.
 | 10 | Order Blocks + FVG Confluence | **Implemented** | `core/pd_array.py::find_zone_confluence(order_blocks, fvgs, kind="ob_fvg")` |
 | 11 | Swing Failure Patterns (SFP) | **Implemented** | `core/structure.py::find_swing_failure_patterns` |
 | 12 | Buyside & Sellside Liquidity | **Implemented** | `core/liquidity.py::find_liquidity_levels` |
+| 13 | SFP + Liquidity Combo | **Implemented** | `core/sfp_liquidity.py` + the `sfp_liquidity_combo` setup |
+| 14 | Building A Solid S/R Map | **Implemented** | `core/sr_map.py` + two setups (see Gap 7) |
 
 All 6 gaps (**2, 3, 8, 10, 11, 12**) are now closed. Lesson 4 remains
 judged close enough not to need new code (see below).
+
+**Lesson 13 (Gap 8)** closes the last hole in the series. Two findings from
+building it are worth keeping, because both were measured rather than
+assumed:
+
+- **The bare combo is ~90% the same trades as the existing
+  `liquidity_sweep_reversal` setup** — across the watchlist, 317 of 351
+  wick-swept daily pools also register as SFPs (intraday: 255 of 291). So
+  the registered setup is the lesson's *full* rule (next-bar confirmation,
+  which cuts 317 → 124, plus higher-timeframe agreement), not its headline;
+  registering the bare join would have added a duplicate column to the
+  probability table rather than a second piece of evidence.
+  `liquidity_sweep_reversal` is its deliberate baseline.
+- **The "highest conviction" triple tier needed a liveness test to mean
+  anything.** `find_fair_value_gaps` yields 157-230 gaps on a 506-bar daily
+  frame, so on containment alone 71% of combos scored "triple". Requiring
+  the zone to be unmitigated at the sweep *and* to overlap the swept wick's
+  path — the territory the sweep actually traded through — leaves 10.6%.
+  Requiring it to contain the swept level itself instead leaves 0.6%, since
+  a zone at a swing extreme is nearly always mitigated by the time price
+  returns to sweep it.
+
+**Measured, and the answer is not the flattering one.** Full watchlist
+sweep (63 tickers, `--setups sfp_liquidity_combo,liquidity_sweep_reversal`,
+raw variant, 1 ATR stop / 1 ATR target), ranked on the Wilson lower bound as
+`probabilities.matrix.rank_setups` does:
+
+| horizon | setup | tickers | filled | win rate | **win_rate_lb** | avg R |
+|---|---|---|---|---|---|---|
+| swing | `liquidity_sweep_reversal` | 63 | 297 | 51.2% | **0.455** | +0.023 |
+| swing | `sfp_liquidity_combo` | 31 | 42 | 45.2% | **0.312** | -0.084 |
+| intraday | `liquidity_sweep_reversal` | 61 | 228 | 58.8% | **0.523** | +0.162 |
+| intraday | `sfp_liquidity_combo` | 17 | 21 | 52.4% | **0.324** | +0.017 |
+
+**The combo does not beat its baseline on either horizon.** Requiring an SFP
+to agree, then next-bar confirmation, then higher-timeframe alignment cuts
+297 filled trades to 42 (and 228 to 21) and lowers the win rate rather than
+raising it. On this watchlist, with this exit, Lesson 13's extra machinery is
+not earning its keep.
+
+Three things that comparison does *not* settle, stated so the row is not
+over-read in either direction:
+- **Both samples are thin** by this repo's own rule (`MIN_MEANINGFUL_SAMPLE
+  = 10` per ticker; 42 and 21 pooled filled trades is a weak basis for
+  declaring a difference, and the two lower bounds are not far apart).
+- **The exit is not the lesson's.** See the limitation below: this measures
+  the lesson's *entry* against a generic 1 ATR / 1 ATR exit, while the lesson
+  specifies a stop beyond the sweep wick and a structural target. A setup
+  chosen for "faster and more decisive" reactions is exactly the kind that a
+  fixed symmetric target could misprice.
+- **The HTF filter is doing most of the cutting**, and it is in tension with
+  the setup's own nature: fading a sweep is often a counter-trend act. That
+  is the lesson's instruction, not a bug, but it is why the sample collapses.
+
+The detector and overlay are kept regardless -- the lesson's claim is now
+*measurable* rather than assumed, which is the point of implementing it, and
+the chart overlay is useful whatever the sweep says.
+
+**Known limitation, deliberate:** what is measured is the lesson's *entry*,
+not its exit. The lesson puts the stop beyond the sweep wick and the target
+at opposing structure, but `TradeLevel` carries no stop or target — the
+backtest engine derives both as ATR multiples off the fill, hardwired
+through `measure_setup`. The wick extreme travels in `metadata` so the
+number is there when a stop/target seam exists.
 
 ---
 
@@ -379,3 +445,108 @@ done — consistent with how every other feature this session was delivered.
 (actual P&L simulation of aggressive vs conservative fills) or stay
 chart-annotation-only for now — that's a meaningfully bigger scope increase
 than the other four gaps.
+
+---
+
+## Gap 7 — A ranked, pruned S/R map (Lesson 14)
+
+**What was missing:** nothing in the repo answered "which handful of
+horizontal prices actually matter here, ranked". `core/trendlines.py` fits
+*sloped* lines; `core/liquidity.py` (Lesson 12) marks extremes price has
+**not** yet taken; `core/pd_array.py` zones are anchored to a specific
+candle. The lesson's contribution is the opposite selection rule — a level
+matters *because* it has been tested repeatedly — plus a ranking and a hard
+budget.
+
+**Implemented** in `core/sr_map.py`: `find_sr_levels` per timeframe,
+`build_sr_map` for the Daily → 4H → chart hierarchy with the lesson's own
+2-4 / 2-3 / relevant-only quotas capped at ~8 levels. `dashboard_api`
+fetches the Daily and 4H tiers separately and projects them onto the chart;
+setups get the same hierarchy by resampling their own frame
+(`frames_from_single`), since a detector is handed one frame and cannot fetch.
+
+| Lesson trait | Where it lives |
+|---|---|
+| Multiple tests | the `min_tests` gate + `components["tests"]` |
+| Decisive reactions | `SRTest.decisive` via `scanning.structure_ext.classify_swing_strength`, plus `reaction_atr` |
+| Higher-timeframe visibility | the tier a level came from, plus `SRLevel.absorbed` |
+| Confluence (prior swing) | `swing_count > 1` |
+| Confluence (round number) | `round_number` — label only, **not scored** |
+| Age | `components["age"]` |
+| Volume | `components["volume"]` |
+| Role reversal | `flipped` / `flip_date` / `role` |
+| Remove obsolete levels | dropped when the last visit is a break |
+| Zones not lines | `low` / `high` |
+| ~8 lines, not dozens | quotas + `max_levels` |
+
+**Deliberately deferred, with reasons:**
+
+- **"An old range boundary" confluence.** The repo has no range-boundary
+  detector; `compute_dealing_range` and the premium/discount zones model a
+  different notion. Prior-swing confluence is already the clustering input.
+- **Round numbers as a score component.** Carried as a flag and shown in the
+  label. The "decade step" is an arbitrary choice that would systematically
+  favour certain price ranges; cheap to promote later if it earns it against
+  real data.
+- **"Only levels relevant to your current setup" (build step 3).** A chart
+  overlay has no idea what the reader is trading, so this is approximated as
+  proximity to the last close. An approximation, not a match.
+- **Untested flips** (broken resistance not yet retested). A real trade idea,
+  but with zero post-break evidence it cannot compete for an 8-level budget,
+  so the obsolescence rule drops it. On purpose, not by oversight.
+- **HTF visibility as a *scored* trait.** It is structural — the tier and
+  `absorbed` — and scoring it would double-count the quota system.
+- **Human curation.** The lesson's map is drawn by someone who knows which
+  levels the market is watching. Any mechanical version over-marks;
+  `max_levels` is a mitigation, not a solution. The honest claim is "a
+  defensible starting map you then prune", not "the map".
+- **Volume-less symbols** (indices, some feeds) score `volume` at a neutral
+  0.5 rather than 0.0, so the score is a three-trait average in disguise
+  there — scoring a *missing* metric as a *failing* one would be an artefact
+  of the feed.
+
+**On "decision points, not entry triggers".** The lesson is explicit that
+levels are not entry signals, and the overlay respects that. Two setups
+(`sr_map_reaction`, `sr_map_flip_retest`) were nonetheless added on request,
+built on the lesson's one execution instruction — "trade the reactions, not
+the touches". The entry rule is therefore market_lab's, not the lesson's,
+and `scripts/run_probability_sweep.py` is what decides whether it holds up.
+The pre-existing `sr_flip` (single strong swing, no clustering or ranking)
+was registered alongside them as the baseline: if the ranked multi-touch
+version cannot beat it, the extra machinery is not earning its keep.
+
+**A structural caveat on sample size.** Pruning to ~8 levels per chart is the
+point of the lesson, but it also means few trade opportunities per ticker —
+per-ticker samples land well under `MIN_MEANINGFUL_SAMPLE`. These setups can
+only be judged across the whole watchlist, which is what the sweep is for.
+
+### First measured result (2026-09-01, 63-ticker watchlist, raw variant)
+
+| horizon | setup | tickers | trades | median/ticker | win rate | Wilson LB | avg R |
+|---|---|---|---:|---:|---:|---:|---:|
+| intraday | `sr_map_reaction` | 49 | 133 | 2 | 70.7% | **62.4%** | +0.41 |
+| intraday | `sr_map_flip_retest` | 58 | 254 | 4 | 67.7% | **61.7%** | +0.35 |
+| intraday | `sr_flip` (baseline) | 63 | 2217 | 38 | 51.7% | 49.6% | +0.03 |
+| swing | `sr_map_flip_retest` | 61 | 353 | 5 | 52.7% | 47.5% | +0.06 |
+| swing | `sr_flip` (baseline) | 63 | 570 | 9 | 51.2% | 47.1% | +0.02 |
+| swing | `sr_map_reaction` | 56 | 253 | 4 | 51.8% | 45.6% | +0.03 |
+
+**Swing: no edge.** All three sit at a coin flip, and the ranked multi-touch
+versions do not separate from the single-swing baseline. On this evidence the
+lesson's extra machinery earns nothing on daily bars.
+
+**Intraday: promising, but not yet a claim.** Both new setups clearly out-rank
+the baseline (62% vs 50% Wilson LB, +0.41R vs +0.03R). But note the
+`median/ticker` column: 2 and 4 trades per ticker is exactly the sample shape
+`probabilities/matrix.py` documents as a selection effect -- "setups that fire
+rarely, on the few charts where they fire at all, are the ones a pooled win
+rate flatters most decisively". The two setups sitting above them
+(`smc_order_block`, `volume_weighted_order_block`) have the same shape, and
+that module's docstring cites their 94% pooled swing rate as the worked
+example of the artefact. So the honest reading is "the same bucket as the
+known-flattering setups", not "an edge" -- it needs either more history or a
+lower `min_tests` to fire often enough to be judged.
+
+That thinness is structural, not a bug: pruning to ~8 levels is the point of
+the lesson, so few opportunities per ticker is the intended behaviour. It just
+means these two setups will always be slow to accumulate evidence.

@@ -19,10 +19,21 @@ src/market_lab/
 │                       (POC/VAH/VAL), trading sessions, and candlestick/
 │                       pivot-point patterns (core/patterns/)
 ├── data/               unified data access: MoomooClient (Futu/Moomoo
-│                       OpenD -- US/HK/SH/SZ on this account), yfinance
-│                       (everything else, e.g. ASX), a resilient multi-
-│                       provider quote fetcher, a news-sentiment client, and
-│                       one get_ohlcv() router that picks the right source
+│                       OpenD -- US/HK/SH/SZ on this account), moomoo_extras
+│                       (K-line quota, watchlist groups, market state,
+│                       capital flow), yfinance (everything else, e.g. ASX),
+│                       a resilient multi-provider quote fetcher, a news +
+│                       community sentiment client, and one get_ohlcv()
+│                       router that picks the right source
+├── horizons.py         what "intraday" and "swing" mean -- ktype, lookback,
+│                       hold limits, flat-by-the-close -- read by everything
+│                       that measures, so a stored result says which question
+│                       it answers
+├── watchlist.py        config/watchlist.csv, the probability sweep's universe
+├── probabilities/      measure.py (one setup + one ticker + one horizon ->
+│                       one measured row, with a Wilson lower bound),
+│                       adapters.py (the generic strategies read into the same
+│                       shape), db.py, matrix.py
 ├── strategies/         two sibling trading-logic families, deliberately
 │                       NOT force-unified (see "Two strategy families" below):
 │   ├── core/           generic Strategy/StrategyConfig + BacktestEngine
@@ -33,9 +44,18 @@ src/market_lab/
 │   ├── registry.py     STRATEGY_REGISTRY (generic) + SETUP_REGISTRY
 │   │                   (vp_playbook) + list_all_trading_logic() -- one
 │   │                   discovery surface across both families
-│   └── vp_playbook/    TradeLevel-based setups (volume_accumulation, trend,
-│                       rejection, reversal, price_action, fair_value_gap)
-│                       + their own bar-by-bar backtest engine
+│   ├── vp_playbook/    TradeLevel-based setups (volume_accumulation, trend,
+│   │                   rejection, reversal, price_action, fair_value_gap)
+│   │                   + their own bar-by-bar backtest engine
+│   ├── trade_level.py  the TradeLevel contract every setup family shares
+│   └── setups/         swing/ (order block, breaker, unicorn, liquidity
+│                       sweep, SFP-at-liquidity, S/R map, SMC order block,
+│                       value-area fade) and
+│                       intraday/ (opening range, VWAP band, VWAP reclaim,
+│                       prior-day levels, intraday FVG, initial balance),
+│                       plus filters.py -- the context gates that turn a
+│                       setup into a high-probability setup, measured rather
+│                       than asserted
 ├── scanning/           the vp_playbook-specific layer on top of setups:
 │                       scanner (live/replay level scanning), risk (SL/PT/
 │                       position sizing), profile_shapes (D/P/b/Thin),
@@ -43,9 +63,6 @@ src/market_lab/
 ├── asx/                ASX research pipeline: significant-move detection,
 │                       ML model training, trade exploration/visualization
 ├── portfolio/           SQLite position tracker + anomaly-detection wrapper
-├── anomaly_skills/      moomoo/futu unusual-activity skills (capital/
-│                       derivatives/technical) + 3 rescued search-skill
-│                       templates (comment-sentiment/news-search/stock-digest)
 ├── screener/            weekend NASDAQ+ASX stock screener (fundamentals
 │                       filter, rule-based score, trade plan) + its
 │                       Streamlit UI (screener/ui/app.py)
@@ -62,9 +79,12 @@ docs/           ARCHITECTURE.md, STRATEGIES.md, and the trading_strategies
 frontend/       React + TypeScript indicator-explorer dashboard (Vite,
                 react-plotly.js) -- talks to dashboard_api/, not a Python
                 package so it lives outside src/
-.claude/skills/ multi-timeframe-volume-profile -- a Claude Code skill that
-                calls this library directly (rewritten in Phase 6 to stop
-                carrying its own from-scratch copy of core/ logic)
+.claude/skills/ ticker-analysis and setup-backtest (both call this library
+                directly), multi-timeframe-volume-profile, and the six moomoo
+                vendor skills -- three news/community search skills needing
+                only HTTPS, and three unusual-activity skills needing OpenD.
+                The moomoo ones previously sat under src/ where Claude could
+                not load them.
 ```
 
 ## Setup
@@ -78,6 +98,13 @@ uv run pytest
 ## Usage
 
 ```bash
+# measure every setup on the watchlist, per horizon, into probabilities.db
+uv run python scripts/run_probability_sweep.py --horizons swing,intraday
+
+# one setup on one ticker, with the levels still live and their prices
+uv run python .claude/skills/setup-backtest/scripts/backtest_setup.py AAPL unicorn
+uv run python .claude/skills/setup-backtest/scripts/backtest_setup.py AAPL vwap_band_fade --horizon intraday
+
 # scan a CSV for currently-active vp_playbook levels
 uv run vp-scan data/US_AAPL_daily.csv
 
@@ -115,12 +142,50 @@ Streamlit screener does) and hands the finished Plotly figure to React as
 JSON -- no indicator-rendering logic is duplicated in JavaScript.
 
 ```bash
+scripts/start_market_lab.sh            # OpenD + MCP server + backend + frontend
+scripts/start_market_lab.sh --status   # what's up, without changing anything
+scripts/start_market_lab.sh --stop     # stop the servers (OpenD is left alone)
+```
+
+One command brings up all four pieces -- the **moomoo OpenD gateway**, the
+backend, the Vite dev server, and the **moomoo MCP server**. Without OpenD
+the backend can't serve US/HK symbols at all (they route through the
+gateway; only AU/ASX falls back to yfinance) and every `/api/moomoo` route
+times out. The script is idempotent: each piece starts only if its port is
+free, so re-running it after one dies restarts just that one. Logs land in
+`scripts/outputs/logs/`.
+
+The MCP server runs over **streamable-http on :8765** rather than the usual
+stdio, so it is a real service this script can own and start *after* OpenD.
+Under stdio the MCP client spawns it, which means it inherits whatever the
+client saw at startup -- that is how a session ends up with a dead `moomoo`
+server after OpenD happened to be down at launch. The trade-off is that
+`.mcp.json` now points at a URL, and **a client cannot start a URL-based
+server itself**: run this script before Claude Code connects. To go back to
+the self-starting stdio arrangement, restore
+`scripts/outputs/logs/mcp.json.stdio-backup` over `.mcp.json`.
+
+Each service is started in its own session, so a Ctrl-C during startup --
+or anything that signals the launcher by process group -- leaves them
+running. `--stop` matches on the command name, so it still reaches them.
+
+OpenD is a GUI app, so the script can launch it and wait for its port but
+cannot log you in, and **trading stays locked until you press Unlock in the
+OpenD window** -- its GUI build has deprecated API unlocking. Read-only
+quotes and positions work without that.
+
+To run the pieces by hand instead:
+
+```bash
 # backend
 uv run uvicorn market_lab.dashboard_api.app:app --reload --port 8000
 
 # frontend (separate terminal)
 cd frontend && npm install && npm run dev   # http://localhost:5173
 ```
+
+Note Vite binds to IPv6 `[::1]` on some machines, so use `localhost:5173`
+rather than `127.0.0.1:5173`.
 
 No port conflicts with the Streamlit screener (default 8501), which is
 still the only place the per-ticker **trade plan** (entry/stop/target/R:R
@@ -156,3 +221,17 @@ Phase 5 entry for the reasoning.
 `moomoo_claude_demo`, `vp_playbook`, and `finance` (its migrated parts) are
 kept as-is for one verification cycle before being archived/removed — see
 `ARCHIVED.md` in each of those repos.
+
+## Moomoo MCP server
+
+`.mcp.json` registers the local `moomoo-api-mcp` checkout
+(`/Users/psharma/Documents/personal/moomoo-api-mcp`) as a project-scoped MCP
+server, so Claude Code sessions in this repo can reach the gateway's market
+data directly: `get_stock_quote`, `get_market_snapshot`, `get_order_book`,
+`get_historical_klines`, and the watchlist groups (`get_user_security_group`,
+`get_user_security`). It needs OpenD running; without a
+`MOOMOO_TRADE_PASSWORD` it starts in SIMULATE-only mode.
+
+**That server also exposes account and order-placement tools which default to
+`trd_env="REAL"`.** Nothing in this repo calls them and nothing should — the
+Python side is analysis only. Treat them as out of scope.

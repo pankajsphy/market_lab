@@ -1,0 +1,321 @@
+"""Swing-horizon detectors: structure and profile setups on daily bars.
+
+The recurring assertion across this file is the timestamp one. A level must be
+dated at the bar it became *knowable* -- the BOS that revealed an order block,
+the bar a breaker failed, the later half of a unicorn -- not at the candle it
+is drawn from, which is earlier. Getting that wrong lets the backtester fill
+entries from before the setup existed and quietly inflates every hit rate it
+produces.
+"""
+
+import pandas as pd
+import pytest
+
+from market_lab.core.indicators import atr as compute_atr
+from market_lab.strategies.setups.swing import (
+    breaker_block_retest,
+    liquidity_sweep_reversal,
+    order_block_retest,
+    sfp_liquidity_combo,
+    smc_order_block,
+    unicorn,
+    value_area_edge_fade,
+)
+from tests.synth import make_bars
+
+ALL_DETECTORS = (
+    breaker_block_retest,
+    liquidity_sweep_reversal,
+    order_block_retest,
+    sfp_liquidity_combo,
+    smc_order_block,
+    unicorn,
+    value_area_edge_fade,
+)
+
+
+def _zigzag(turning_points, bars_per_leg=3):
+    """Walk price between successive turning points, one bar per step -- the
+    swing structure every PD-array primitive is built on."""
+    rows, price = [], turning_points[0]
+    for target in turning_points[1:]:
+        step = (target - price) / bars_per_leg
+        for _ in range(bars_per_leg):
+            nxt = price + step
+            rows.append((price, max(price, nxt) + 0.3, min(price, nxt) - 0.3, nxt))
+            price = nxt
+    return rows
+
+
+@pytest.fixture
+def structured():
+    """Down, up, deeper down, hard up: enough swings to produce order blocks,
+    a failed one (the breaker) and an FVG overlapping it (the unicorn)."""
+    df = make_bars(_zigzag([100, 90, 95, 85, 110, 95, 115]))
+    return df, compute_atr(df, window=5)
+
+
+# ---------------------------------------------------------------------------
+# Shared contract
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("module", ALL_DETECTORS, ids=lambda m: m.__name__.rsplit(".", 1)[-1])
+def test_returns_nothing_on_an_empty_frame(module):
+    df = make_bars([])
+
+    assert module.detect(df, pd.Series(dtype=float)) == []
+
+
+@pytest.mark.parametrize("module", ALL_DETECTORS, ids=lambda m: m.__name__.rsplit(".", 1)[-1])
+def test_returns_nothing_on_a_flat_frame(module):
+    """No swings, no structure, no profile shape -- nothing to trade."""
+    df = make_bars([(100.0, 100.0, 100.0, 100.0)] * 40)
+
+    assert module.detect(df, compute_atr(df, window=5)) == []
+
+
+@pytest.mark.parametrize("module", ALL_DETECTORS, ids=lambda m: m.__name__.rsplit(".", 1)[-1])
+def test_levels_are_chronological_and_dated_inside_the_frame(module, structured):
+    df, atr = structured
+
+    levels = module.detect(df, atr)
+    stamps = [lv.timestamp for lv in levels]
+
+    assert all(ts in df.index for ts in stamps)
+    assert stamps == sorted(stamps)
+    assert all(lv.direction in ("long", "short") for lv in levels)
+
+
+# ---------------------------------------------------------------------------
+# order_block_retest
+# ---------------------------------------------------------------------------
+
+
+def test_order_block_is_dated_at_the_break_not_at_the_block_candle(structured):
+    df, atr = structured
+
+    first = order_block_retest.detect(df, atr, swing_lookback=2)[0]
+
+    # The block candle sits earlier in the frame than the break that revealed it.
+    assert first.window_start < first.timestamp
+    assert first.direction == "short"
+    assert first.price == pytest.approx(first.metadata["zone_bottom"])  # bearish -> near edge is the bottom
+
+
+def test_order_block_drops_zones_thinner_than_the_minimum(structured):
+    df, atr = structured
+
+    assert order_block_retest.detect(df, atr, swing_lookback=2, min_zone_atr_mult=50.0) == []
+
+
+# ---------------------------------------------------------------------------
+# breaker_block_retest / unicorn
+# ---------------------------------------------------------------------------
+
+
+def test_breaker_is_dated_at_the_bar_the_block_failed(structured):
+    df, atr = structured
+
+    [breaker] = breaker_block_retest.detect(df, atr, swing_lookback=2)
+
+    assert breaker.direction == "long"                      # a bearish block price closed above
+    assert breaker.price == pytest.approx(breaker.metadata["zone_top"])
+    assert breaker.timestamp > breaker.window_start         # the origin block came first
+
+
+def test_unicorn_is_dated_at_whichever_half_formed_last(structured):
+    df, atr = structured
+
+    [stack] = unicorn.detect(df, atr, swing_lookback=2)
+
+    breaker_date = pd.Timestamp(stack.metadata["breaker_date"])
+    fvg_date = pd.Timestamp(stack.metadata["fvg_date"])
+    assert stack.timestamp == max(breaker_date, fvg_date)
+    assert stack.metadata["overlap_bottom"] < stack.metadata["overlap_top"]
+
+
+def test_unicorn_needs_a_real_overlap(structured):
+    df, atr = structured
+
+    assert unicorn.detect(df, atr, swing_lookback=2, min_overlap_atr_mult=50.0) == []
+
+
+# ---------------------------------------------------------------------------
+# liquidity_sweep_reversal
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def swept():
+    """Two equal highs at ~110, then a bar that wicks to 113 and closes back
+    at 104 -- stops taken, level reclaimed."""
+    df = make_bars([
+        (100, 100.5, 99.5, 100), (103, 103.5, 102.5, 103), (106, 106.5, 105.5, 106),
+        (110, 110.2, 109.5, 109),
+        (106, 106.5, 105.5, 106), (102, 102.5, 101.5, 102), (105, 105.5, 104.5, 105),
+        (110, 110.1, 109.4, 109),
+        (106, 106.5, 105.5, 106), (103, 103.5, 102.5, 103),
+        (105, 113.0, 104.5, 104.0),
+        (104, 104.5, 103.0, 103.5), (103.5, 104.0, 102.5, 103.0), (103, 103.5, 102.0, 102.5),
+    ])
+    return df, compute_atr(df, window=4)
+
+
+def test_sweep_of_buyside_liquidity_is_traded_short_from_the_swept_level(swept):
+    df, atr = swept
+
+    levels = liquidity_sweep_reversal.detect(df, atr, swing_lookback=2, tolerance_atr=0.1)
+    buyside = [lv for lv in levels if lv.metadata["side"] == "buyside"]
+
+    assert [lv.direction for lv in buyside] == ["short"]
+    assert buyside[0].price == pytest.approx(110.2)     # the level, not the 113 wick extreme
+    assert buyside[0].timestamp == df.index[10]         # the sweep bar
+    assert buyside[0].metadata["pool_size"] == 2        # both equal highs
+
+
+def test_min_pool_size_keeps_only_stacked_pools(swept):
+    df, atr = swept
+
+    levels = liquidity_sweep_reversal.detect(
+        df, atr, swing_lookback=2, tolerance_atr=0.1, min_pool_size=2
+    )
+
+    assert {lv.metadata["side"] for lv in levels} == {"buyside"}
+    assert all(lv.metadata["pool_size"] >= 2 for lv in levels)
+
+
+# ---------------------------------------------------------------------------
+# smc_order_block
+# ---------------------------------------------------------------------------
+
+
+def test_smc_order_block_is_dated_at_its_structure_event():
+    df = make_bars(_zigzag([100, 80, 95, 70, 120, 100, 130], bars_per_leg=4))
+    atr = compute_atr(df, window=5)
+
+    levels = smc_order_block.detect(df, atr, leg_size=3, atr_length=10, max_blocks=50)
+
+    assert levels
+    for level in levels:
+        # window_start is the anchor candle inside the impulse leg; the event
+        # that revealed it always comes later.
+        assert level.window_start < level.timestamp
+
+
+# ---------------------------------------------------------------------------
+# value_area_edge_fade
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def balanced():
+    """A rotating market: most volume near the centre, thin tails -- the D
+    shape the fade is gated on."""
+    spec = [(0, 3000), (1, 2500), (-1, 2500), (0, 3000), (2, 900),
+            (-2, 900), (3, 300), (-3, 300), (1, 2000), (-1, 2000)]
+    rows = [(100 + o, 100 + o + 1.0, 100 + o - 1.0, 100 + o, v) for o, v in spec * 2]
+    df = make_bars(rows)
+    return df, compute_atr(df, window=5)
+
+
+def test_balanced_profile_yields_both_edges(balanced):
+    df, atr = balanced
+
+    levels = value_area_edge_fade.detect(df, atr, window_bars=10, step_bars=5)
+
+    assert levels
+    assert {lv.direction for lv in levels} == {"long", "short"}
+    for lv in levels:
+        assert lv.metadata["shape"] == "D"
+        assert lv.price in (lv.metadata["val"], lv.metadata["vah"])
+        # The profile is only computable once the window's last bar closed.
+        assert lv.timestamp == lv.window_end
+
+
+def test_a_trending_profile_is_not_faded(balanced):
+    df, atr = balanced
+
+    # Ask for shapes this window is not, and nothing should qualify.
+    assert value_area_edge_fade.detect(df, atr, window_bars=10, step_bars=5, shapes=("thin",)) == []
+
+
+# ---------------------------------------------------------------------------
+# sfp_liquidity_combo -- BigBeluga Market Concepts lesson 13
+# ---------------------------------------------------------------------------
+
+
+def _flat(n, level=100.0):
+    return [(level, level + 1, level - 1, level)] * n
+
+
+def _swept_high_frame():
+    """A swing high, a long rest, then a bar that wicks well past it and
+    closes back inside -- the sweep -- followed by bars that never re-break
+    it, so it confirms.
+
+    Long enough that the resampled higher timeframe has structure of its own,
+    since the detector's default is to require agreement with it.
+    """
+    return make_bars(_flat(6) + [(100, 110, 99, 100)] + _flat(10) + [(100, 115, 99, 100)] + _flat(10))
+
+
+def test_an_unconfirmed_combo_is_dropped_by_default():
+    """The lesson enters "on the next candle showing rejection", and names
+    entering before that as a critical mistake -- so confirmation is the
+    default, not an option.
+    """
+    # Identical up to the sweep, but the next bar pushes straight back
+    # through the swept level, so nothing ever confirms.
+    df = make_bars(
+        _flat(6) + [(100, 110, 99, 100)] + _flat(10)
+        + [(100, 115, 99, 100), (100, 120, 99, 119)] + _flat(9, 119.0)
+    )
+    atr = compute_atr(df, window=5)
+
+    bare = sfp_liquidity_combo.detect(df, atr, require_confirmed=False, require_htf_agreement=False)
+    gated = sfp_liquidity_combo.detect(df, atr, require_confirmed=True, require_htf_agreement=False)
+
+    assert bare, "the sweep itself should still be found"
+    assert len(gated) < len(bare)
+
+
+def test_a_confirmed_combo_is_dated_at_the_confirming_bar_not_the_sweep():
+    """Confirmation is a property of the *next* bar, so that is when the
+    setup became knowable. Dating it at the sweep would let the backtester
+    fill an entry from before the setup existed.
+    """
+    df = _swept_high_frame()
+
+    levels = sfp_liquidity_combo.detect(df, compute_atr(df, window=5), require_htf_agreement=False)
+
+    assert levels
+    for lv in levels:
+        assert lv.timestamp in df.index
+        assert lv.timestamp > pd.Timestamp(lv.metadata["sweep_date"])
+
+
+def test_the_wick_extreme_travels_in_metadata():
+    """The lesson's stop goes beyond it. `TradeLevel` has no stop field, so
+    carrying the number is the most the contract allows -- see the module
+    docstring.
+    """
+    df = _swept_high_frame()
+
+    levels = sfp_liquidity_combo.detect(df, compute_atr(df, window=5), require_htf_agreement=False)
+
+    assert levels
+    for lv in levels:
+        wick = lv.metadata["wick_extreme"]
+        assert wick > lv.price if lv.direction == "short" else wick < lv.price
+
+
+def test_requiring_htf_agreement_can_only_narrow_the_result():
+    df = _swept_high_frame()
+    atr = compute_atr(df, window=5)
+
+    loose = sfp_liquidity_combo.detect(df, atr, require_htf_agreement=False)
+    strict = sfp_liquidity_combo.detect(df, atr, require_htf_agreement=True)
+
+    assert len(strict) <= len(loose)
+    assert {lv.timestamp for lv in strict} <= {lv.timestamp for lv in loose}

@@ -125,6 +125,14 @@ def post_card(body: CardIn) -> dict:
     return _db.create_card(body.id, body.tab_id, **fields)
 
 
+@router.get("/cards/{card_id}")
+def get_card(card_id: str) -> dict:
+    try:
+        return _db.get_card(card_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
 @router.put("/cards/order")
 def put_card_order(body: OrderIn) -> dict:
     _db.reorder_cards(body.ids)

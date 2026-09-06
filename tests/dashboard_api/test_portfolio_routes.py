@@ -201,3 +201,138 @@ def test_summary_cash_stays_the_household_total(client):
     )
 
     assert client.get("/api/portfolio/summary").json()["cash"] == 350.0
+
+
+# ---------------------------------------------------------------------------
+# Reconciliation -- ledger against the broker
+# ---------------------------------------------------------------------------
+
+
+def _deal(code, date, side, qty, price):
+    return {"code": code, "create_time": f"{date} 10:00:00", "trd_side": side,
+            "qty": qty, "price": price}
+
+
+def test_reconcile_aggregates_partial_fills_before_comparing(client, monkeypatch):
+    """The broker records every partial fill -- one real KCN sell came back
+    as 202, 193 and 5 on the same day -- while the ledger holds one line per
+    order. Comparing row to row would score that perfectly-reconciling trade
+    as four discrepancies.
+    """
+    from market_lab.dashboard_api import moomoo_routes, portfolio_routes
+
+    portfolio_routes._db.insert_trade(
+        ticker="KCN.AX", side="SELL", trade_date="2026-08-20", shares=400, price=2.0,
+    )
+    monkeypatch.setattr(
+        moomoo_routes, "deals",
+        lambda **kw: {
+            "deals": [
+                _deal("AU.KCN", "2026-08-20", "SELL", 202, 2.0),
+                _deal("AU.KCN", "2026-08-20", "SELL", 193, 2.0),
+                _deal("AU.KCN", "2026-08-20", "SELL", 5, 2.0),
+            ],
+            "requested": {"start": "2026-08-01", "end": "2026-08-31"},
+            "returned": {"start": "2026-08-20", "end": "2026-08-20"},
+            "note": None,
+        },
+    )
+
+    body = client.get(
+        "/api/portfolio/reconcile", params={"start": "2026-08-01", "end": "2026-08-31"}
+    ).json()
+
+    assert body["counts"] == {
+        "agreed": 1, "differing": 0, "ledger_only": 0, "broker_only": 0, "other_broker": 0,
+    }
+    assert body["agreed"][0]["broker_fills"] == 3
+    assert body["agreed"][0]["broker_shares"] == 400.0
+
+
+def test_reconcile_translates_the_brokers_symbols(client, monkeypatch):
+    """OpenD says `AU.KCN` and `US.AAPL`; the ledger says `KCN.AX` and
+    `AAPL`. Without the translation every row is a false discrepancy.
+    """
+    from market_lab.dashboard_api import portfolio_routes
+
+    assert portfolio_routes._broker_symbol("AU.KCN") == "KCN.AX"
+    assert portfolio_routes._broker_symbol("US.AAPL") == "AAPL"
+
+
+def test_reconcile_only_compares_the_named_owners_trades(client, monkeypatch):
+    """OpenD logs in as one person. Comparing the household ledger against it
+    would report the other person's entire history as missing.
+    """
+    from market_lab.dashboard_api import moomoo_routes, portfolio_routes
+
+    portfolio_routes._db.insert_trade(
+        ticker="CBA.AX", side="BUY", trade_date="2026-08-20", shares=5, price=100.0,
+        owner="Shivani",
+    )
+    monkeypatch.setattr(
+        moomoo_routes, "deals",
+        lambda **kw: {
+            "deals": [], "requested": {"start": "2026-08-01", "end": "2026-08-31"},
+            "returned": {"start": None, "end": None}, "note": None,
+        },
+    )
+
+    body = client.get(
+        "/api/portfolio/reconcile",
+        params={"owner": "Pankaj", "start": "2026-08-01", "end": "2026-08-31"},
+    ).json()
+
+    assert body["counts"]["ledger_only"] == 0
+
+
+def test_trades_from_another_broker_are_set_aside_not_flagged(client, monkeypatch):
+    """OpenD only sees moomoo. A CMC trade can never match a moomoo fill, so
+    counting it as a discrepancy would leave a permanent block of false
+    "missing" rows obscuring the real ones.
+    """
+    from market_lab.dashboard_api import moomoo_routes, portfolio_routes
+
+    portfolio_routes._db.insert_trade(
+        ticker="CBA.AX", side="BUY", trade_date="2026-08-20", shares=10, price=100.0,
+        broker="cmc",
+    )
+    monkeypatch.setattr(
+        moomoo_routes, "deals",
+        lambda **kw: {
+            "deals": [], "requested": {"start": "2026-08-01", "end": "2026-08-31"},
+            "returned": {"start": None, "end": None}, "note": None,
+        },
+    )
+
+    body = client.get(
+        "/api/portfolio/reconcile", params={"start": "2026-08-01", "end": "2026-08-31"}
+    ).json()
+
+    assert body["counts"]["ledger_only"] == 0
+    assert body["counts"]["other_broker"] == 1
+    assert body["other_broker"][0]["broker"] == "cmc"
+
+
+def test_an_unrecorded_broker_is_still_reconciled(client, monkeypatch):
+    """Blank means "not recorded", not "elsewhere". Excluding blanks would
+    silently drop most of the ledger out of the report.
+    """
+    from market_lab.dashboard_api import moomoo_routes, portfolio_routes
+
+    portfolio_routes._db.insert_trade(
+        ticker="CBA.AX", side="BUY", trade_date="2026-08-20", shares=10, price=100.0,
+    )
+    monkeypatch.setattr(
+        moomoo_routes, "deals",
+        lambda **kw: {
+            "deals": [], "requested": {"start": "2026-08-01", "end": "2026-08-31"},
+            "returned": {"start": None, "end": None}, "note": None,
+        },
+    )
+
+    body = client.get(
+        "/api/portfolio/reconcile", params={"start": "2026-08-01", "end": "2026-08-31"}
+    ).json()
+
+    assert body["counts"]["ledger_only"] == 1
+    assert body["counts"]["other_broker"] == 0

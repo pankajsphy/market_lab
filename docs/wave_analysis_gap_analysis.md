@@ -3,7 +3,7 @@
 **Status: the computable core is implemented** (`core/fibonacci.py`,
 `core/waves.py`, `core/plotly_charts.py`, `dashboard_api/`) and covered by
 tests (`tests/core/test_fibonacci.py`, `tests/core/test_waves.py`,
-`tests/core/test_plotly_charts.py`) — 609/609 passing, live-verified against
+`tests/core/test_plotly_charts.py`) — 829/829 passing, live-verified against
 real 4DX.AX and BHP.AX data through the dashboard. The plan below is kept as
 the design record; the "What's missing" framing describes the state *before*
 this pass.
@@ -24,10 +24,14 @@ Companion to [bigbeluga_wave_analysis_lessons.md](bigbeluga_wave_analysis_lesson
 | 8 | Corrective Triangles | **Not implemented** | — |
 | 9 | Combinations / Complex Corrections | **Not implemented** | — |
 | 10 | Leading and Ending Diagonals | **Implemented** (classification only) | `core/waves.py::_is_contracting_wedge` |
+| 11 | *(title not known)* | **Not located** | — |
+| 12 | Truncation | **Implemented** | `core/waves.py::_completes_internally` |
 
-Lessons 1, 2, 4, 6, 7 and 10 are closed. Lessons 3, 8 and 9 are corrective
-structures, deferred (see Gap 3). Lesson 5 is descriptive and has no
-detector to write.
+Lessons 1, 2, 4, 6, 7, 10 and 12 are closed. Lessons 3, 8 and 9 are
+corrective structures, deferred (see Gap 3) — which is also why Lesson 12's
+*failed wave C* is deferred with them rather than shipped alongside its
+impulse half. Lesson 5 is descriptive and has no detector to write. Lesson
+11 has not been located.
 
 ---
 
@@ -104,16 +108,56 @@ before a BOS/ChoCH impulse"), and `zigzag` as a test-fixture helper name.
   best-scoring count is drawn, with its score in the legend.
 
 **Known limitations, all deliberate:**
-- **One degree only.** Elliott is fractal and nesting is where automated
-  counting becomes unfalsifiable. Lesson 01's "never mix degrees" is
-  honoured by never attempting two.
+- **One degree only, with exactly one exception.** Elliott is fractal and
+  nesting is where automated counting becomes unfalsifiable. Lesson 01's
+  "never mix degrees" is honoured by never attempting two — except inside
+  `_completes_internally`, which looks one degree down within wave 5 and
+  nowhere else, because Lesson 12 makes that sub-count the confirmation of a
+  truncation. The exception is scoped to that single check.
+- **Truncation needs bars, and a span long enough to resolve.**
+  `find_wave_counts(swings)` without a `bars` frame cannot run the sub-count
+  and rejects truncated counts exactly as it did before. A wave-5 span under
+  ~12 bars is likewise rejected — *unresolvable*, not un-truncated, and the
+  honest answer either way.
+- **In production this makes truncation very nearly unreachable, and the
+  binding constraint is the swing degree, not the market.** Measured across
+  the whole watchlist (106 daily/4h frames, 6,387 candidate windows at
+  `find_swings(lookback=3)` — what `chart_service` actually passes): 155
+  windows failed only the wave-5 progress test, and **151 of those were
+  rejected for a span too short to sub-count**, 3 for too few sub-swings,
+  leaving **1 truncation**. The median wave-5 span at that degree is **4
+  bars**; five legs cannot exist in four bars. Raising the chart's own swing
+  lookback fixes it — at `lookback=8` the median wave-5 span is 13.5 bars
+  and half the truncation candidates resolve — but that would change *every*
+  wave count on every chart, not just the truncated ones, so it is left as a
+  deliberate open question rather than changed as a side effect of this
+  lesson. The honest summary: the detector is correct and the gate is
+  correct; the degree `chart_service` counts at is finer than the degree at
+  which Lesson 12's confirmation can exist.
+- **Momentum divergence is not scored**, though Lesson 12 lists it. In a
+  truncation `p5` is already short of `p3` by construction, so an RSI
+  comparison at the two pivots reads as "diverging" on nearly every
+  candidate — it would score ~1.0 universally and dilute the three
+  components (shortfall, extended third, volume fade) that discriminate.
 - **Lesson 06's "wave 3 must exceed 1.0 of wave 1" is scored, not
   enforced.** It appears in the Fibonacci lesson as a minimum, not among
   Lesson 04's three rules, so it penalises the score heavily rather than
   invalidating the count.
-- **A truncated fifth is rejected.** `_rule_violation` requires wave 5 to
-  exceed wave 3. Truncation is real but rare, and allowing it admits
-  noticeably more noise.
+- **A truncated fifth is admitted, but only on evidence** (Lesson 12,
+  reversing this document's earlier position that truncation "admits
+  noticeably more noise"). Three things keep that from happening. The
+  sub-count inside wave 5 must actually find five legs, which is the
+  lesson's own confirmation and the thing a naive "wave 5 was short" test
+  lacks. The credibility factor is a *multiplier capped at 1.0*, so a
+  truncation can only ever lower a count's score — it can never push
+  anything past a `min_score` gate a clean impulse would fail. And all three
+  Elliott rules still gate the count first.
+- **Lesson 12's two non-structural claims are not detectors.** "More
+  frequent on lower timeframes" is a base rate, not a property of any given
+  count — scoring it would be a timeframe prior dressed as evidence. The
+  sharp reversal back to the impulse's origin is a *prediction* the lesson
+  makes, testable as a setup through `scripts/run_probability_sweep.py`, not
+  a confirmation the detector can use.
 - **Inherits `find_swings`' blind spot** — its centered window means the
   last `lookback` bars can never contain a swing, so the freshest leg of a
   developing count is invisible until confirmed.

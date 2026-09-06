@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { addTransaction, fetchCash, fetchCashOwners, fetchHoldings, fetchPortfolioSummary } from "../api";
+import { addTransaction, fetchCash, fetchHoldings, fetchOwners, fetchPortfolioSummary } from "../api";
 import { gainClass } from "../gain";
 import type { CashEntry, CashOwner, Holding, PortfolioSummary, TradeSide } from "../types";
 import HoldingsTable from "./HoldingsTable";
@@ -29,6 +29,7 @@ interface NewTransactionDraft {
   shares: string;
   price: string;
   commission: string;
+  owner: string;
 }
 
 const EMPTY_TRANSACTION_DRAFT: NewTransactionDraft = {
@@ -38,6 +39,10 @@ const EMPTY_TRANSACTION_DRAFT: NewTransactionDraft = {
   shares: "",
   price: "",
   commission: "3",
+  // Filled from the owner list once it loads. Deliberately blank rather than
+  // defaulting to the first person: this form sits above both panels, so a
+  // silent default would file trades under whoever happens to be first.
+  owner: "",
 };
 
 // Top-level Portfolio tab: Yahoo-Finance-style holdings summary. Fetches
@@ -70,13 +75,16 @@ export default function PortfolioView() {
     let cancelled = false;
     setLoading(true);
     setError(null);
-    Promise.all([fetchHoldings(), fetchPortfolioSummary(), fetchCash(), fetchCashOwners()])
+    Promise.all([fetchHoldings(), fetchPortfolioSummary(), fetchCash(), fetchOwners()])
       .then(([h, s, c, o]) => {
         if (cancelled) return;
         setHoldings(h);
         setSummary(s);
         setCash(c);
         setOwners(o);
+        // The select has to show someone; seeding it here rather than in
+        // the constant keeps the default tied to the real owner list.
+        setTxnDraft((d) => (d.owner ? d : { ...d, owner: o[0] ?? "" }));
       })
       .catch((err) => {
         if (!cancelled) setError(err.message);
@@ -99,6 +107,7 @@ export default function PortfolioView() {
         shares: Number(txnDraft.shares),
         price: Number(txnDraft.price),
         commission: Number(txnDraft.commission),
+        owner: txnDraft.owner,
       });
       setAddingTxn(false);
       setTxnDraft(EMPTY_TRANSACTION_DRAFT);
@@ -166,6 +175,16 @@ export default function PortfolioView() {
               placeholder="Symbol (e.g. AAPL, BHP.AX)"
             />
             <select
+              value={txnDraft.owner}
+              onChange={(e) => setTxnDraft({ ...txnDraft, owner: e.target.value })}
+            >
+              {owners.map((owner) => (
+                <option key={owner} value={owner}>
+                  {owner}
+                </option>
+              ))}
+            </select>
+            <select
               value={txnDraft.side}
               onChange={(e) => setTxnDraft({ ...txnDraft, side: e.target.value as TradeSide })}
             >
@@ -205,19 +224,35 @@ export default function PortfolioView() {
         )}
       </div>
 
-      {/* Open by default, unlike the Cash panels below: holdings are the
-          main thing this tab is for, so the tab would look empty on arrival
-          if this started collapsed. */}
-      <details className="holdings-panel" open>
-        <summary>
-          <span className="panel-title">Holdings</span>
-          <span className="panel-value">${fmtPanelTotal(openMarketValue)}</span>
-          <span className="panel-count">
-            {openCount} open / {holdings.length} total
-          </span>
-        </summary>
-        <HoldingsTable holdings={holdings} onChanged={reload} />
-      </details>
+      {/* One panel per owner. The ledger covers two people's accounts, and
+          pooling them would average two different cost bases into a price
+          neither of them paid -- so the split is in the data, not just the
+          layout. Open by default: holdings are the main thing this tab is
+          for, so it would look empty on arrival if collapsed. */}
+      <section className="holdings-section">
+        {owners.map((owner) => {
+          const mine = holdings.filter((h) => h.owner === owner);
+          const open = mine.filter((h) => h.status === "Open");
+          return (
+            <details className="holdings-panel" key={owner} open>
+              <summary>
+                <span className="panel-title">{owner} · Holdings</span>
+                <span className="panel-value">
+                  ${fmtPanelTotal(open.reduce((sum, h) => sum + (h.market_value ?? 0), 0))}
+                </span>
+                <span className="panel-count">
+                  {open.length} open / {mine.length} total
+                </span>
+              </summary>
+              {mine.length > 0 ? (
+                <HoldingsTable holdings={mine} onChanged={reload} />
+              ) : (
+                <p className="hint">No holdings recorded for {owner} yet.</p>
+              )}
+            </details>
+          );
+        })}
+      </section>
 
       <section className="cash-section">
         <h2>Cash</h2>

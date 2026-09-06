@@ -12,6 +12,7 @@ from typing import Callable
 
 import pandas as pd
 
+from market_lab.core.sessions import split_into_sessions
 from market_lab.scanning.risk import fixed_distance
 from ..setups.base import TradeLevel
 from .exit_rules import ExitState, FixedExitRule
@@ -50,7 +51,7 @@ class Trade:
     target_price: float | None
     exit_date: object | None
     exit_price: float | None
-    exit_reason: str | None  # "target" | "stop" | "timeout" | "no_entry"
+    exit_reason: str | None  # "target" | "stop" | "timeout" | "session_close" | "no_entry"
     r_multiple: float | None
 
 
@@ -66,6 +67,21 @@ def _find_entry_index(df: pd.DataFrame, level: TradeLevel, positions: dict, max_
     return None
 
 
+def _session_end_indices(df: pd.DataFrame) -> list[int]:
+    """For each bar, the positional index of the last bar of its session.
+
+    Sessions come from `core.sessions.split_into_sessions` (calendar-day
+    slices), so on daily-or-coarser bars every "session" is one bar and each
+    entry maps to itself -- which is why `flat_at_session_close` is only
+    meaningful on intraday frames.
+    """
+    ends: list[int] = []
+    for session in split_into_sessions(df):
+        last = len(ends) + len(session.df) - 1
+        ends.extend([last] * len(session.df))
+    return ends
+
+
 def simulate_trades(
     df: pd.DataFrame,
     levels: list[TradeLevel],
@@ -76,6 +92,7 @@ def simulate_trades(
     target_fn: TargetFn = default_target_fn,
     max_wait_bars: int | None = None,
     max_hold_bars: int | None = None,
+    flat_at_session_close: bool = False,
 ) -> list[Trade]:
     """Simulate every level in `levels` independently (trades don't share
     capital/exposure in this simulator -- see `report.py` for aggregate
@@ -93,6 +110,12 @@ def simulate_trades(
         max_hold_bars: force-close at market (the bar's close) after this
             many bars in the trade (None = hold until the exit rule fires
             or the data runs out).
+        flat_at_session_close: close any trade still open at the last bar of
+            its entry session, at that bar's close, with
+            `exit_reason="session_close"`. What makes an intraday hit rate
+            an intraday hit rate -- without it the simulator happily holds a
+            5-minute setup over the weekend. No-op on daily-or-coarser bars,
+            where each session is a single bar.
 
     Returns:
         One Trade per level, in the same order (including levels that
@@ -100,6 +123,7 @@ def simulate_trades(
     """
     exit_rule = exit_rule or FixedExitRule()
     positions = {date: i for i, date in enumerate(df.index)}
+    session_ends = _session_end_indices(df) if flat_at_session_close else None
     n = len(df)
     trades: list[Trade] = []
 
@@ -127,6 +151,10 @@ def simulate_trades(
         state = ExitState(entry_price=entry_price, direction=level.direction, stop_price=stop_price, target_price=target_price)
 
         end = n if max_hold_bars is None else min(entry_index + 1 + max_hold_bars, n)
+        session_end = session_ends[entry_index] if session_ends is not None else None
+        if session_end is not None:
+            end = min(end, session_end + 1)
+
         exit_date, exit_price, exit_reason = None, None, None
         for i in range(entry_index + 1, end):
             bar = df.iloc[i]
@@ -140,7 +168,10 @@ def simulate_trades(
         if exit_reason is None:
             exit_date = df.index[end - 1]
             exit_price = float(df["close"].iloc[end - 1])
-            exit_reason = "timeout"
+            # Distinguished from "timeout" because they mean different things:
+            # a session close is the rule working as intended, a timeout is a
+            # trade the rules never resolved.
+            exit_reason = "session_close" if end - 1 == session_end else "timeout"
 
         risk_amount = abs(entry_price - stop_price)
         signed_pnl = (exit_price - entry_price) if level.direction == "long" else (entry_price - exit_price)

@@ -8,6 +8,7 @@ daily feature rows that can be joined into the training pipeline.
 No Futu OpenD gateway required.
 """
 
+import html
 import re
 import time
 from dataclasses import dataclass
@@ -23,6 +24,51 @@ import requests
 _BASE_URL = "https://ai-news-search.moomoo.com"
 _HEADERS = {"User-Agent": "moomoo-news-search/0.0.2 (Skill)"}
 
+# Posts that carry no view. Filtering these before counting is what stops a
+# wall of "🚀🚀🚀" and "to the moon" from reading as bullish conviction.
+_FILLER = {
+    "moon", "buy", "sell", "hold", "nice", "lol", "wow", "ok", "okay",
+    "up", "down", "yes", "no", "good", "bad", "same", "lmao", "hmm", "thanks",
+    "rocket", "yolo", "lets", "go", "come", "on", "wtf", "omg", "haha",
+}
+# Stripped before the filler test, so "to the moon" is judged on "moon" alone
+# rather than surviving on the word "the".
+_STOPWORDS = {"a", "an", "and", "the", "to", "is", "it", "this", "that", "of", "for", "in", "im", "i"}
+_MIN_SUBSTANTIVE_WORDS = 3
+
+
+def _parse_epoch(value) -> datetime:
+    """A Moomoo `publish_time` as a datetime -- seconds or milliseconds.
+
+    The API returns it as a string on the feed endpoint and an int on others,
+    in seconds normally but occasionally in milliseconds; the vendor skill
+    documents the >1e12 test used here.
+    """
+    try:
+        ts = float(value)
+    except (TypeError, ValueError):
+        return datetime.min
+    if ts > 1e12:
+        ts /= 1000
+    try:
+        return datetime.fromtimestamp(ts)
+    except (OverflowError, OSError, ValueError):
+        return datetime.min
+
+
+def _is_substantive(text: str) -> bool:
+    """Whether a post says anything at all.
+
+    A post has to be more than a handful of words *and* have at least one word
+    that is neither filler nor a stopword -- "to the moon" fails on the second
+    test even though it passes the first.
+    """
+    cleaned = re.sub(r"[^\w\s]", " ", (text or "")).strip().lower()
+    words = [w for w in cleaned.split() if w]
+    if len(words) < _MIN_SUBSTANTIVE_WORDS:
+        return False
+    return bool(set(words) - _FILLER - _STOPWORDS)
+
 
 @dataclass
 class MoomooNewsItem:
@@ -32,6 +78,20 @@ class MoomooNewsItem:
     publish_time: datetime
     url: str
     news_type: int  # 1=news, 2=notice, 3=research
+
+
+@dataclass
+class MoomooCommunityPost:
+    """A single retail-community post from the Moomoo stock feed.
+
+    A different thing from a news article and worth keeping separate: an
+    article is something that happened, a post is somebody's opinion about it.
+    """
+    post_id: str
+    title: str
+    text: str
+    publish_time: datetime
+    url: str
 
 
 class MoomooConnector:
@@ -67,7 +127,13 @@ class MoomooConnector:
             return False
 
     def _strip_html(self, text: str) -> str:
-        return re.sub(r"<[^>]+>", "", text or "").strip()
+        """Tags removed and HTML entities decoded.
+
+        The community feed double-escapes non-ASCII ("&#33521;" for a CJK
+        character), so unescaping is not cosmetic -- without it a Chinese-
+        language post reaches the sentiment scorer as a string of digits.
+        """
+        return html.unescape(re.sub(r"<[^>]+>", "", text or "")).strip()
 
     def _normalize_ticker(self, ticker: str) -> str:
         company_hints = {
@@ -146,6 +212,60 @@ class MoomooConnector:
                 print(f"  ⚠️  Error fetching news_type={news_type} for {ticker}: {e}")
 
         return articles
+
+    def fetch_community_posts(
+        self,
+        ticker: str,
+        size: int = 30,
+        timeout: int = 10,
+    ) -> List[MoomooCommunityPost]:
+        """Recent community/feed posts for `ticker`, newest first.
+
+        Covers the half of this API `fetch_news` does not: `/news_search`
+        returns published articles, `/stock_feed` returns what retail traders
+        are saying about them. Verified against the live endpoint.
+
+        Low-quality posts (emoji-only, pure filler, near-empty text) are
+        dropped here rather than by the caller, so every consumer counts the
+        same population -- the same mandatory filtering step the
+        `moomoo-comment-sentiment` skill specifies.
+
+        Args:
+            ticker: e.g. 'NVDA' or 'NAB.AX'; normalised the same way as news.
+            size: posts to request, clamped to the API's 1-50.
+        """
+        try:
+            resp = requests.get(
+                f"{_BASE_URL}/stock_feed",
+                params={"keyword": self._normalize_ticker(ticker), "size": max(1, min(size, 50))},
+                headers={"User-Agent": "moomoo-comment-sentiment/0.0.2 (Skill)"},
+                timeout=timeout,
+            )
+            data = resp.json()
+        except Exception as e:
+            print(f"⚠️  Moomoo community feed unavailable: {e}")
+            return []
+
+        if data.get("code") != 0:
+            return []
+
+        posts: List[MoomooCommunityPost] = []
+        for item in data.get("data", []) or []:
+            title = self._strip_html(item.get("title", ""))
+            text = self._strip_html(item.get("desc", ""))
+            if not _is_substantive(f"{title} {text}"):
+                continue
+
+            posts.append(MoomooCommunityPost(
+                post_id=str(item.get("id", "")),
+                title=title,
+                text=text,
+                publish_time=_parse_epoch(item.get("publish_time")),
+                url=item.get("url", ""),
+            ))
+
+        time.sleep(self.request_delay)
+        return posts
 
     def _score_sentiment(self, articles: List[MoomooNewsItem]) -> Dict[str, float]:
         """Score sentiment on a list of articles using VADER + TextBlob."""

@@ -33,7 +33,20 @@ DEFAULT_DB_PATH = Path(__file__).resolve().parent / "data" / "chart_cards.db"
 DEFAULT_SYMBOL = "4DX.AX"
 DEFAULT_KTYPE = "daily"
 DEFAULT_LOOKBACK_DAYS = 90
-DEFAULT_INDICATORS = ["structure", "volume"]
+# Every candlestick pattern the catalog knows, plus the 10/30 EMA pair, on
+# top of the structure/volume baseline. Listed explicitly rather than derived
+# from the catalog: this is the *default*, and it should not silently change
+# the day a new detector is added to `indicators_catalog`.
+_CANDLESTICK_PATTERNS = [
+    "hammer", "inverted_hammer", "shooting_star", "hanging_man",
+    "dragonfly_doji", "gravestone_doji", "bullish_marubozu", "bearish_marubozu",
+    "bullish_engulfing", "bearish_engulfing", "piercing_line", "dark_cloud_cover",
+    "bearish_sash", "upside_tasuki_gap", "downside_tasuki_gap", "morning_star",
+    "evening_star", "three_white_soldiers", "three_black_crows",
+    "rising_three_methods", "falling_three_methods",
+]
+
+DEFAULT_INDICATORS = ["structure", "volume", "ema10", "ema30", *_CANDLESTICK_PATTERNS]
 DEFAULT_CARD_WIDTH = 1
 DEFAULT_CARD_HEIGHT = 520
 
@@ -153,6 +166,17 @@ class CardsDB:
                 "SELECT * FROM chart_cards WHERE tab_id = ? ORDER BY position, id", (tab_id,)
             ).fetchall()
         return [self._row_to_card(r) for r in rows]
+
+    def get_card(self, card_id: str) -> dict:
+        """One card by id. Needed by the full-size chart view, which is a
+        standalone route: it loads from a bare URL with no dashboard state to
+        read the card out of.
+        """
+        with self._get_conn() as conn:
+            row = conn.execute("SELECT * FROM chart_cards WHERE id = ?", (card_id,)).fetchone()
+        if row is None:
+            raise KeyError(f"No card {card_id!r}")
+        return self._row_to_card(row)
 
     @staticmethod
     def _row_to_card(row: sqlite3.Row) -> dict:

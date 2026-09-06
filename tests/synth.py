@@ -18,6 +18,32 @@ def make_bars(rows: list[tuple], *, start: str = "2026-01-01", freq: str = "D") 
     return pd.DataFrame(data, index=idx)
 
 
+def make_intraday_bars(
+    sessions: list[list[tuple]],
+    *,
+    start_date: str = "2026-01-01",
+    session_start: str = "09:30",
+    freq: str = "15min",
+) -> pd.DataFrame:
+    """Build an intraday OHLCV frame spanning several calendar-day sessions.
+
+    `make_bars(freq="15min")` runs one unbroken series straight through
+    midnight, so anything session-aware (`core.sessions.split_into_sessions`,
+    session VWAP, `flat_at_session_close`) sees a single session and is never
+    actually exercised. This lays each inner list out as its own trading day,
+    starting at `session_start` on consecutive dates.
+
+    Args:
+        sessions: one list of (open, high, low, close[, volume]) tuples per day.
+    """
+    frames = []
+    for day_offset, rows in enumerate(sessions):
+        day = pd.Timestamp(start_date) + pd.Timedelta(days=day_offset)
+        anchor = f"{day.date().isoformat()} {session_start}"
+        frames.append(make_bars(rows, start=anchor, freq=freq))
+    return pd.concat(frames)
+
+
 def make_profile_window(bin_volumes: list[float], low: float, high: float) -> pd.DataFrame:
     """Build an OHLCV DataFrame whose Volume Profile (computed with
     `num_bins=len(bin_volumes)` over [low, high]) has exactly the given

@@ -46,7 +46,9 @@ from market_lab.core.structure import (
 )
 from market_lab.core.patterns.candlestick_patterns import CandlestickPatternDetector
 from market_lab.core.liquidity import find_liquidity_levels
+from market_lab.core.sfp_liquidity import find_sfp_liquidity_combos
 from market_lab.core.trendlines import find_swing_trendlines
+from market_lab.core.sr_map import build_sr_map
 from market_lab.core.waves import find_wave_counts
 from market_lab.core.smc_luxalgo import (
     compute_premium_discount_zones as smc_compute_premium_discount_zones,
@@ -148,7 +150,12 @@ def _list_trades(symbol: str):
     return _portfolio_db.list_trades(ticker=symbol)
 
 
-_SETUP_LEVEL_IDS = {"volume_accumulation", "trend", "rejection"}
+# `sfp_liquidity_combo` is here as well as in the structure overlays on
+# purpose: one toggle draws every combo the detector found *and* the
+# entry levels the registered setup would actually take. The gap between
+# them is the confirmation and higher-timeframe filter Lesson 13 insists
+# on, which is easier to see than to describe.
+_SETUP_LEVEL_IDS = {"volume_accumulation", "trend", "rejection", "sfp_liquidity_combo"}
 _EMBEDDED_PROFILE_SETUP_IDS = {"volume_accumulation", "rejection"}
 _OHLCV_TIMEOUT_SECONDS = 15
 
@@ -254,13 +261,70 @@ def _fetch_ohlcv_with_timeout(symbol: str, ktype: str, lookback_days: int):
     return df
 
 
+# The S/R map's higher-timeframe tiers, coarsest first. Fetched separately
+# and projected onto whatever chart is being viewed, because Lesson 14's
+# central claim is that a level only counts if it is visible on Daily/4H.
+#
+# `4h` has no native yfinance interval -- `data.router` fetches 60m and
+# resamples, and caps AU 60m lookback at 729 days. Keep 4h's window well
+# under that or `clamp_yfinance_lookback` warns on every single render.
+_SR_MAP_TIERS = (("1d", "daily"), ("4h", "4h"))
+_SR_MAP_LOOKBACK_DAYS = {"daily": 730, "4h": 180}
+_SR_MAP_MIN_BARS = 60
+
+
+def _sr_map_frames(symbol: str, ktype: str, lookback_days: int, df):
+    """Frames for `build_sr_map`, coarsest first.
+
+    Only tiers strictly *coarser* than the chart are fetched, plus the chart
+    itself. Drawing 4H levels onto a Daily chart would mark levels finer than
+    the chart being read, which is the opposite of the exercise -- so a Daily
+    chart gets one tier and `build_sr_map` backfills its budget from it.
+
+    Each tier is fetched independently and failure is survivable: a symbol
+    with no 4H history (thin ASX names) simply gets a two-tier map.
+    """
+    chart_ktype = resolve_ktype(ktype)
+    chart_minutes = MINUTES_PER_BAR.get(chart_ktype, 1440)
+
+    frames: dict = {}
+    for label, tier_ktype in _SR_MAP_TIERS:
+        resolved = resolve_ktype(tier_ktype)
+        if resolved == chart_ktype:
+            frames[label] = df
+            return frames  # nothing below the chart's own tier is wanted
+        if MINUTES_PER_BAR.get(resolved, 1440) < chart_minutes:
+            continue  # finer than the chart -- not a higher timeframe
+        try:
+            alt = _fetch_ohlcv_with_timeout(
+                symbol, tier_ktype, max(lookback_days, _SR_MAP_LOOKBACK_DAYS[tier_ktype])
+            )
+        except Exception:
+            logger.exception(
+                "sr_map: %s tier unavailable for %s -- continuing without it",
+                tier_ktype, symbol,
+            )
+            continue
+        if alt is None or alt.empty or len(alt) < _SR_MAP_MIN_BARS:
+            continue
+        alt.columns = [str(c).lower() for c in alt.columns]
+        frames[label] = alt
+
+    frames["chart"] = df
+    return frames
+
+
 _NEEDS_STRUCTURE = {
     "structure", "order_blocks", "mitigation_blocks", "breaker_blocks", "unicorn",
     "dealing_range", "swing_strength", "structural_swing_quality", "swing_failure_pattern",
     "ob_fvg_confluence", "entry_zones", "resting_liquidity", "wave_count",
+    "sfp_liquidity_combo",
 }
-_NEEDS_FVGS = {"fair_value_gap", "unicorn", "ob_fvg_confluence"}
-_NEEDS_ORDER_BLOCKS = {"order_blocks", "breaker_blocks", "unicorn", "ob_fvg_confluence", "entry_zones"}
+_NEEDS_FVGS = {"fair_value_gap", "unicorn", "ob_fvg_confluence", "sfp_liquidity_combo"}
+_NEEDS_ORDER_BLOCKS = {
+    "order_blocks", "breaker_blocks", "unicorn", "ob_fvg_confluence", "entry_zones",
+    "sfp_liquidity_combo",
+}
 _NEEDS_BREAKERS = {"breaker_blocks", "unicorn", "entry_zones"}
 _NEEDS_ATR = _SETUP_LEVEL_IDS | {"swing_strength"}
 
@@ -529,10 +593,20 @@ def build_chart(
             # Best fit only -- Elliott counts are ambiguous by nature, so the
             # chart shows one and puts its score in the legend rather than
             # implying more certainty by drawing several.
-            found = find_wave_counts(swings)
+            # `bars` is what makes truncation reachable (Lesson 12): the
+            # sub-count inside wave 5 needs the frame, and without it a
+            # truncated fifth is rejected as it was before.
+            found = find_wave_counts(swings, bars=df)
             wave_count = found[0] if found else None
         except Exception:
             logger.exception("wave_count failed for %s", symbol)
+
+    sr_levels = []
+    if "sr_map" in wanted:
+        try:
+            sr_levels = build_sr_map(_sr_map_frames(symbol, ktype, lookback_days, df))
+        except Exception:
+            logger.exception("sr_map failed for %s", symbol)
 
     liquidity_levels = []
     if "resting_liquidity" in wanted:
@@ -663,6 +737,17 @@ def build_chart(
         except Exception:
             logger.exception("swing_failure_pattern failed for %s", symbol)
 
+    sfp_liquidity_combos = []
+    if "sfp_liquidity_combo" in wanted:
+        try:
+            # Order blocks and FVGs only feed the conviction tier, so a
+            # missing one costs a label, never the combos themselves.
+            sfp_liquidity_combos = find_sfp_liquidity_combos(
+                df, swings, zones=list(order_blocks) + list(fvgs)
+            )
+        except Exception:
+            logger.exception("sfp_liquidity_combo failed for %s", symbol)
+
     # Entry-style markers (Lesson 3: aggressive-touch vs conservative-
     # confirmed entry) over whichever Order Block / Breaker Block zones are
     # already computed, regardless of whether those ids were separately
@@ -774,7 +859,7 @@ def build_chart(
     # swings is also needed (not just for the base "structure" toggle)
     # whenever structural_swing_quality is selected -- that renderer labels
     # points from `swings`, structural_protection only carries the labels.
-    return build_interactive_chart(
+    fig = build_interactive_chart(
         symbol,
         df,
         swings=swings if wanted & {"structure", "structural_swing_quality"} else None,
@@ -787,6 +872,7 @@ def build_chart(
         swing_strengths=swing_strengths or None,
         structural_protection=structural_protection or None,
         swing_failure_patterns=swing_failure_patterns or None,
+        sfp_liquidity_combos=sfp_liquidity_combos or None,
         entry_markers=entry_markers or None,
         weekly_high_low=weekly_high_low,
         trend_matrix=trend_matrix,
@@ -795,6 +881,7 @@ def build_chart(
         candlestick_patterns=candlestick_patterns or None,
         trades=trades or None,
         liquidity_levels=liquidity_levels or None,
+        sr_levels=sr_levels or None,
         wave_count=wave_count,
         smc_internal_structure=smc_internal_events if "smc_internal_structure" in wanted else None,
         smc_swing_structure=smc_swing_events if "smc_swing_structure" in wanted else None,
@@ -816,3 +903,12 @@ def build_chart(
         subcharts_stepped=cross_timeframe,
         title=f"{symbol} — {ktype}",
     )
+
+    # Plotly keeps the viewer's pan/zoom across a re-render only while
+    # `uirevision` is unchanged. Without it, an auto-refreshing card would
+    # snap back to the default view every time new bars arrived -- twelve
+    # times an hour on a 5min chart. Keyed on what the chart *is*, not on its
+    # data: new bars keep the view, while switching symbol or timeframe is a
+    # different chart and correctly resets it.
+    fig.update_layout(uirevision=f"{symbol}:{ktype}")
+    return fig

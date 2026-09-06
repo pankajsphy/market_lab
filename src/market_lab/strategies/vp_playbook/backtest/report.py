@@ -25,6 +25,11 @@ class BacktestReport:
     total_r_multiple: float
     max_drawdown_r: float
     planned_rrr_avg: float | None
+    # Only non-zero when simulate_trades ran with flat_at_session_close=True.
+    # Counted apart from `timeouts` because a trade closed at the bell is the
+    # intraday rule working, while a timeout is a trade the rules never
+    # resolved -- a setup that mostly ends at the bell is a real finding.
+    session_closes: int = 0
 
 
 def _max_drawdown_from_r_curve(r_values: list[float]) -> float:
@@ -67,4 +72,5 @@ def summarize(trades: list[Trade]) -> BacktestReport:
         total_r_multiple=sum(r_values),
         max_drawdown_r=_max_drawdown_from_r_curve(r_values),
         planned_rrr_avg=(sum(planned_rrr) / len(planned_rrr)) if planned_rrr else None,
+        session_closes=len([t for t in entered if t.exit_reason == "session_close"]),
     )

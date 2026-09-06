@@ -26,3 +26,14 @@ scripts/outputs/
 *.pdf
 *transactions*.csv
 *.db
+
+# Local secrets (moomoo trade password hash, etc.)
+.env
+.env.local
+
+# Claude Code personal overrides (may contain machine-specific paths)
+.claude/settings.local.json
+
+# Database backups (portfolio.pre-*.bak and friends) -- same reason as *.db:
+# real financial records, not repo content.
+*.bak

@@ -1,7 +1,7 @@
 import pandas as pd
 import pytest
 
-from tests.synth import make_bars
+from tests.synth import make_bars, make_intraday_bars
 from market_lab.strategies.vp_playbook.backtest.engine import Trade, default_stop_fn, default_target_fn, simulate_trades
 from market_lab.strategies.vp_playbook.backtest.exit_rules import (
     AlternativeStopRule,
@@ -145,6 +145,74 @@ def test_simulate_trades_times_out_at_the_last_close():
     assert trade.exit_date == df.index[-1]
     assert trade.exit_price == 100.1
     assert trade.r_multiple == pytest.approx(0.1)
+
+
+# ---------------------------------------------------------------------------
+# flat_at_session_close (intraday horizons)
+# ---------------------------------------------------------------------------
+
+
+def _two_quiet_sessions():
+    """Two 3-bar sessions where price touches the level on session 1 bar 2 and
+    then goes nowhere -- neither stop nor target is ever reached, on either day.
+    """
+    quiet = [
+        (100.0, 100.2, 99.8, 100.0),
+        (100.0, 100.1, 99.9, 100.0),  # entry: the level's price is inside this range
+        (100.0, 100.3, 99.8, 100.1),
+    ]
+    return make_intraday_bars([quiet, quiet])
+
+
+def test_flat_at_session_close_exits_at_the_entry_sessions_last_bar():
+    df = _two_quiet_sessions()
+    atr = pd.Series(1.0, index=df.index)
+    level = _level(df.index[0])
+
+    [trade] = simulate_trades(df, [level], atr, flat_at_session_close=True)
+
+    assert trade.exit_reason == "session_close"
+    assert trade.exit_date == df.index[2]  # last bar of day 1, not of the frame
+    assert trade.exit_date.date() == trade.entry_date.date()
+    assert trade.exit_price == 100.1
+
+
+def test_without_the_flag_the_same_trade_runs_into_the_next_session():
+    df = _two_quiet_sessions()
+    atr = pd.Series(1.0, index=df.index)
+    level = _level(df.index[0])
+
+    [trade] = simulate_trades(df, [level], atr)
+
+    assert trade.exit_reason == "timeout"
+    assert trade.exit_date == df.index[-1]
+    assert trade.exit_date.date() > trade.entry_date.date()
+
+
+def test_session_close_does_not_pre_empt_a_stop_or_target_within_the_session():
+    df = make_intraday_bars([
+        [
+            (100.0, 100.2, 99.8, 100.0),
+            (100.0, 100.1, 99.9, 100.0),  # entry
+            (100.0, 101.5, 99.9, 101.2),  # target (entry + 1x ATR) touched
+            (100.0, 100.1, 99.9, 100.0),
+        ],
+    ])
+    atr = pd.Series(1.0, index=df.index)
+
+    [trade] = simulate_trades(df, [_level(df.index[0])], atr, flat_at_session_close=True)
+
+    assert trade.exit_reason == "target"
+
+
+def test_summarize_counts_session_closes_apart_from_timeouts():
+    df = _two_quiet_sessions()
+    atr = pd.Series(1.0, index=df.index)
+
+    report = summarize(simulate_trades(df, [_level(df.index[0])], atr, flat_at_session_close=True))
+
+    assert report.session_closes == 1
+    assert report.timeouts == 0
 
 
 # ---------------------------------------------------------------------------

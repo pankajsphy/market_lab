@@ -36,7 +36,7 @@ from dataclasses import dataclass
 
 import pandas as pd
 
-from .indicators import atr as compute_atr
+from .indicators import median_atr
 from .structure import SwingPoint
 
 
@@ -94,12 +94,10 @@ def _price_tolerance(df: pd.DataFrame, tolerance_atr: float) -> float:
 
     A single scalar off the median ATR rather than the per-bar series:
     `atr` is NaN for its first `window` bars, and "are these two swings
-    basically the same price" is a whole-chart question anyway.
+    basically the same price" is a whole-chart question anyway. The scale
+    itself lives in `indicators.median_atr`, shared with `core.sr_map`.
     """
-    scale = compute_atr(df).median()
-    if scale != scale or scale <= 0:  # NaN on very short series
-        scale = float(df["high"].max() - df["low"].min()) or 1.0
-    return float(scale) * tolerance_atr
+    return median_atr(df, tolerance_atr)
 
 
 def find_liquidity_levels(

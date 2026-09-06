@@ -1,7 +1,11 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import CardSettingsBar from "../components/CardSettingsBar";
 import ChartCard from "../components/ChartCard";
-import SymbolInput from "../components/SymbolInput";
+import ClaudeChat from "../components/ClaudeChat";
+import RefreshControls from "../components/RefreshControls";
+import { useAutoRefresh } from "../useAutoRefresh";
+import { useCardClipboard } from "../useCardClipboard";
 import {
   createCard, createTab, deleteCard, deleteTab, fetchCards, fetchTabs,
   reorderCards, updateCard, updateTab,
@@ -24,9 +28,17 @@ export default function DashboardPage() {
   const [cards, setCards] = useState<ChartCardConfig[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
-  const [symbolDraft, setSymbolDraft] = useState("");
+  const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
+  // Persisted so a dashboard left running keeps refreshing across reloads.
+  const [live, setLive] = useState(() => localStorage.getItem("market_lab.live") !== "off");
+  const [askOpen, setAskOpen] = useState(false);
+  const { clipboard, copy } = useCardClipboard();
 
   const activeTab = tabs.find((t) => t.id === tabId) ?? null;
+  const selectedCard = cards.find((c) => c.id === selectedCardId) ?? null;
+  const { tokens, lastRefreshed, refreshAll } = useAutoRefresh(
+    cards, activeTab?.symbol ?? "", live,
+  );
 
   useEffect(() => {
     fetchTabs().then(setTabs).catch((err) => setError(err.message));
@@ -43,8 +55,16 @@ export default function DashboardPage() {
 
   useEffect(() => {
     if (!activeTab) return;
-    setSymbolDraft(activeTab.symbol);
-    fetchCards(activeTab.id).then(setCards).catch((err) => setError(err.message));
+    // Cards belong to a tab, so a selection cannot survive a tab switch.
+    setSelectedCardId(null);
+    fetchCards(activeTab.id)
+      .then((loaded) => {
+        setCards(loaded);
+        // Start with the first card selected so the settings bar is useful
+        // immediately rather than showing an empty prompt.
+        setSelectedCardId(loaded[0]?.id ?? null);
+      })
+      .catch((err) => setError(err.message));
   }, [activeTab]);
 
   const patchCard = useCallback(
@@ -57,18 +77,33 @@ export default function DashboardPage() {
     [],
   );
 
-  const addCard = async () => {
+  const addCard = useCallback(async () => {
     if (!activeTab) return;
     try {
       const created = await createCard(newId(), activeTab.id);
       setCards((prev) => [...prev, created]);
+      setSelectedCardId(created.id);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
-  };
+  }, [activeTab]);
+
+  // Paste the buffered card as a new one on the active tab. The buffer holds
+  // a config, not an id, so this always creates rather than aliasing.
+  const pasteCard = useCallback(async () => {
+    if (!activeTab || !clipboard) return;
+    try {
+      const created = await createCard(newId(), activeTab.id, clipboard);
+      setCards((prev) => [...prev, created]);
+      setSelectedCardId(created.id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }, [activeTab, clipboard]);
 
   const removeCard = async (id: string) => {
     setCards((prev) => prev.filter((c) => c.id !== id));
+    setSelectedCardId((current) => (current === id ? null : current));
     deleteCard(id).catch((err) => setError(err.message));
   };
 
@@ -83,6 +118,34 @@ export default function DashboardPage() {
       return next;
     });
   };
+
+  // ⌘/Ctrl+C and ⌘/Ctrl+V on the dashboard itself. Typing in a field, or
+  // copying selected text, must still do the normal thing -- so both are
+  // skipped when focus is in an input or a real text selection exists.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey)) return;
+      const key = event.key.toLowerCase();
+      if (key !== "c" && key !== "v") return;
+
+      const target = event.target as HTMLElement | null;
+      if (target?.closest("input, textarea, select, [contenteditable='true']")) return;
+
+      if (key === "c") {
+        if (!selectedCard) return;
+        if (!window.getSelection()?.isCollapsed) return;
+        event.preventDefault();
+        copy(selectedCard);
+      } else {
+        if (!clipboard) return;
+        event.preventDefault();
+        void pasteCard();
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedCard, clipboard, copy, pasteCard]);
 
   const addTab = async () => {
     try {
@@ -107,14 +170,16 @@ export default function DashboardPage() {
     updateTab(id, { name }).catch((err) => setError(err.message));
   };
 
-  const commitTabSymbol = (event: FormEvent) => {
-    event.preventDefault();
-    if (!activeTab) return;
-    const symbol = symbolDraft.trim().toUpperCase();
-    if (!symbol) return;
-    setTabs((prev) => prev.map((t) => (t.id === activeTab.id ? { ...t, symbol } : t)));
-    updateTab(activeTab.id, { symbol }).catch((err) => setError(err.message));
-  };
+  const applyTabSymbol = useCallback(
+    (ticker: string) => {
+      if (!activeTab) return;
+      const symbol = ticker.trim().toUpperCase();
+      if (!symbol) return;
+      setTabs((prev) => prev.map((t) => (t.id === activeTab.id ? { ...t, symbol } : t)));
+      updateTab(activeTab.id, { symbol }).catch((err) => setError(err.message));
+    },
+    [activeTab],
+  );
 
   return (
     <div className="dashboard">
@@ -165,24 +230,66 @@ export default function DashboardPage() {
 
       {activeTab && (
         <>
+          {/* One row, one ticker field. The tab-wide ticker used to have its
+              own input beside the card's, but a tab typically holds several
+              tickers at different timeframes, so the card's is the one in
+              constant use -- the tab's is now the "to tab" action on the same
+              field. */}
           <div className="dashboard-toolbar">
-            <form className="dashboard-symbol-form" onSubmit={commitTabSymbol}>
-              <label htmlFor="tab-symbol">Ticker</label>
-              <SymbolInput
-                id="tab-symbol"
-                value={symbolDraft}
-                onChange={setSymbolDraft}
-                onCommit={(ticker) => {
-                  setSymbolDraft(ticker);
-                  setTabs((prev) => prev.map((t) => (t.id === activeTab.id ? { ...t, symbol: ticker } : t)));
-                  updateTab(activeTab.id, { symbol: ticker }).catch((err) => setError(err.message));
-                }}
-                placeholder="AAPL, BHP.AX"
-              />
-              <button type="submit">Apply</button>
-            </form>
-            <button type="button" onClick={addCard}>+ Add chart</button>
+            <CardSettingsBar
+              card={selectedCard}
+              tabSymbol={activeTab.symbol}
+              onChange={(fields) => selectedCard && patchCard(selectedCard.id, fields)}
+              onApplyToTab={applyTabSymbol}
+              onCopy={() => selectedCard && copy(selectedCard)}
+              onPaste={() => void pasteCard()}
+              canPaste={clipboard !== null}
+            />
+            <RefreshControls
+              live={live}
+              onToggleLive={() => {
+                setLive((prev) => {
+                  localStorage.setItem("market_lab.live", prev ? "off" : "on");
+                  return !prev;
+                });
+              }}
+              onRefreshAll={refreshAll}
+              cards={cards}
+              tabSymbol={activeTab.symbol}
+              lastRefreshed={lastRefreshed}
+            />
+            <button
+              type="button"
+              className={askOpen ? "add-chart active" : "add-chart"}
+              onClick={() => setAskOpen((prev) => !prev)}
+              title="Ask Claude about the selected chart"
+            >
+              Ask Claude
+            </button>
+            <button type="button" className="add-chart" onClick={() => void addCard()}>
+              + Add chart
+            </button>
           </div>
+
+          {/* Docked beside the grid rather than over it, and pointed at the
+              selected card -- the same selection the settings bar acts on, so
+              "is this a good entry?" needs no restating of which chart. */}
+          {askOpen && (
+            <div className="claude-dock">
+              <ClaudeChat
+                scope={selectedCard ? `card.${selectedCard.id}` : `tab.${activeTab.id}`}
+                symbol={selectedCard ? (selectedCard.symbol ?? activeTab.symbol) : activeTab.symbol}
+                ktype={selectedCard?.ktype ?? "daily"}
+                lookbackDays={selectedCard?.lookback_days ?? null}
+                indicators={selectedCard?.indicators ?? null}
+                contextLabel={
+                  selectedCard
+                    ? `${selectedCard.symbol ?? activeTab.symbol} \u00b7 ${selectedCard.ktype}`
+                    : "no card selected"
+                }
+              />
+            </div>
+          )}
 
           <div className="card-grid">
             {cards.map((card) => (
@@ -190,6 +297,9 @@ export default function DashboardPage() {
                 key={card.id}
                 card={card}
                 tabSymbol={activeTab.symbol}
+                selected={card.id === selectedCardId}
+                refreshToken={tokens[card.id] ?? 0}
+                onSelect={() => setSelectedCardId(card.id)}
                 onChange={(fields) => patchCard(card.id, fields)}
                 onDelete={() => removeCard(card.id)}
                 onMove={(direction) => moveCard(card.id, direction)}

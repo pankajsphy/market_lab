@@ -6,6 +6,7 @@ from market_lab.core.indicators import LinearTrendResult
 from market_lab.core.liquidity import LiquidityLevel
 from market_lab.core.patterns.candlestick_patterns import PatternResult
 from market_lab.core.pd_array import DealingRange, OrderBlock
+from market_lab.core.sfp_liquidity import SFPLiquidityCombo
 from market_lab.core.plotly_charts import (
     TradeMarker,
     _line_xy_with_session_breaks,
@@ -849,6 +850,21 @@ def test_a_diagonal_draws_dashed_and_says_so():
     assert trace.line.dash == "dot"
 
 
+def test_a_truncated_count_draws_dashdot_and_names_the_shortfall():
+    """Lesson 12. The shortfall is the whole content of a truncation, so it
+    belongs in the legend rather than only in the ratios -- and the dash
+    keeps it from passing for a clean impulse the way a diagonal can't.
+    """
+    count = _wave([100.0, 200.0, 150.0, 300.0, 250.0, 290.0], kind="truncated")
+    count.ratios["w5_shortfall"] = 0.0667
+
+    fig = build_interactive_chart("TEST", _daily_bars(12), wave_count=count)
+
+    trace = next(t for t in fig.data if (t.name or "").startswith("Wave truncated"))
+    assert trace.line.dash == "dashdot"
+    assert "missed by 7%" in trace.name
+
+
 def test_an_extended_wave_is_named_in_the_legend():
     count = _wave([100.0, 200.0, 150.0, 550.0, 450.0, 600.0], extended="3")
 
@@ -872,3 +888,163 @@ def test_bullish_and_bearish_counts_take_the_direction_colours():
 def test_no_wave_trace_without_a_count():
     fig = build_interactive_chart("TEST", _daily_bars(12))
     assert not [t for t in fig.data if (t.name or "").startswith("Wave")]
+
+
+# ------------------------------------------------- S/R map (lesson 14)
+
+def _sr(price, *, timeframe="1d", role="support", score=0.8, first=None,
+        flipped=False, absorbed=0, tests=2):
+    from market_lab.core.sr_map import SRLevel, SRTest
+
+    visit = SRTest(
+        start_date=first, end_date=first, bars=1, kind="test", side="above",
+        reaction_atr=1.5, decisive=True, volume_ratio=1.5,
+    )
+    return SRLevel(
+        price=price, low=price - 0.5, high=price + 0.5,
+        timeframe=timeframe, role=role, flipped=flipped, flip_date=first if flipped else None,
+        swing_count=2, round_number=False, first_date=first, last_test_date=first,
+        tests=[visit] * tests, score=score, components={}, absorbed=absorbed,
+    )
+
+
+def test_sr_map_draws_a_zone_and_an_anchor_line_per_level():
+    df = _daily_bars(10)
+    levels = [_sr(100.0, first=df.index[2]), _sr(105.0, first=df.index[3])]
+    fig = build_interactive_chart("X", df, sr_levels=levels)
+
+    rects = [s for s in fig.layout.shapes if s.type == "rect"]
+    lines = [s for s in fig.layout.shapes if s.type == "line" and s.y0 in (100.0, 105.0)]
+    assert len(rects) == 2
+    assert len(lines) == 2
+
+
+def test_an_sr_zone_starts_at_its_own_origin_clamped_to_the_visible_window():
+    """A Daily level's first swing routinely predates a 15-min chart's left
+    edge; an unclamped x0 silently stretches the figure's x-range."""
+    df = _daily_bars(10)
+    before = df.index[0] - pd.Timedelta(days=400)
+    fig = build_interactive_chart("X", df, sr_levels=[_sr(100.0, first=before)])
+
+    rect = next(s for s in fig.layout.shapes if s.type == "rect")
+    assert pd.Timestamp(rect.x0) == df.index[0], "must clamp to the first visible bar"
+
+
+def test_a_higher_scoring_sr_level_draws_a_thicker_line_bounded_at_three():
+    df = _daily_bars(10)
+    fig = build_interactive_chart("X", df, sr_levels=[
+        _sr(100.0, score=0.1, first=df.index[1]),
+        _sr(105.0, score=1.0, first=df.index[1]),
+    ])
+    by_price = {s.y0: s for s in fig.layout.shapes if s.type == "line" and s.y0 in (100.0, 105.0)}
+    assert by_price[105.0].line.width > by_price[100.0].line.width
+    assert by_price[105.0].line.width <= 3.0
+
+
+def test_the_sr_timeframe_is_encoded_as_the_line_dash():
+    df = _daily_bars(10)
+    fig = build_interactive_chart("X", df, sr_levels=[
+        _sr(100.0, timeframe="1d", first=df.index[1]),
+        _sr(105.0, timeframe="4h", first=df.index[1]),
+    ])
+    by_price = {s.y0: s for s in fig.layout.shapes if s.type == "line" and s.y0 in (100.0, 105.0)}
+    assert by_price[100.0].line.dash == "solid"
+    assert by_price[105.0].line.dash == "dash"
+
+
+def test_a_flipped_sr_level_is_marked_in_its_label():
+    df = _daily_bars(10)
+    fig = build_interactive_chart("X", df, sr_levels=[_sr(100.0, flipped=True, first=df.index[1])])
+    texts = [a.text for a in fig.layout.annotations]
+    assert any("⇄" in t for t in texts)
+
+
+def test_the_sr_label_carries_timeframe_role_and_test_count():
+    df = _daily_bars(10)
+    fig = build_interactive_chart("X", df, sr_levels=[
+        _sr(100.0, timeframe="1d", role="support", tests=3, first=df.index[1]),
+    ])
+    assert any("D S x3" in a.text for a in fig.layout.annotations)
+
+
+def test_the_sr_legend_entry_names_the_tier_breakdown():
+    df = _daily_bars(10)
+    fig = build_interactive_chart("X", df, sr_levels=[
+        _sr(100.0, timeframe="1d", first=df.index[1]),
+        _sr(105.0, timeframe="4h", first=df.index[1]),
+    ])
+    names = [t.name for t in fig.data if t.name]
+    summary = next(n for n in names if n.startswith("S/R Map"))
+    # "1x1d / 1x4h", never "14H" -- the count and the tag must stay legible
+    # as separate numbers.
+    assert "1\u00d7D" in summary and "1\u00d74H" in summary
+
+
+def test_no_sr_shapes_without_levels():
+    df = _daily_bars(10)
+    fig = build_interactive_chart("X", df, sr_levels=None)
+    assert not [s for s in fig.layout.shapes if s.type == "rect"]
+
+
+# ---------------------------------------------------------------------------
+# SFP at liquidity -- BigBeluga Market Concepts lesson 13
+# ---------------------------------------------------------------------------
+
+
+def _combo(**kw):
+    df = _daily_bars(12)
+    base = dict(
+        date=df.index[6], level=110.0, side="buyside", direction="short", pool_size=1,
+        wick_extreme=115.0, close_back_ratio=0.8, confirmed=True,
+        conviction="pair", confluence_kind=None,
+    )
+    return SFPLiquidityCombo(**{**base, **kw})
+
+
+def test_a_combo_is_marked_at_the_swept_level():
+    fig = build_interactive_chart("TEST", _daily_bars(12), sfp_liquidity_combos=[_combo()])
+
+    trace = next(t for t in fig.data if (t.name or "").startswith("SFP+Liquidity"))
+    assert list(trace.y) == [110.0]
+    assert trace.marker.symbol == ("triangle-down",)
+
+
+def test_an_unconfirmed_combo_draws_hollow():
+    """The same filled/hollow device `_add_swing_failure_patterns` uses --
+    the two overlays are read together, so confirmation has to look the same
+    in both.
+    """
+    fig = build_interactive_chart(
+        "TEST", _daily_bars(12), sfp_liquidity_combos=[_combo(confirmed=False)]
+    )
+
+    trace = next(t for t in fig.data if (t.name or "").startswith("SFP+Liquidity"))
+    assert "unconfirmed" in trace.name
+    assert trace.marker.color == "rgba(0,0,0,0)"
+
+
+def test_the_conviction_tier_is_named_and_sized():
+    fig = build_interactive_chart(
+        "TEST", _daily_bars(12),
+        sfp_liquidity_combos=[_combo(conviction="triple", confluence_kind="order_block")],
+    )
+
+    trace = next(t for t in fig.data if (t.name or "").startswith("SFP+Liquidity"))
+    assert "triple" in trace.name
+    assert trace.marker.size > 11
+
+
+def test_confirmed_and_unconfirmed_combos_split_into_their_own_traces():
+    fig = build_interactive_chart(
+        "TEST", _daily_bars(12),
+        sfp_liquidity_combos=[_combo(), _combo(confirmed=False)],
+    )
+
+    names = [t.name for t in fig.data if (t.name or "").startswith("SFP+Liquidity")]
+    assert len(names) == 2
+
+
+def test_no_combo_trace_without_combos():
+    fig = build_interactive_chart("TEST", _daily_bars(12))
+
+    assert not [t for t in fig.data if (t.name or "").startswith("SFP+Liquidity")]

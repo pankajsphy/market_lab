@@ -348,10 +348,22 @@ INDICATORS: list[dict] = [
         "description": "Unswept swing highs (buyside) and lows (sellside) as standing pools of stop orders, plus recently swept ones faded. The levels themselves, persisted until taken -- Swing Failure Pattern above marks only the sweeping candle, and LuxAlgo's Equal Highs/Lows marks only the pivot pair. ICT naming: buyside sits above price.",
     },
     {
+        "id": "sfp_liquidity_combo",
+        "label": "SFP at Liquidity (Combo)",
+        "category": CATEGORY_STRUCTURE,
+        "description": "The two above, where they land on the same price: a Swing Failure Pattern that swept an unswept liquidity pool (BigBeluga Market Concepts lesson 13). Roughly 4-10% of SFPs qualify, so this is the filtered view of that overlay rather than a second copy of it. Filled once the next bar confirms; a larger marker means an order block or FVG also sat in the swept wick's path, the lesson's highest-conviction tier.",
+    },
+    {
+        "id": "sr_map",
+        "label": "S/R Map (Multi-Timeframe)",
+        "category": CATEGORY_STRUCTURE,
+        "description": "A pruned map of ~8 horizontal support/resistance zones, built from separately fetched Daily and 4H bars and projected onto this chart (BigBeluga Market Concepts, lesson 14). Each zone has been tested at least twice and is ranked on test count, age, reaction quality and volume; thicker and more solid means higher timeframe, and a level whose role has flipped is marked. Distinct from Swing Trendlines, whose lines are sloped, and from Buyside/Sellside Liquidity, which marks the swing extremes price has *not* yet taken. Decision points, not entry triggers.",
+    },
+    {
         "id": "wave_count",
         "label": "Elliott Wave Count",
         "category": CATEGORY_STRUCTURE,
-        "description": "Best-fitting 5-wave impulse over the chart's swings, validated against Elliott's three rules and scored on the Fibonacci ratios (BigBeluga Wave Analysis, lessons 4 and 6). One degree only, and the legend carries the fit score -- wave counts are ambiguous, so a low score means treat it lightly.",
+        "description": "Best-fitting 5-wave impulse over the chart's swings, validated against Elliott's three rules and scored on the Fibonacci ratios (BigBeluga Wave Analysis, lessons 4, 6, 10 and 12). One degree only, and the legend carries the fit score -- wave counts are ambiguous, so a low score means treat it lightly. A count labelled 'truncated' is a fifth wave that finished its own five sub-waves but failed to exceed wave 3; the legend says by how much.",
     },
     {
         "id": "weekly_high_low",

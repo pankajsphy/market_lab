@@ -1,6 +1,7 @@
 import datetime as dt
 
 import pandas as pd
+import pytest
 
 from market_lab.data import router
 
@@ -42,9 +43,10 @@ def test_get_ohlcv_routes_us_symbol_through_moomoo_client(monkeypatch):
         def close(self):
             calls["closed"] = True
 
-        def get_historical_klines(self, code, *, ktype, start, end):
+        def get_historical_klines(self, code, *, ktype, start, end, max_count):
             calls["code"] = code
             calls["ktype"] = ktype
+            calls["max_count"] = max_count
             return pd.DataFrame({"open": [1.0]})
 
     monkeypatch.setattr(router, "MoomooClient", FakeClient)
@@ -54,6 +56,56 @@ def test_get_ohlcv_routes_us_symbol_through_moomoo_client(monkeypatch):
     assert calls["code"] == "US.AAPL"
     assert calls["connected"] and calls["closed"]
     assert not df.empty
+
+
+def test_get_ohlcv_asks_opend_for_the_whole_lookback_window(monkeypatch):
+    """MoomooClient defaults to max_count=180 and Moomoo paginates forward
+    from `start`, so a router request that doesn't raise the cap gets the
+    *oldest* 180 bars of the window instead of the most recent ones.
+    """
+    calls = {}
+
+    class FakeClient:
+        def connect(self):
+            pass
+
+        def close(self):
+            pass
+
+        def get_historical_klines(self, code, *, ktype, start, end, max_count):
+            calls["max_count"] = max_count
+            return pd.DataFrame({"open": [1.0]})
+
+    monkeypatch.setattr(router, "MoomooClient", FakeClient)
+
+    router.get_ohlcv("AAPL", ktype="daily", lookback_days=730, end=dt.date(2026, 8, 15))
+    # ~520 trading days in 730 calendar days, and never below the client default.
+    assert calls["max_count"] > 500
+
+    router.get_ohlcv("AAPL", ktype="15min", lookback_days=180, end=dt.date(2026, 8, 15))
+    # 26 bars/session x ~128 sessions -- the old 180-bar default covered 7 of them.
+    assert calls["max_count"] > 3000
+
+
+def test_get_ohlcv_clamps_over_long_yfinance_intraday_lookback(monkeypatch):
+    """yfinance rejects (rather than truncates) an intraday request past its
+    trailing window, returning an empty frame with the reason on stderr.
+    """
+    calls = {}
+
+    def fake_fetch(symbol, *, start, end, interval, tz):
+        calls["days"] = (dt.date.fromisoformat(end) - dt.date.fromisoformat(start)).days
+        return pd.DataFrame({"open": [1.0], "high": [1.0], "low": [1.0], "close": [1.0], "volume": [1]})
+
+    monkeypatch.setattr(router, "fetch_from_yfinance", fake_fetch)
+
+    with pytest.warns(UserWarning, match="clamping"):
+        router.get_ohlcv("KCN.AX", ktype="15min", lookback_days=365, end=dt.date(2026, 8, 15))
+    assert calls["days"] <= 57  # 55-day window, +1 day of `end` padding
+
+    # A daily request has no such cap and must pass through untouched.
+    router.get_ohlcv("KCN.AX", ktype="daily", lookback_days=365, end=dt.date(2026, 8, 15))
+    assert calls["days"] >= 365
 
 
 def test_get_ohlcv_routes_asx_symbol_through_yfinance(monkeypatch):
