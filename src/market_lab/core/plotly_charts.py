@@ -1264,7 +1264,19 @@ def _apply_rangebreaks(fig: go.Figure, df: pd.DataFrame) -> None:
         session_end = max(distinct_times)
         start_hour = session_start.hour + session_start.minute / 60
         end_hour = session_end.hour + session_end.minute / 60
-        if start_hour or end_hour:
+
+        # The break must start when the last bar's period *ends*, not when it
+        # begins. A bar stamped 16:00 covers 16:00 onward, so a break at 16.0
+        # swallows it: Plotly collapses it onto the boundary and it overlaps
+        # the bar before it. Barely visible at 15min, glaring on a 4h US
+        # chart where the session is only two bars wide.
+        within_day = df.index.to_series().groupby(df.index.normalize()).diff().dropna()
+        bar_hours = within_day.median().total_seconds() / 3600 if not within_day.empty else 0.0
+        end_hour = (end_hour + bar_hours) % 24
+
+        # Equal bounds would hide the whole axis rather than nothing, which is
+        # what a session spanning the full 24h resolves to.
+        if start_hour != end_hour:
             breaks.append(dict(bounds=[end_hour, start_hour], pattern="hour"))
 
     fig.update_xaxes(rangebreaks=breaks)

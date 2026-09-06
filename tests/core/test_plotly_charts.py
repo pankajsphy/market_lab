@@ -71,7 +71,9 @@ def test_intraday_chart_hides_weekends_and_the_actual_session_gap():
     assert len(breaks) == 2
     assert breaks[0].bounds == ("sat", "mon")
     assert breaks[1].pattern == "hour"
-    assert breaks[1].bounds == (16.0, 10.0)
+    # 17.0, not 16.0: the 16:00 bar covers 16:00-17:00, and a break starting
+    # at 16.0 would swallow the session's own last candle.
+    assert breaks[1].bounds == (17.0, 10.0)
 
 
 def test_intraday_chart_adapts_to_different_session_hours():
@@ -85,7 +87,26 @@ def test_intraday_chart_adapts_to_different_session_hours():
     fig = build_interactive_chart("TEST", df)
 
     breaks = fig.layout.xaxis.rangebreaks
-    assert breaks[1].bounds == (15.5, 9.5)
+    assert breaks[1].bounds == (16.5, 9.5)
+
+
+def test_no_bar_falls_inside_the_hidden_overnight_window():
+    """The regression this guards: the break used to start at the last bar's
+    own timestamp, so every session's closing candle landed in the hidden
+    region and Plotly collapsed it onto the boundary -- candles and volume
+    bars visibly overlapping. On a 4h US chart that was half of all bars,
+    since the session is only two bars wide.
+    """
+    df = _intraday_bars(session_hours=(10, 13), days=5)  # two bars a session
+
+    fig = build_interactive_chart("TEST", df)
+
+    hour_break = next(b for b in fig.layout.xaxis.rangebreaks if b.pattern == "hour")
+    end, start = hour_break.bounds
+    for stamp in df.index:
+        hour = stamp.hour + stamp.minute / 60
+        hidden = (hour >= end or hour < start) if end > start else (end <= hour < start)
+        assert not hidden, f"{stamp} falls in the hidden window {end}-{start}"
 
 
 def test_dealing_range_draws_premium_discount_and_an_equilibrium_band():
