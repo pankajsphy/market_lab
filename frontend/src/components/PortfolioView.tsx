@@ -233,6 +233,7 @@ export default function PortfolioView() {
         {owners.map((owner) => {
           const mine = holdings.filter((h) => h.owner === owner);
           const open = mine.filter((h) => h.status === "Open");
+          const closed = mine.filter((h) => h.status !== "Open");
           return (
             <details className="holdings-panel" key={owner} open>
               <summary>
@@ -245,7 +246,40 @@ export default function PortfolioView() {
                 </span>
               </summary>
               {mine.length > 0 ? (
-                <HoldingsTable holdings={mine} onChanged={reload} />
+                <>
+                  {/* Open and closed answer different questions -- what is at
+                      risk now, versus what a past position ended up making --
+                      and the closed list only grows. Open stays expanded;
+                      closed is there when you go looking for it. */}
+                  <details className="holdings-subpanel" open>
+                    <summary>
+                      <span className="panel-title">Open</span>
+                      <span className="panel-value">
+                        ${fmtPanelTotal(open.reduce((sum, h) => sum + (h.market_value ?? 0), 0))}
+                      </span>
+                      <span className="panel-count">{open.length}</span>
+                    </summary>
+                    {open.length > 0 ? (
+                      <HoldingsTable holdings={open} onChanged={reload} />
+                    ) : (
+                      <p className="hint">Nothing open for {owner}.</p>
+                    )}
+                  </details>
+                  <details className="holdings-subpanel">
+                    <summary>
+                      <span className="panel-title">Closed</span>
+                      <span className="panel-value">
+                        {fmtSigned(closed.reduce((sum, h) => sum + h.realized_gain, 0))}
+                      </span>
+                      <span className="panel-count">{closed.length}</span>
+                    </summary>
+                    {closed.length > 0 ? (
+                      <HoldingsTable holdings={closed} onChanged={reload} />
+                    ) : (
+                      <p className="hint">Nothing closed for {owner} yet.</p>
+                    )}
+                  </details>
+                </>
               ) : (
                 <p className="hint">No holdings recorded for {owner} yet.</p>
               )}

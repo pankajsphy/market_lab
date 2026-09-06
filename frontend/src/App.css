@@ -412,6 +412,33 @@
   padding: 12px 16px;
 }
 
+/* Open/Closed inside an owner's Holdings panel. Indented and unboxed so the
+   nesting is legible without a second border competing with the outer one. */
+.holdings-subpanel {
+  margin-left: 10px;
+  padding-left: 10px;
+  border-left: 2px solid rgba(128, 128, 128, 0.2);
+}
+
+.holdings-subpanel + .holdings-subpanel {
+  margin-top: 10px;
+}
+
+.holdings-subpanel > summary {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  cursor: pointer;
+  user-select: none;
+  /* A step below the owner heading above it. */
+  font-size: 12px;
+  opacity: 0.85;
+}
+
+.holdings-subpanel[open] > summary {
+  margin-bottom: 8px;
+}
+
 .cash-panel > summary,
 .holdings-panel > summary {
   display: flex;
