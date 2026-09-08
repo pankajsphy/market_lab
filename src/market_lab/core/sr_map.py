@@ -661,3 +661,57 @@ def frames_from_single(df: pd.DataFrame) -> dict[str, pd.DataFrame]:
 
     frames["chart"] = df
     return frames
+
+
+def next_obstacle(levels: list[SRLevel], price: float, *, direction: str) -> SRLevel | None:
+    """The nearest qualified level standing between `price` and open space.
+
+    **Nearest by price, not best by score.** `find_sr_levels` ranks by
+    historical quality, which answers "which levels are worth drawing"; this
+    answers "which one does price hit first", and they are rarely the same
+    level. A weak zone three cents away obstructs a move that a strong one
+    twenty percent away does not.
+
+    `direction` is the trade's, so a long looks up at resistance and a short
+    looks down at support. A level whose zone already contains `price` is not
+    an obstacle -- price is inside it, not approaching it.
+    """
+    if direction == "long":
+        ahead = [lv for lv in levels if lv.low > price]
+        return min(ahead, key=lambda lv: lv.low - price, default=None)
+    ahead = [lv for lv in levels if lv.high < price]
+    return max(ahead, key=lambda lv: lv.high, default=None)
+
+
+def clear_run(
+    levels: list[SRLevel],
+    pools: list,
+    price: float,
+    *,
+    direction: str,
+    atr: float,
+) -> tuple[SRLevel | None, list, float]:
+    """`(next obstacle, untouched pools beyond it, the gap between, in ATR)`.
+
+    The "one level left, then open space" reading: what price has to get
+    through, and how much empty room sits behind it before the next thing
+    that matters. `pools` are `liquidity.LiquidityLevel`s -- only unswept ones
+    count, since a pool already taken is not a destination.
+
+    Measured in **ATR, not percent**. A four-percent run is a long way on an
+    index and noise on a small cap; ATR is what makes "open space" mean the
+    same thing on a $2 ASX name and a $300 US one. Returns `0.0` for the gap
+    when there is nothing beyond the obstacle to run to.
+    """
+    obstacle = next_obstacle(levels, price, direction=direction)
+    edge = price if obstacle is None else (obstacle.high if direction == "long" else obstacle.low)
+
+    resting = [p for p in pools if not p.swept]
+    if direction == "long":
+        beyond = sorted((p for p in resting if p.price > edge), key=lambda p: p.price)
+    else:
+        beyond = sorted((p for p in resting if p.price < edge), key=lambda p: -p.price)
+
+    if not beyond or atr <= 0:
+        return obstacle, beyond, 0.0
+    return obstacle, beyond, abs(beyond[0].price - edge) / atr

@@ -277,6 +277,138 @@ def _combo_lines(df, swings, *, label: str = "", limit: int = 4) -> list[str]:
     return out
 
 
+def _bars_between(df, start, end) -> int:
+    """Bars from `start` to `end` -- the axis a trendline was drawn on."""
+    positions = {stamp: i for i, stamp in enumerate(df.index)}
+    a, b = positions.get(start), positions.get(end)
+    return 0 if a is None or b is None else abs(b - a)
+
+
+def _narrative_lines(df, swings=None, *, label: str = "", news_dates=None) -> list[str]:
+    """The break-and-retest chain as prose-ready facts (BigBeluga's BSX read).
+
+    Reports the **stage** the chain actually reached, not just its levels. A
+    trendline break nobody has come back to test is a different statement from
+    a block that held, and both are different from no setup at all -- a
+    formatter that blurred them would hand a narrator the material for a story
+    it cannot support.
+
+    Says so explicitly when there is no setup. An absent block leaves Claude
+    unable to tell "no chain found" from "structure wasn't looked at", and it
+    will fill that gap.
+    """
+    import datetime as dt
+
+    from market_lab.core.break_retest import find_break_retest
+
+    setup = find_break_retest(df, swings=swings)
+    if setup is None:
+        return [
+            f"Structural read{label}: no recent break-and-retest -- no trendline"
+            " break inside the last ~90 bars that a regime stands behind."
+        ]
+
+    tl = setup.trendline_break
+    stage = {
+        "break": "the line broke; nothing has come back to test it yet",
+        "shift": "the line broke with a structure shift; no retest yet",
+        "retest": "retested, but the block did NOT hold",
+        "held": "retested and HELD -- the full chain",
+    }[setup.stage]
+
+    out = [
+        f"Structural read{label}: {setup.direction} break-and-retest -- {stage}",
+        f"  regime: {setup.regime_breaks} consecutive"
+        f" {'bearish' if setup.direction == 'bullish' else 'bullish'} breaks,"
+        f" {setup.regime_start:%Y-%m-%d} .. {setup.regime_end:%Y-%m-%d}",
+        # `bars_held` counts only the bars scanned after the regime ended, so
+        # it is not the line's lifetime. The span from its anchor is.
+        f"  trendline anchored {tl.line.start_date:%Y-%m-%d} at {tl.line.start_price:.4f},"
+        f" capping for {_bars_between(df, tl.line.start_date, tl.date)} bars;"
+        f" broken {tl.date:%Y-%m-%d} on a close at {tl.price:.4f}"
+        f" (line at {tl.line_price:.4f}), {setup.bars_since_break} bars ago",
+    ]
+
+    if setup.shift_event is not None:
+        # Never the word "MSS": `core.structure` has no such label, and using
+        # the source's word would imply a detector that does not exist.
+        together = "the same move" if abs(setup.shift_gap_bars or 0) <= 2 else (
+            f"{abs(setup.shift_gap_bars)} bars apart"
+        )
+        out.append(
+            f"  structure shift: {setup.shift_event.direction}"
+            f" {setup.shift_event.label} {setup.shift_event.date:%Y-%m-%d} --"
+            f" {together}. Reported as a ChoCH, not an MSS: this repo has no"
+            " MSS detector, and a ChoCH is the first break against the trend."
+        )
+    else:
+        out.append("  no structure shift near the break -- the line gave way on its own")
+
+    if setup.origin_block is not None:
+        ob = setup.origin_block
+        out.append(
+            f"  origin order block {ob.bottom:.4f}-{ob.top:.4f} (the move that broke the line)"
+        )
+        if setup.retested:
+            verdict = "HELD" if setup.held else "FAILED -- closed back through it"
+            out.append(
+                f"    retested {setup.retest_date:%Y-%m-%d}, {verdict};"
+                f" travelled {setup.reaction_atr:.2f} ATR away"
+            )
+        else:
+            out.append("    not yet retested")
+    else:
+        out.append("  no order block recoverable for the breaking move")
+
+    if setup.next_obstacle is not None:
+        ob = setup.next_obstacle
+        last = float(df["close"].iloc[-1])
+        away = (ob.price - last) / last * 100
+        out.append(
+            f"  next obstacle: {ob.price:.4f} {ob.role} (score {ob.score:.2f},"
+            f" {len(ob.tests)} tests) {away:+.1f}% away"
+        )
+    else:
+        out.append("  no qualified level in the way")
+
+    if setup.open_space:
+        pools = ", ".join(f"{p.price:.4f}" for p in setup.open_space[:3])
+        out.append(
+            f"  beyond it: untouched liquidity at {pools} --"
+            f" {setup.space_atr:.1f} ATR of clear run to the first"
+        )
+
+    if setup.invalidation is not None:
+        out.append(
+            f"  invalidation: protected {'low' if setup.direction == 'bullish' else 'high'}"
+            f" {setup.invalidation:.4f} ({setup.invalidation_date:%Y-%m-%d});"
+            " a close beyond it ends the premise"
+        )
+
+    # News against the structure timeline, in this block rather than beside
+    # it. Handed two separate lists, a narrator has to guess the relationship;
+    # the offset is the whole observation -- a break that preceded the bad
+    # news means the structure absorbed it rather than caused it.
+    if news_dates:
+        try:
+            broke = tl.date.date() if hasattr(tl.date, "date") else tl.date
+            offsets = sorted((d - broke).days for d in news_dates if d)
+            if offsets:
+                first = offsets[0]
+                when = (
+                    f"the earliest headline is {abs(first)} days"
+                    f" {'after' if first >= 0 else 'before'} it"
+                )
+                out.append(
+                    f"  news vs structure: the line broke {tl.date:%Y-%m-%d}; {when}"
+                    + (" -- the break came first" if first > 0 else "")
+                )
+        except Exception:
+            logger.exception("narrative: news/structure timing failed")
+
+    return out
+
+
 # The ladder the ticker-analysis skill uses, minus the fetch cost of the
 # rungs that rarely change an answer at this altitude.
 _RESEARCH_LADDER = (("daily", 730), ("4h", 180), ("1h", 60), ("15min", 40))
@@ -509,11 +641,98 @@ def _combos(symbol: str) -> list[str]:
         return ["SFP at liquidity: unavailable"]
 
 
+# Daily only, and cached. `_research` has no top-level cache, so every block
+# in it is paid per question -- and this one runs the structure, trendline,
+# order-block, S/R and liquidity detectors together. Same shape as the ladder
+# cache: 180s TTL, evict the oldest past 32.
+_NARRATIVE_TTL_SECONDS = 180.0
+_narrative_cache: dict[str, tuple[float, list[str]]] = {}
+_news_date_cache: dict[str, tuple[float, list]] = {}
+
+
+def _narrative(symbol: str) -> list[str]:
+    """The structural read on the daily frame."""
+    import time
+
+    hit = _narrative_cache.get(symbol)
+    if hit is not None and time.monotonic() - hit[0] < _NARRATIVE_TTL_SECONDS:
+        return hit[1]
+
+    from market_lab.core.structure import find_swings
+
+    from .chart_service import _fetch_ohlcv_with_timeout
+
+    try:
+        df = _fetch_ohlcv_with_timeout(symbol, "daily", 730)
+        if df is None or df.empty:
+            return []
+        df.columns = [str(c).lower() for c in df.columns]
+        out = _narrative_lines(
+            df, find_swings(df, lookback=3), label=" (daily)", news_dates=_news_dates(symbol),
+        )
+    except Exception:
+        logger.exception("research: structural read failed for %s", symbol)
+        return ["Structural read: unavailable"]
+
+    _narrative_cache[symbol] = (time.monotonic(), out)
+    if len(_narrative_cache) > 32:
+        oldest = min(_narrative_cache, key=lambda k: _narrative_cache[k][0])
+        del _narrative_cache[oldest]
+    return out
+
+
+def _news_dates(symbol: str, *, days: int = 90) -> list:
+    """Publish dates only, for placing headlines on the structure timeline.
+
+    Deliberately a wider window than `_news`' 14 days: the point is where the
+    news sits relative to a break that may be weeks old, and a fortnight
+    cannot reach back far enough to answer that. Best-effort -- the timing
+    line is a bonus, and losing it must not cost the structural read.
+
+    Cached on its own: `_research` also calls `_news`, so without this one
+    research question reaches the (slow, flaky) news endpoint twice.
+    """
+    import datetime as dt
+    import time
+
+    from market_lab.data.news_client import MoomooConnector
+    from market_lab.data.router import run_with_timeout
+
+    end = dt.date.today()
+    start = end - dt.timedelta(days=days)
+
+    def _fetch():
+        connector = MoomooConnector()
+        if not connector.is_available:
+            return []
+        found = []
+        for item in connector.fetch_news(symbol, start.isoformat(), end.isoformat(), size=40):
+            stamp = str(getattr(item, "publish_time", ""))[:10]
+            try:
+                found.append(dt.date.fromisoformat(stamp))
+            except ValueError:
+                continue
+        return found
+
+    hit = _news_date_cache.get(symbol)
+    if hit is not None and time.monotonic() - hit[0] < _NARRATIVE_TTL_SECONDS:
+        return hit[1]
+    try:
+        found = run_with_timeout(_fetch, timeout_seconds=_NEWS_BUDGET_SECONDS) or []
+    except Exception:
+        found = []
+    _news_date_cache[symbol] = (time.monotonic(), found)
+    if len(_news_date_cache) > 32:
+        del _news_date_cache[min(_news_date_cache, key=lambda k: _news_date_cache[k][0])]
+    return found
+
+
 def _research(symbol: str) -> list[str]:
-    """The Analysis page's wider context: ladder, waves, combos, profile,
-    edges, news, cloud."""
+    """The Analysis page's wider context: ladder, structural read, waves,
+    combos, profile, edges, news, cloud."""
     return (
         _ladder(symbol) + [""]
+        + _narrative(symbol) + [""]
         + _waves(symbol) + [""]
         + _combos(symbol) + [""]
         + _daily_profile(symbol) + [""]

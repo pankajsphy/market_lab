@@ -140,3 +140,89 @@ def find_swing_trendlines(df: pd.DataFrame) -> list[SwingTrendline]:
             )
         )
     return out
+
+
+@dataclass(kw_only=True)
+class TrendlineBreak:
+    line: SwingTrendline
+    date: object  # the bar that closed through
+    price: float  # that bar's close
+    line_price: float  # where the line sat on that bar
+    bars_held: int  # bars the line capped price before it broke
+
+
+def trendline_price_at(line: SwingTrendline, df: pd.DataFrame, date) -> float:
+    """Where `line` sits on the bar at `date`, extrapolating past its anchors.
+
+    Interpolated on **bar index, not calendar time**. The chart hides weekends
+    and overnight gaps (`plotly_charts._apply_rangebreaks`), so a line drawn
+    across bars drifts against those bars if it is evaluated in calendar time
+    -- a Monday would sit three days along a line the eye reads as one step.
+    Bar index is the axis the line was drawn on.
+    """
+    positions = {stamp: i for i, stamp in enumerate(df.index)}
+    a, b = positions.get(line.start_date), positions.get(line.end_date)
+    if a is None or b is None or a == b:
+        return float(line.start_price)
+    at = positions.get(date)
+    if at is None:
+        return float(line.start_price)
+    slope = (line.end_price - line.start_price) / (b - a)
+    return float(line.start_price + slope * (at - a))
+
+
+def find_trendline_break(
+    df: pd.DataFrame,
+    line: SwingTrendline,
+    *,
+    after=None,
+    min_closes: int = 1,
+) -> TrendlineBreak | None:
+    """The first bar to close decisively through `line`, or None.
+
+    A **close** through, never a wick. That matches
+    `structure.detect_structure_events`, which is close-based, and it is the
+    same distinction Lesson 11 draws for sweeps: a wick past a level that
+    closes back inside is a rejection of the level, which is the opposite of
+    breaking it.
+
+    Direction follows `kind`: a resistance line breaks upward, a support line
+    downward. `min_closes` requires that many *consecutive* closes beyond the
+    line before calling it, for callers that want more than a single bar.
+
+    `after` skips everything up to and including that date -- how a caller
+    asks for the break that ended a regime rather than some earlier poke.
+    """
+    if df.empty or min_closes < 1:
+        return None
+
+    upward = line.kind == "resistance"
+    run = 0
+    first_of_run = None
+    held = 0
+
+    for stamp in df.index:
+        if after is not None and stamp <= after:
+            continue
+        level = trendline_price_at(line, df, stamp)
+        close = float(df["close"].loc[stamp])
+        beyond = close > level if upward else close < level
+        if not beyond:
+            run = 0
+            first_of_run = None
+            held += 1
+            continue
+        run += 1
+        if first_of_run is None:
+            first_of_run = stamp
+        if run >= min_closes:
+            # Dated at the first close of the run, not the confirming one:
+            # that is the bar the line actually gave way on.
+            return TrendlineBreak(
+                line=line,
+                date=first_of_run,
+                price=float(df["close"].loc[first_of_run]),
+                line_price=trendline_price_at(line, df, first_of_run),
+                bars_held=held,
+            )
+    return None

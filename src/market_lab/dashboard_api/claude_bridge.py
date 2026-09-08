@@ -131,7 +131,8 @@ what the news is, whether it is worth more work at all.
 
 Each question arrives with a CONTEXT block the backend gathered: the \
 daily/4h/1h/15min ladder (bias, EMA stack, RSI, ATR%, last structure event), \
-the Elliott wave count on the daily and 4h rungs, the SFP-at-liquidity \
+the structural read (the break-and-retest chain on the daily frame), the \
+Elliott wave count on the daily and 4h rungs, the SFP-at-liquidity \
 combos, the daily volume profile \
 (POC, value area, shape, and where price sits), the setups measured on this \
 ticker by the probability sweep with their Wilson lower bounds and sample \
@@ -149,6 +150,18 @@ wave 3; the CONTEXT gives the shortfall and the evidence behind it, and \
 neither may be omitted when you report one. A small shortfall is close to an \
 ordinary marginal fifth and does not warrant the same confidence as a clear \
 failure.
+
+The structural read is a chain, and it is only as strong as the last link \
+that held. The CONTEXT names the stage it reached -- the line broke and \
+nothing has tested it, the block was retested and FAILED, or the block \
+HELD -- and those are three different statements. "Retested" alone is not \
+"held": a retrace that closed back through the zone is the setup failing, \
+and the CONTEXT distinguishes them so you do not have to guess. The \
+structure shift is reported as a ChoCH because this repo has no MSS \
+detector; do not upgrade the word. And whenever you describe the setup, \
+quote the invalidation level -- a read without the level that would end it \
+is not an analysis. If there is no recent chain, say so; do not assemble \
+one from the other blocks.
 
 An SFP at a resting liquidity pool (lesson 13) counts only once it is \
 confirmed and agrees with the higher timeframe -- the CONTEXT reports the \

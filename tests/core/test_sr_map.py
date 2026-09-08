@@ -13,7 +13,9 @@ import pytest
 from market_lab.core.sr_map import (
     SRLevel,
     build_sr_map,
+    clear_run,
     find_sr_levels,
+    next_obstacle,
 )
 from market_lab.core.structure import SwingPoint
 
@@ -295,3 +297,82 @@ def test_levels_far_outside_the_visible_range_are_dropped():
     far, _ = _one_level_frame(40.0)
     levels = build_sr_map({"1d": far, "chart": near})
     assert all(lv.price > 60.0 for lv in levels), [lv.price for lv in levels]
+
+
+# ---------------------------------------------------------------------------
+# Proximity -- what price hits first, not what scores best
+# ---------------------------------------------------------------------------
+
+
+def _zone(price: float, *, score: float = 0.5, role: str = "resistance") -> SRLevel:
+    return SRLevel(
+        price=price, low=price - 0.5, high=price + 0.5, timeframe="1d", role=role,
+        flipped=False, flip_date=None, swing_count=2, round_number=False,
+        first_date=None, last_test_date=None, score=score,
+    )
+
+
+class _Pool:
+    """Stand-in for `liquidity.LiquidityLevel` -- only two fields are read."""
+
+    def __init__(self, price: float, swept: bool = False):
+        self.price = price
+        self.swept = swept
+
+
+def test_the_next_obstacle_is_the_nearest_not_the_best():
+    """`find_sr_levels` ranks by historical quality, which answers a different
+    question. A weak zone just overhead obstructs a move that a strong one
+    far above does not.
+    """
+    levels = [_zone(101.0, score=0.1), _zone(120.0, score=0.99)]
+
+    assert next_obstacle(levels, 100.0, direction="long").price == 101.0
+
+
+def test_a_short_looks_down_and_a_long_looks_up():
+    levels = [_zone(95.0), _zone(105.0)]
+
+    assert next_obstacle(levels, 100.0, direction="long").price == 105.0
+    assert next_obstacle(levels, 100.0, direction="short").price == 95.0
+
+
+def test_a_zone_price_is_already_inside_is_not_an_obstacle():
+    """Price is in it, not approaching it."""
+    assert next_obstacle([_zone(100.0)], 100.0, direction="long") is None
+
+
+def test_nothing_ahead_returns_nothing():
+    assert next_obstacle([_zone(95.0)], 100.0, direction="long") is None
+    assert next_obstacle([], 100.0, direction="long") is None
+
+
+def test_clear_run_measures_from_the_obstacle_to_the_first_pool():
+    levels = [_zone(105.0)]
+    pools = [_Pool(120.0), _Pool(140.0)]
+
+    obstacle, beyond, atr_gap = clear_run(levels, pools, 100.0, direction="long", atr=2.0)
+
+    assert obstacle.price == 105.0
+    assert [p.price for p in beyond] == [120.0, 140.0]
+    # 120 - 105.5 (the zone's top edge) = 14.5, over a 2.0 ATR
+    assert atr_gap == pytest.approx(7.25)
+
+
+def test_a_swept_pool_is_not_a_destination():
+    levels = [_zone(105.0)]
+    pools = [_Pool(120.0, swept=True), _Pool(140.0)]
+
+    _, beyond, _ = clear_run(levels, pools, 100.0, direction="long", atr=2.0)
+
+    assert [p.price for p in beyond] == [140.0]
+
+
+def test_no_pool_beyond_the_obstacle_gives_no_run():
+    obstacle, beyond, atr_gap = clear_run(
+        [_zone(105.0)], [_Pool(90.0)], 100.0, direction="long", atr=2.0
+    )
+
+    assert obstacle.price == 105.0
+    assert beyond == []
+    assert atr_gap == 0.0

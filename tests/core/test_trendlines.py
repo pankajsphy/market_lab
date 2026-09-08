@@ -1,7 +1,12 @@
 import pandas as pd
 import pytest
 
-from market_lab.core.trendlines import find_swing_trendlines
+from market_lab.core.trendlines import (
+    SwingTrendline,
+    find_swing_trendlines,
+    find_trendline_break,
+    trendline_price_at,
+)
 
 
 def _bars(values: list[float], *, on_high: bool) -> pd.DataFrame:
@@ -185,3 +190,107 @@ def test_lines_extend_to_the_last_bar():
     df = _bars(_RISING_LOWS, on_high=False)
 
     assert _line(df, "support").end_date == df.index[-1]
+
+
+# ---------------------------------------------------------------------------
+# Evaluating a line, and breaking it
+# ---------------------------------------------------------------------------
+
+
+def _frame(closes: list[float], *, highs: list[float] | None = None) -> pd.DataFrame:
+    idx = pd.date_range("2026-01-05", periods=len(closes), freq="D")
+    close = pd.Series(closes, index=idx, dtype=float)
+    high = pd.Series(highs, index=idx, dtype=float) if highs else close + 0.5
+    return pd.DataFrame(
+        {"open": close, "high": high, "low": close - 0.5, "close": close, "volume": 1000.0},
+        index=idx,
+    )
+
+
+def _descending(df: pd.DataFrame, start: float, end: float) -> SwingTrendline:
+    return SwingTrendline(
+        start_date=df.index[0], start_price=start,
+        end_date=df.index[-1], end_price=end, kind="resistance",
+    )
+
+
+def test_a_line_is_evaluated_between_its_anchors():
+    df = _frame([10.0] * 11)
+    line = _descending(df, 100.0, 90.0)  # 1.0 down per bar over 10 bars
+
+    assert trendline_price_at(line, df, df.index[0]) == pytest.approx(100.0)
+    assert trendline_price_at(line, df, df.index[5]) == pytest.approx(95.0)
+    assert trendline_price_at(line, df, df.index[10]) == pytest.approx(90.0)
+
+
+def test_a_line_is_evaluated_on_bar_index_not_calendar_time():
+    """The chart hides weekends, so a line drawn across bars drifts against
+    those bars if it is read in calendar time. Here bar 5 is a Monday three
+    calendar days after bar 4; on bar index it is one step, and the line has
+    to agree with the bars it was drawn on.
+    """
+    df = _frame([10.0] * 11)  # daily index, so bars 4 and 5 straddle a weekend
+    line = _descending(df, 100.0, 90.0)
+
+    step = trendline_price_at(line, df, df.index[4]) - trendline_price_at(line, df, df.index[5])
+    assert step == pytest.approx(1.0)
+
+
+def test_a_wick_through_the_line_is_not_a_break():
+    """A wick past a level that closes back under it is the level rejecting
+    price -- the opposite of breaking it. Same rule as a liquidity sweep.
+    """
+    df = _frame([90.0] * 8, highs=[90.0, 90.0, 90.0, 120.0, 90.0, 90.0, 90.0, 90.0])
+    line = _descending(df, 100.0, 93.0)
+
+    assert find_trendline_break(df, line) is None
+
+
+def test_a_close_through_the_line_is_a_break():
+    df = _frame([90.0, 90.0, 90.0, 99.0, 90.0, 90.0, 90.0, 90.0])
+    line = _descending(df, 100.0, 93.0)
+
+    hit = find_trendline_break(df, line)
+
+    assert hit is not None
+    assert hit.date == df.index[3]
+    assert hit.price == pytest.approx(99.0)
+    assert hit.line_price == pytest.approx(97.0)  # 100 - 1*3
+    assert hit.bars_held == 3
+
+
+def test_after_skips_an_earlier_break():
+    # The line runs 100 -> 95, one point a bar. Bar 0 closes at 101 (above
+    # 100) and bar 4 at 99 (above 96); the bars between stay under it.
+    df = _frame([101.0, 90.0, 90.0, 90.0, 99.0, 90.0])
+    line = _descending(df, 100.0, 95.0)
+
+    assert find_trendline_break(df, line).date == df.index[0]
+    assert find_trendline_break(df, line, after=df.index[0]).date == df.index[4]
+
+
+def test_min_closes_requires_a_run_and_dates_the_first_of_it():
+    """Dated at the bar the line gave way on, not the bar that confirmed it --
+    the confirming close is evidence about the first one, not a second event.
+    """
+    df = _frame([90.0, 99.0, 90.0, 99.0, 99.0, 90.0])
+    line = _descending(df, 100.0, 95.0)
+
+    assert find_trendline_break(df, line, min_closes=2).date == df.index[3]
+
+
+def test_a_support_line_breaks_downward():
+    df = _frame([90.0, 90.0, 90.0, 80.0])
+    line = SwingTrendline(
+        start_date=df.index[0], start_price=85.0,
+        end_date=df.index[-1], end_price=88.0, kind="support",
+    )
+
+    assert find_trendline_break(df, line).date == df.index[3]
+
+
+def test_no_break_and_an_empty_frame_return_none():
+    df = _frame([90.0] * 6)
+    assert find_trendline_break(df, _descending(df, 100.0, 95.0)) is None
+    empty = pd.DataFrame(columns=["open", "high", "low", "close", "volume"])
+    assert find_trendline_break(empty, _descending(df, 100.0, 95.0)) is None

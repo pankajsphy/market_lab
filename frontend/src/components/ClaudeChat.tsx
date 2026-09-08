@@ -153,7 +153,7 @@ export default function ClaudeChat({
         {turns.length === 0 && (
           <p className="hint">
             {mode === "research"
-              ? "Ask about this ticker — “do the timeframes agree?”, “which setup actually has an edge here?”, “does the news explain this move?”. Claude sees the daily/4h/1h/15min ladder, the setups measured on this name with their sample sizes, and recent headlines."
+              ? "Ask about this ticker — “what's the structural read here?”, “do the timeframes agree?”, “which setup actually has an edge?”. Claude sees the daily/4h/1h/15min ladder, the break-and-retest chain (trendline break, the order block behind it, and whether it held), Elliott wave counts, SFP-at-liquidity combos, the daily volume profile, the setups measured on this name with their sample sizes, recent headlines and the word cloud."
               : "Ask about this chart — “what's the structure here?”, “which level matters most?”, “what would invalidate a long?”. Claude sees the measured trend, RSI/ATR, structure events and the ranked S/R zones for this chart."}
           </p>
         )}
