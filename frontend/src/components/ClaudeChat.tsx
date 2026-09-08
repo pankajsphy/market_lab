@@ -21,6 +21,10 @@ interface Props {
    *  the ticker -- the backend gathers the timeframe ladder, the measured
    *  setup edges and the news instead of one chart's digest. */
   mode?: "chart" | "research";
+  /** Called once a turn finishes, successfully or not. The Analysis page uses
+   *  it to reload the cached-research list, which the backend has just
+   *  written to. */
+  onTurnFinished?: () => void;
 }
 
 // Ask Claude about the chart on screen.
@@ -34,7 +38,7 @@ interface Props {
 // echoes the session id back so follow-ups land in the same conversation.
 export default function ClaudeChat({
   symbol, ktype, lookbackDays, indicators, contextLabel, placeholder, scope,
-  mode = "chart",
+  mode = "chart", onTurnFinished,
 }: Props) {
   const [status, setStatus] = useState<ClaudeStatus | null>(null);
   const { turns, sessionId, setTurns, setSessionId, clear } = useClaudeConversation(scope);
@@ -117,11 +121,12 @@ export default function ClaudeChat({
     } finally {
       setBusy(false);
       abortRef.current = null;
+      onTurnFinished?.();
     }
     // `setTurns`/`setSessionId` are memoized on `scope`, so they must be
     // dependencies -- otherwise switching cards leaves this callback writing
     // into the previous chart's conversation.
-  }, [question, busy, sessionId, symbol, ktype, lookbackDays, indicators, mode, needsTicker, setTurns, setSessionId]);
+  }, [question, busy, sessionId, symbol, ktype, lookbackDays, indicators, mode, needsTicker, setTurns, setSessionId, onTurnFinished]);
 
   if (status && !status.available) {
     return (

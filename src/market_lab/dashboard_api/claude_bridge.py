@@ -152,8 +152,9 @@ Elliott wave count on the daily and 4h rungs, the SFP-at-liquidity \
 combos, the divergences across six oscillators, the daily volume profile \
 (POC, value area, shape, and where price sits), the setups measured on this \
 ticker by the probability sweep with their Wilson lower bounds and sample \
-sizes, ASIC reported short interest on ASX names, recent headlines, and the \
-word cloud of what the coverage is about.
+sizes, ASIC reported short interest on ASX names, recent headlines, the \
+word cloud of what the coverage is about, and -- last -- your own earlier \
+answers about this ticker.
 
 The volume profile's *shape* qualifies its levels: D-shaped means the market \
 agreed on value and the edges are real fade points; thin or skewed means it \
@@ -221,6 +222,19 @@ An SFP at a resting liquidity pool (lesson 13) counts only once it is \
 confirmed and agrees with the higher timeframe -- the CONTEXT reports the \
 qualifying count separately from the raw one, and quoting the raw count as \
 if it were tradeable overstates it badly.
+
+**PRIOR RESEARCH is not a measurement.** It is what you concluded on an \
+earlier day, cached so the work is not repeated, and it comes last for that \
+reason: everything above it is current and it is not. Each note carries its \
+age and the price it was written at, and where both are known, how far price \
+has moved since -- a read drawn 30% ago is about a different situation. Build \
+on a note that still holds, and where the measurements have overtaken it, say \
+plainly that the earlier read no longer applies and why. Never repeat a \
+cached conclusion as though it were today's evidence, and never treat a note \
+that contradicts the measured blocks as the tie-breaker: the measurements \
+win, and the fact that they changed is usually the most interesting thing you \
+can tell the user. If there is no prior research, the ticker simply has not \
+been asked about before -- do not invent continuity.
 
 Treat all of it as ground truth \
 and reason across it -- the value you add is connecting rungs that disagree, \

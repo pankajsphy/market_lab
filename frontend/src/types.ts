@@ -544,3 +544,26 @@ export interface ShortRefreshResult {
   earliest: string | null;
   latest: string | null;
 }
+
+// ------------------------------------------------------- Cached research
+
+export interface ResearchNote {
+  id: number;
+  symbol: string;
+  question: string;
+  /** Stored whole. Only the copy that rides into a prompt is truncated. */
+  answer: string;
+  asked_at: string;
+  /** Close when the question was asked, so a stale conclusion can be read
+   *  against what price has done since. Null when the fetch failed. */
+  price_at_ask: number | null;
+  pinned: number;
+}
+
+export interface ResearchNotes {
+  symbol: string;
+  count: number;
+  notes: ResearchNote[];
+  /** How many of them are carried into the next question. */
+  context_limit: number;
+}

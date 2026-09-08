@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import ClaudeChat from "../components/ClaudeChat";
+import ResearchNotes from "../components/ResearchNotes";
 import ShortInterest from "../components/ShortInterest";
 import WordCloud from "../components/WordCloud";
 import {
@@ -47,6 +48,9 @@ function signClass(value: number | null | undefined): string {
 
 export default function AnalysisPage() {
   const [panel, setPanel] = useState<Panel>("skills");
+  // Bumped when a research turn finishes so the cached-research list
+  // reloads: the backend has just written the answer to it.
+  const [researchSaved, setResearchSaved] = useState(0);
 
   // ---- skills
   const [skills, setSkills] = useState<SkillInfo[]>([]);
@@ -312,10 +316,15 @@ export default function AnalysisPage() {
           <WordCloud symbol={ticker.trim().toUpperCase() || null} />
           {/* Renders nothing for a US ticker -- ASIC covers the ASX only. */}
           <ShortInterest symbol={ticker.trim().toUpperCase() || null} />
+          <ResearchNotes
+            symbol={ticker.trim().toUpperCase() || null}
+            refreshKey={researchSaved}
+          />
           {/* Reuses the ticker already typed for a skill run, so asking about
               what you just analysed needs no retyping. */}
           <ClaudeChat
             mode="research"
+            onTurnFinished={() => setResearchSaved((n) => n + 1)}
             scope={`analysis.${ticker.trim().toUpperCase() || "none"}`}
             symbol={ticker.trim().toUpperCase() || null}
             placeholder="Ask about this ticker…"

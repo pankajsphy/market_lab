@@ -26,7 +26,13 @@ from .claude_bridge import ClaudeUnavailableError, bridge, cli_available
 
 logger = logging.getLogger(__name__)
 
+from .research_db import CONTEXT_NOTE_LIMIT, ResearchDB, format_for_context
+
 router = APIRouter(prefix="/api/claude")
+
+# One instance: SQLite handles concurrent readers and the routes are
+# short-lived, so a connection pool would be ceremony.
+research_db = ResearchDB()
 
 
 class AskRequest(BaseModel):
@@ -952,6 +958,44 @@ def _divergences(symbol: str) -> list[str]:
         return ["divergence: unavailable"]
 
 
+def _last_close(symbol: str) -> float | None:
+    """Latest daily close, or None. Best-effort by design.
+
+    Used only to date a stored note against what price has done since, so a
+    failure here must cost the note nothing -- it loses the "% since" line and
+    keeps everything else.
+    """
+    try:
+        from .chart_service import _fetch_ohlcv_with_timeout
+
+        df = _fetch_ohlcv_with_timeout(symbol, "daily", 10)
+        if df is None or df.empty:
+            return None
+        df.columns = [str(c).lower() for c in df.columns]
+        return float(df["close"].iloc[-1])
+    except Exception:
+        logger.warning("last close unavailable for %s", symbol)
+        return None
+
+
+def _prior_research(symbol: str) -> list[str]:
+    """Earlier answers about this ticker, so a question builds on them.
+
+    Goes LAST in the research context, after every measurement. That ordering
+    is the point: the model reads what is true now, then what it concluded
+    before, and a note that has been overtaken by the data is obvious rather
+    than authoritative.
+    """
+    try:
+        notes = research_db.for_context(symbol)
+    except Exception:
+        logger.exception("prior research unavailable for %s", symbol)
+        return []
+    if not notes:
+        return []
+    return format_for_context(notes, last_price=_last_close(symbol))
+
+
 def _shorts_block(symbol: str) -> list[str]:
     """`_shorts` plus its trailing blank, or nothing at all.
 
@@ -965,13 +1009,14 @@ def _shorts_block(symbol: str) -> list[str]:
 
 def _research(symbol: str) -> list[str]:
     """The Analysis page's wider context: ladder, structural read, waves,
-    combos, divergences, profile, edges, short interest, news, cloud.
+    combos, divergences, profile, edges, short interest, news, cloud, and
+    prior research.
 
     Short interest sits between the edges and the news because that is what it
     is -- positioning, not price and not narrative. It is also the only block
     that stays silent for a whole market: the ASIC feed is ASX-only.
     """
-    return (
+    gathered = (
         _ladder(symbol) + [""]
         + _narrative(symbol) + [""]
         + _waves(symbol) + [""]
@@ -983,6 +1028,10 @@ def _research(symbol: str) -> list[str]:
         + _news(symbol) + [""]
         + _cloud(symbol)
     )
+    # Last, deliberately -- see `_prior_research`. Everything measurable
+    # first, then what was previously concluded from it.
+    prior = _prior_research(symbol)
+    return gathered + [""] + prior if prior else gathered
 
 
 def _prompt(req: AskRequest) -> str:
@@ -1049,10 +1098,33 @@ def ask(req: AskRequest) -> StreamingResponse:
         )
 
     def stream() -> Iterator[str]:
+        # Accumulated as it streams so the finished answer can be kept.
+        # Research is only worth caching if it survives the session, and the
+        # bridge tears its session down after a few idle minutes.
+        parts: list[str] = []
+        failed = False
         try:
-            yield from _sse(bridge.ask(_prompt(req), session_id=req.session_id, mode=req.mode))
+            for event in bridge.ask(_prompt(req), session_id=req.session_id, mode=req.mode):
+                if event.get("type") == "text":
+                    parts.append(event.get("text", ""))
+                elif event.get("type") == "error":
+                    failed = True
+                yield from _sse([event])
         except ClaudeUnavailableError as exc:
+            failed = True
             yield f"data: {json.dumps({'type': 'error', 'error': str(exc)})}\n\n"
+
+        # Only research-mode answers, only with a ticker to key them to, and
+        # never a turn that errored -- a half-streamed answer saved as
+        # research would poison every later question about the name.
+        if req.mode == "research" and req.symbol and not failed:
+            try:
+                research_db.add(
+                    req.symbol, req.question, "".join(parts),
+                    price_at_ask=_last_close(req.symbol),
+                )
+            except Exception:
+                logger.exception("could not store research for %s", req.symbol)
 
     return StreamingResponse(
         stream(),
@@ -1067,3 +1139,56 @@ def reset(session_id: str) -> dict:
     """End a conversation and free its subprocess."""
     bridge.reset(session_id)
     return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# Research notes -- reading and curating what has been cached
+# ---------------------------------------------------------------------------
+
+
+@router.get("/research-notes")
+def list_research_notes(symbol: str) -> dict:
+    """Everything cached for one ticker, newest first.
+
+    Answers come back whole. The truncation in `format_for_context` exists to
+    bound a *prompt*; a reader looking at their own saved research should see
+    all of it.
+    """
+    symbol = symbol.strip().upper()
+    if not symbol:
+        raise HTTPException(status_code=400, detail="symbol is required")
+    notes = research_db.list(symbol)
+    return {"symbol": symbol, "count": len(notes), "notes": notes,
+            "context_limit": CONTEXT_NOTE_LIMIT}
+
+
+@router.patch("/research-notes/{note_id}")
+def pin_research_note(note_id: int, pinned: bool) -> dict:
+    """Pin or unpin a note.
+
+    Pinned notes are chosen for the next prompt ahead of recent ones, so this
+    is how one conclusion worth keeping survives a run of quick questions.
+    """
+    if not research_db.set_pinned(note_id, pinned):
+        raise HTTPException(status_code=404, detail="no such note")
+    return {"id": note_id, "pinned": pinned}
+
+
+@router.delete("/research-notes/{note_id}")
+def delete_research_note(note_id: int) -> dict:
+    """Delete one note.
+
+    Necessary rather than a convenience: a wrong conclusion that keeps being
+    fed back into the context is worse than no cache at all.
+    """
+    if not research_db.delete(note_id):
+        raise HTTPException(status_code=404, detail="no such note")
+    return {"id": note_id, "deleted": True}
+
+
+@router.delete("/research-notes")
+def clear_research_notes(symbol: str) -> dict:
+    symbol = symbol.strip().upper()
+    if not symbol:
+        raise HTTPException(status_code=400, detail="symbol is required")
+    return {"symbol": symbol, "deleted": research_db.clear(symbol)}

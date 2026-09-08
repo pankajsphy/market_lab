@@ -24,6 +24,7 @@ import type {
   SkillRunRequest,
   SkillRunResponse,
   Snapshot,
+  ResearchNotes,
   ShortInterest,
   ShortRefreshResult,
   WordCloudData,
@@ -453,5 +454,34 @@ export function refreshShortInterest(days = 30): Promise<ShortRefreshResult> {
   const query = new URLSearchParams({ days: String(days) });
   return fetch(`/api/shorts/refresh?${query}`, { method: "POST" }).then((res) =>
     unwrap<ShortRefreshResult>(res, "Short interest refresh"),
+  );
+}
+
+// ------------------------------------------------------ Cached research
+
+export function fetchResearchNotes(symbol: string): Promise<ResearchNotes> {
+  const query = new URLSearchParams({ symbol });
+  return fetch(`/api/claude/research-notes?${query}`).then((res) =>
+    unwrap<ResearchNotes>(res, "Research notes"),
+  );
+}
+
+export function pinResearchNote(id: number, pinned: boolean): Promise<unknown> {
+  const query = new URLSearchParams({ pinned: String(pinned) });
+  return fetch(`/api/claude/research-notes/${id}?${query}`, { method: "PATCH" }).then((res) =>
+    unwrap<unknown>(res, "Pin note"),
+  );
+}
+
+export function deleteResearchNote(id: number): Promise<unknown> {
+  return fetch(`/api/claude/research-notes/${id}`, { method: "DELETE" }).then((res) =>
+    unwrap<unknown>(res, "Delete note"),
+  );
+}
+
+export function clearResearchNotes(symbol: string): Promise<{ deleted: number }> {
+  const query = new URLSearchParams({ symbol });
+  return fetch(`/api/claude/research-notes?${query}`, { method: "DELETE" }).then((res) =>
+    unwrap<{ deleted: number }>(res, "Clear notes"),
   );
 }
