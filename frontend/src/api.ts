@@ -24,6 +24,8 @@ import type {
   SkillRunRequest,
   SkillRunResponse,
   Snapshot,
+  ShortInterest,
+  ShortRefreshResult,
   WordCloudData,
   TradeSide,
   Transaction,
@@ -436,4 +438,20 @@ export function fetchWordCloud(
 ): Promise<WordCloudData> {
   const query = new URLSearchParams({ symbol, period, refresh: String(refresh) });
   return fetch(`/api/wordcloud?${query}`).then((res) => unwrap<WordCloudData>(res, "Word cloud"));
+}
+
+// -------------------------------------------------- ASIC short interest
+
+export function fetchShortInterest(symbol: string): Promise<ShortInterest> {
+  const query = new URLSearchParams({ symbol });
+  return fetch(`/api/shorts?${query}`).then((res) => unwrap<ShortInterest>(res, "Short interest"));
+}
+
+// POST, not GET: this one writes to the report cache and is the only path in
+// the app that downloads from ASIC. Reading is always cache-only.
+export function refreshShortInterest(days = 30): Promise<ShortRefreshResult> {
+  const query = new URLSearchParams({ days: String(days) });
+  return fetch(`/api/shorts/refresh?${query}`, { method: "POST" }).then((res) =>
+    unwrap<ShortRefreshResult>(res, "Short interest refresh"),
+  );
 }

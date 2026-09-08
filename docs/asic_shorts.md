@@ -117,9 +117,27 @@ rate. Short interest is context for a thesis, not a signal to trade.
   level and direction are separate readings, and a crowded short side is fuel
   for a squeeze *and* confirmation of the bear case — never bullish or bearish
   on its own.
+- **Analysis page panel.** `ShortInterest.tsx` sits beside the word cloud:
+  level, rank, the 1w/1m/3m change colour-coded by direction, the percentile,
+  and the report date with its staleness on every render. Renders nothing at
+  all for a US ticker. Its **Refresh** button is the only control in the app
+  that downloads.
 - **`scripts/refresh_asic_shorts.py`.** Tops up the cache and prints the
   watchlist ranked by short interest; `--market` prints the most-shorted
   products instead; `--days 400` backfills a year.
+- **A daily launchd job**, `com.marketlab.asic-shorts`, running the script at
+  09:00 local with `--days 30`. The plist lives in `~/Library/LaunchAgents/`;
+  logs go to `scripts/outputs/logs/asic_shorts.{log,err}`. The 30-day window
+  is deliberate slack: a Mac asleep for a fortnight still catches up in one
+  run. `launchctl unload ~/Library/LaunchAgents/com.marketlab.asic-shorts.plist`
+  stops it.
+
+### Routes
+
+`GET /api/shorts?symbol=` reads cache only and is instant. `POST
+/api/shorts/refresh?days=` is the one path that downloads, bounded to 800
+days. The read/write split is enforced by test: a page load must never be
+able to trigger hundreds of requests.
 
 Nothing else downloads these reports. `short_history` reads cache only and
 never fetches — a page render must not be able to trigger hundreds of

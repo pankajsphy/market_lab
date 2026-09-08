@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import ClaudeChat from "../components/ClaudeChat";
+import ShortInterest from "../components/ShortInterest";
 import WordCloud from "../components/WordCloud";
 import {
   fetchMoomooAccount,
@@ -309,6 +310,8 @@ export default function AnalysisPage() {
             )}
           </div>
           <WordCloud symbol={ticker.trim().toUpperCase() || null} />
+          {/* Renders nothing for a US ticker -- ASIC covers the ASX only. */}
+          <ShortInterest symbol={ticker.trim().toUpperCase() || null} />
           {/* Reuses the ticker already typed for a skill run, so asking about
               what you just analysed needs no retyping. */}
           <ClaudeChat

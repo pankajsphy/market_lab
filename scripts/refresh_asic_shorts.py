@@ -20,39 +20,20 @@ from __future__ import annotations
 
 import argparse
 import sys
-from datetime import date, timedelta
 from pathlib import Path
-
-import requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from market_lab.data.asic_shorts import (  # noqa: E402
-    _business_days_back,
-    fetch_report,
     history_frame,
     latest_report,
     normalise_code,
+    refresh_cache,
     short_trend,
 )
 from market_lab.watchlist import load_watchlist  # noqa: E402
 
 ASX_WATCHLIST = Path(__file__).resolve().parent.parent / "config" / "asx_watchlist.csv"
-
-
-def top_up(days: int) -> tuple[int, int]:
-    """Download every trading day in the window that is not already cached."""
-    session = requests.Session()
-    day = _business_days_back(date.today(), 3)
-    got = missing = 0
-    for _ in range(days):
-        if day.weekday() < 5:
-            if fetch_report(day, session=session) is not None:
-                got += 1
-            else:
-                missing += 1
-        day -= timedelta(days=1)
-    return got, missing
 
 
 def watchlist_table() -> None:
@@ -105,8 +86,9 @@ def main() -> int:
     args = ap.parse_args()
 
     if not args.no_fetch:
-        got, missing = top_up(args.days)
-        print(f"cache: {got} reports available in the last {args.days} days, {missing} dates with none")
+        stats = refresh_cache(days=args.days)
+        print(f"cache: {stats['downloaded']} downloaded, {stats['already_cached']} already held,"
+              f" {stats['unavailable']} dates with no report, in the last {args.days} days")
 
     frame = history_frame()
     if frame.empty:

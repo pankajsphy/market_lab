@@ -502,3 +502,45 @@ export interface Reconciliation {
   broker_only: ReconcileEntry[];
   other_broker: { ticker: string; date: string; side: TradeSide; shares: number; broker: string }[];
 }
+
+// ------------------------------------------------------- ASIC short interest
+
+export interface ShortInterest {
+  symbol: string;
+  /** False for a US ticker: ASIC's feed is ASX-only. Not the same claim as
+   *  "nobody is short". */
+  covered: boolean;
+  /** False when the product is absent from the latest report. Only products
+   *  with a reported position appear, so this is "nothing reported", never
+   *  "zero shorted". */
+  reported: boolean;
+  detail?: string;
+  code?: string;
+  name?: string;
+  /** The date the positions are *as at* -- always about four business days
+   *  behind today, because ASIC publishes in arrears. */
+  report_date?: string;
+  report_lag_days?: number;
+  percent?: number;
+  short_shares?: number;
+  shares_on_issue?: number;
+  /** 1 = most shorted product in that day's report. A level means nothing
+   *  without it: 3% is top-15% on the ASX. */
+  rank?: number;
+  reported_products?: number;
+  /** Percentage points, signed so that positive means shorts adding. */
+  change_1w?: number | null;
+  change_1m?: number | null;
+  change_3m?: number | null;
+  percentile?: number | null;
+  observations?: number;
+}
+
+export interface ShortRefreshResult {
+  downloaded: number;
+  already_cached: number;
+  unavailable: number;
+  report_dates: number;
+  earliest: string | null;
+  latest: string | null;
+}

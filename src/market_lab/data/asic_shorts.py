@@ -395,3 +395,43 @@ def short_trend(
         percentile=float((series <= latest).mean() * 100),
         observations=len(series),
     )
+
+
+def refresh_cache(
+    *, days: int = 30, asof: date | None = None, session: requests.Session | None = None
+) -> dict:
+    """Download every trading day in the window that is not already cached.
+
+    The only downloader of history in the repo -- `short_history` reads cache
+    only, so nothing else can turn a page render into hundreds of requests.
+
+    Skips cached dates without parsing them: on a warm cache this is a
+    directory check per day and no HTTP at all, which is what makes it cheap
+    enough to sit behind a button and a daily job.
+    """
+    session = session or requests.Session()
+    day = _business_days_back(asof or date.today(), _PUBLICATION_LAG_BUSINESS_DAYS - 1)
+
+    downloaded = already = unavailable = 0
+    for _ in range(days):
+        if day.weekday() < 5:
+            csv_path, missing_path = _cache_paths(day)
+            if csv_path.exists():
+                already += 1
+            elif missing_path.exists():
+                unavailable += 1
+            elif fetch_report(day, session=session) is not None:
+                downloaded += 1
+            else:
+                unavailable += 1
+        day -= timedelta(days=1)
+
+    frame = history_frame(rebuild=downloaded > 0)
+    return {
+        "downloaded": downloaded,
+        "already_cached": already,
+        "unavailable": unavailable,
+        "report_dates": int(frame["report_date"].nunique()) if not frame.empty else 0,
+        "earliest": str(frame["report_date"].min().date()) if not frame.empty else None,
+        "latest": str(frame["report_date"].max().date()) if not frame.empty else None,
+    }
