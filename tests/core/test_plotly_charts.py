@@ -6,6 +6,7 @@ from market_lab.core.indicators import LinearTrendResult
 from market_lab.core.liquidity import LiquidityLevel
 from market_lab.core.patterns.candlestick_patterns import PatternResult
 from market_lab.core.pd_array import DealingRange, OrderBlock
+from market_lab.core.divergence import Divergence
 from market_lab.core.sfp_liquidity import SFPLiquidityCombo
 from market_lab.core.plotly_charts import (
     TradeMarker,
@@ -1069,3 +1070,69 @@ def test_no_combo_trace_without_combos():
     fig = build_interactive_chart("TEST", _daily_bars(12))
 
     assert not [t for t in fig.data if (t.name or "").startswith("SFP+Liquidity")]
+
+
+# ---------------------------------------------------------------------------
+# Divergence
+# ---------------------------------------------------------------------------
+
+
+def _divergence(**kw):
+    df = _daily_bars(30)
+    base = dict(
+        oscillator="rsi", kind="regular", direction="bearish", reading="reversal",
+        prior_date=df.index[5], prior_price=100.0, prior_value=80.0,
+        recent_date=df.index[20], recent_price=110.0, recent_value=70.0,
+        bars_apart=15, price_change_pct=10.0, osc_change=-10.0, bars_since=9,
+    )
+    return Divergence(**{**base, **kw})
+
+
+def test_a_divergence_draws_on_price_and_on_its_panel():
+    """Two traces, not one line: Plotly confines a row's shapes to that row,
+    so the price leg and the oscillator leg are separate strokes that the eye
+    pairs by their shared x-coordinates.
+    """
+    df = _daily_bars(30)
+    df["rsi14"] = 50.0
+
+    fig = build_interactive_chart(
+        "TEST", df, divergences={"rsi": [_divergence()]}, subcharts=["rsi"],
+    )
+
+    legs = [t for t in fig.data if (t.name or "").startswith("RSI regular")]
+    assert len(legs) == 2
+    assert legs[0].yaxis != legs[1].yaxis
+    assert list(legs[0].x) == list(legs[1].x)
+
+
+def test_without_the_panel_only_the_price_leg_draws():
+    """Enabling the overlay without the oscillator's own panel is a normal
+    state, and the price leg alone is still worth drawing.
+    """
+    fig = build_interactive_chart(
+        "TEST", _daily_bars(30), divergences={"rsi": [_divergence()]},
+    )
+
+    assert len([t for t in fig.data if (t.name or "").startswith("RSI regular")]) == 1
+
+
+def test_regular_draws_solid_and_hidden_dashed():
+    """They argue opposite things, so telling them apart must not require
+    checking a legend.
+    """
+    regular = build_interactive_chart(
+        "TEST", _daily_bars(30), divergences={"rsi": [_divergence(kind="regular")]},
+    )
+    hidden = build_interactive_chart(
+        "TEST", _daily_bars(30), divergences={"rsi": [_divergence(kind="hidden")]},
+    )
+
+    assert next(t for t in regular.data if "regular" in (t.name or "")).line.dash == "solid"
+    assert next(t for t in hidden.data if "hidden" in (t.name or "")).line.dash == "dash"
+
+
+def test_no_divergence_trace_without_divergences():
+    fig = build_interactive_chart("TEST", _daily_bars(30))
+
+    assert not [t for t in fig.data if "regular" in (t.name or "") or "hidden" in (t.name or "")]

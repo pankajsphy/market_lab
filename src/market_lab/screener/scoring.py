@@ -27,7 +27,7 @@ import pandas as pd
 
 from market_lab.core.indicators import atr as compute_atr
 from market_lab.core.indicators import rsi as compute_rsi
-from market_lab.core.structure import analyze_structure, current_bias
+from market_lab.core.structure import analyze_structure, current_bias, find_swings
 from market_lab.core.volume_profile import compute_volume_profile
 from market_lab.scanning.profile_shapes import classify_profile_shape
 from market_lab.scanning.scanner import DEFAULT_SETUPS, run_setups
@@ -37,8 +37,14 @@ from market_lab.strategies.vp_playbook.setups.base import TradeLevel
 
 @dataclass
 class ScoreWeights:
-    """Points on offer per component; the four cap out at 100 total.
-    Tune freely -- nothing downstream depends on these specific numbers.
+    """Points on offer per component; the five cap out at 110 total.
+
+    Divergence was added last and its 10 points sit *on top* of the original
+    100 rather than being carved out of the other four. Rescaling them would
+    silently change every score already stored in `screener.db`, making a
+    new run incomparable with an old one for reasons that have nothing to do
+    with the market. Tune freely -- nothing downstream depends on these
+    specific numbers.
     """
 
     trend_uptrend: float = 30.0
@@ -52,6 +58,12 @@ class ScoreWeights:
     value_area_inside: float = 20.0
     value_area_below: float = 10.0  # a discount to POC/value -- a *pullback* opportunity for long
     value_area_above: float = 0.0   # extended above accepted value -- weakest long entry
+
+    # Scaled by how many of the six oscillators agree, because a lone
+    # divergence is the modal case: 38% of them on this watchlist show on one
+    # oscillator only. Full marks needs `divergence_full_agreement` of them.
+    divergence_max: float = 10.0
+    divergence_full_agreement: int = 4
 
     rsi_max: float = 10.0
     rsi_sweet_low: float = 40.0
@@ -69,6 +81,8 @@ class ScoreBreakdown:
     value_area_points: float
     rsi: float | None
     rsi_points: float
+    divergence: str | None
+    divergence_points: float
     total: float
 
 
@@ -153,6 +167,48 @@ def _score_rsi(df: pd.DataFrame, weights: ScoreWeights) -> tuple[float | None, f
     return float(rsi_value), round(weights.rsi_max * frac, 2)
 
 
+def _score_divergence(df: pd.DataFrame, weights: ScoreWeights) -> tuple[str | None, float]:
+    """The strongest recent bullish divergence, scored by agreement.
+
+    Long-bias like the rest of this module, so only bullish shapes earn
+    points -- regular bullish (a reversal up) and hidden bullish (a
+    continuation up) both qualify, and bearish ones score nothing rather than
+    going negative, matching how `value_area_above` treats a weak long.
+
+    Scaled by agreement rather than presence. Every ticker on this watchlist
+    has a divergence somewhere, so presence separates nothing; how many of
+    the six oscillators say the same thing does.
+    """
+    from market_lab.core.divergence import (
+        OSCILLATORS,
+        cluster_divergences,
+        find_divergences,
+        oscillator_series,
+    )
+
+    try:
+        swings = find_swings(df, lookback=3)
+        found = []
+        for name in OSCILLATORS:
+            series = oscillator_series(df, name)
+            if series is not None:
+                found += find_divergences(df, series, name=name, swings=swings)
+        clusters = [
+            c for c in cluster_divergences(found)
+            if c.direction == "bullish" and c.bars_since <= 30
+        ]
+    except Exception:
+        return None, 0.0
+
+    if not clusters:
+        return None, 0.0
+
+    best = max(clusters, key=lambda c: c.agreement)
+    frac = min(1.0, best.agreement / max(1, weights.divergence_full_agreement))
+    label = f"{best.kind} bullish ({best.agreement}/6)"
+    return label, round(weights.divergence_max * frac, 2)
+
+
 def score_ticker(df: pd.DataFrame, weights: ScoreWeights = ScoreWeights()) -> ScoreBreakdown:
     """Compute the long-bias win score for one ticker's OHLCV history.
 
@@ -173,8 +229,9 @@ def score_ticker(df: pd.DataFrame, weights: ScoreWeights = ScoreWeights()) -> Sc
     confluence_points = _score_confluence(active_long_levels, weights)
     shape, va_position, va_points = _score_value_area(df, weights)
     rsi_value, rsi_points = _score_rsi(df, weights)
+    divergence_label, divergence_points = _score_divergence(df, weights)
 
-    total = trend_points + confluence_points + va_points + rsi_points
+    total = trend_points + confluence_points + va_points + rsi_points + divergence_points
 
     return ScoreBreakdown(
         trend_bias=trend_bias_value,
@@ -186,5 +243,7 @@ def score_ticker(df: pd.DataFrame, weights: ScoreWeights = ScoreWeights()) -> Sc
         value_area_points=va_points,
         rsi=rsi_value,
         rsi_points=rsi_points,
+        divergence=divergence_label,
+        divergence_points=divergence_points,
         total=round(total, 2),
     )

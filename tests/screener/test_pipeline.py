@@ -50,7 +50,10 @@ def test_run_screener_end_to_end_with_mocked_data(monkeypatch):
     tickers_scored = {r.ticker for r in results}
     assert "BBB" not in tickers_scored
     assert tickers_scored == {"AAA", "CCC.AX"}
-    assert all(0.0 <= r.score.total <= 100.0 for r in results)
+    # 110, not 100: divergence's 10 points sit on top of the original four
+    # components rather than being carved out of them, so that scores already
+    # stored in screener.db stay comparable with new ones.
+    assert all(0.0 <= r.score.total <= 110.0 for r in results)
     # Ranked descending by score.
     assert [r.score.total for r in results] == sorted([r.score.total for r in results], reverse=True)
 
@@ -187,6 +190,7 @@ def test_results_to_dataframe_shape(monkeypatch):
     assert list(df.columns) == [
         "ticker", "market", "score", "trend_bias", "trend_points", "n_active_long_levels",
         "confluence_points", "profile_shape", "value_area_position", "value_area_points",
-        "rsi", "rsi_points", "price", "market_cap", "sector", "watchlist",
+        "rsi", "rsi_points", "divergence", "divergence_points",
+        "price", "market_cap", "sector", "watchlist",
     ]
     assert len(df) == len(results)

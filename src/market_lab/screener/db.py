@@ -19,7 +19,8 @@ DEFAULT_DB_PATH = Path(__file__).resolve().parent / "data" / "screener.db"
 _COLUMNS = [
     "ticker", "market", "score", "trend_bias", "trend_points", "n_active_long_levels",
     "confluence_points", "profile_shape", "value_area_position", "value_area_points",
-    "rsi", "rsi_points", "price", "market_cap", "sector", "watchlist",
+    "rsi", "rsi_points", "divergence", "divergence_points",
+    "price", "market_cap", "sector", "watchlist",
 ]
 
 
@@ -57,6 +58,8 @@ class ScreenerDB:
                     value_area_points REAL,
                     rsi REAL,
                     rsi_points REAL,
+                    divergence TEXT,
+                    divergence_points REAL,
                     price REAL,
                     market_cap REAL,
                     sector TEXT,
@@ -70,6 +73,12 @@ class ScreenerDB:
             )
             if not self._column_exists(conn, "screener_runs", "watchlist"):
                 conn.execute("ALTER TABLE screener_runs ADD COLUMN watchlist INTEGER NOT NULL DEFAULT 0")
+            # Divergence joined the score after these tables existed. Nullable
+            # rather than defaulted: an old run genuinely did not measure it,
+            # and a 0 would read as "measured, found nothing".
+            if not self._column_exists(conn, "screener_runs", "divergence"):
+                conn.execute("ALTER TABLE screener_runs ADD COLUMN divergence TEXT")
+                conn.execute("ALTER TABLE screener_runs ADD COLUMN divergence_points REAL")
 
     def save_run(self, run_date: str, results_df: pd.DataFrame, created_at: str) -> None:
         """Persist one weekend run's ranked results.

@@ -127,6 +127,12 @@ def _measured(symbol: str, ktype: str, lookback_days: int) -> list[str]:
         logger.exception("claude digest: sfp/liquidity combos failed for %s", symbol)
 
     try:
+        if swings:
+            out.extend(_divergence_lines(df, swings))
+    except Exception:
+        logger.exception("claude digest: divergences failed for %s", symbol)
+
+    try:
         levels = build_sr_map(frames_from_single(df))
         if levels:
             out.append("S/R map (BigBeluga lesson 14), nearest first:")
@@ -274,6 +280,61 @@ def _combo_lines(df, swings, *, label: str = "", limit: int = 4) -> list[str]:
             f" {'confirmed' if c.confirmed else 'UNCONFIRMED'}, {c.conviction}"
             + (f" ({c.confluence_kind})" if c.confluence_kind else "")
         )
+    return out
+
+
+def _divergence_lines(df, swings=None, *, label: str = "", recent_bars: int = 30) -> list[str]:
+    """Divergences across all six oscillators, reported by agreement.
+
+    **Agreement is rarity, not edge, and the block must say so.** Measured
+    across the watchlist, 38% of divergences appear on a single oscillator and
+    only 9% on five or more, while every one of 63 tickers had one somewhere
+    -- so bare presence is close to always true and worth nothing. But raising
+    the agreement bar does not raise the hit rate either (48.8% at one
+    oscillator against 50.6% at five, on a 72% smaller sample), so the header
+    states that measurement rather than letting a narrator read confluence as
+    confidence.
+
+    Only recent pairs, and always with the confirmation lag: `find_swings`
+    centres its window, so a divergence is knowable only some bars after its
+    second pivot printed.
+    """
+    from market_lab.core.divergence import (
+        OSCILLATORS,
+        cluster_divergences,
+        find_divergences,
+        oscillator_series,
+    )
+
+    found = []
+    for name in OSCILLATORS:
+        series = oscillator_series(df, name)
+        if series is None:
+            continue
+        found += find_divergences(df, series, name=name, swings=swings)
+
+    clusters = [c for c in cluster_divergences(found) if c.bars_since <= recent_bars]
+    if not clusters:
+        return [
+            f"divergence{label}: none across RSI/MACD/CVD/OBV/Stochastic/MFI in the"
+            f" last {recent_bars} bars"
+        ]
+
+    out = [
+        f"divergence{label} (six oscillators). Agreement says how UNUSUAL a"
+        " divergence is, not whether it works: measured on this watchlist the"
+        " hit rate goes 48.8% at one oscillator to 50.6% at five, on a sample"
+        " 72% smaller -- inside noise. Read it as rarity, not edge:"
+    ]
+    for c in clusters[:4]:
+        out.append(
+            f"  {c.recent_date:%Y-%m-%d} {c.kind} {c.direction} -> {c.reading};"
+            f" {c.agreement}/6 agree ({', '.join(c.oscillators)});"
+            f" price {c.price_change_pct:+.1f}% between the pivots;"
+            f" knowable {c.bars_since} bars ago"
+        )
+    if len(clusters) > 4:
+        out.append(f"  ...and {len(clusters) - 4} more in the window")
     return out
 
 
@@ -795,14 +856,32 @@ def _news_dates(symbol: str, *, days: int = 90) -> list:
     return found
 
 
+def _divergences(symbol: str) -> list[str]:
+    """Divergences on the daily frame."""
+    from market_lab.core.structure import find_swings
+
+    from .chart_service import _fetch_ohlcv_with_timeout
+
+    try:
+        df = _fetch_ohlcv_with_timeout(symbol, "daily", 730)
+        if df is None or df.empty:
+            return []
+        df.columns = [str(c).lower() for c in df.columns]
+        return _divergence_lines(df, find_swings(df, lookback=3), label=" (daily)")
+    except Exception:
+        logger.exception("research: divergences failed for %s", symbol)
+        return ["divergence: unavailable"]
+
+
 def _research(symbol: str) -> list[str]:
     """The Analysis page's wider context: ladder, structural read, waves,
-    combos, profile, edges, news, cloud."""
+    combos, divergences, profile, edges, news, cloud."""
     return (
         _ladder(symbol) + [""]
         + _narrative(symbol) + [""]
         + _waves(symbol) + [""]
         + _combos(symbol) + [""]
+        + _divergences(symbol) + [""]
         + _daily_profile(symbol) + [""]
         + _edges(symbol) + [""]
         + _news(symbol) + [""]

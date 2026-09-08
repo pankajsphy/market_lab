@@ -73,7 +73,7 @@ def test_score_ticker_end_to_end_returns_bounded_score():
 
     result = score_ticker(df)
 
-    assert 0.0 <= result.total <= 100.0
+    assert 0.0 <= result.total <= 110.0  # divergence added 10 on top of the original four
     assert result.trend_bias in ("up", "down", None)
     assert isinstance(result.active_long_levels, list)
     assert result.profile_shape != ""
@@ -86,4 +86,4 @@ def test_score_ticker_handles_short_or_flat_data_without_crashing():
         index=idx,
     )
     result = score_ticker(df)
-    assert 0.0 <= result.total <= 100.0
+    assert 0.0 <= result.total <= 110.0  # divergence added 10 on top of the original four

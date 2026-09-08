@@ -146,3 +146,84 @@ def test_news_timing_is_placed_against_the_break():
 
     assert "news vs structure" in text
     assert "the break came first" in text
+
+
+# ---------------------------------------------------------------------------
+# _divergence_lines -- how divergence is stated to the model
+# ---------------------------------------------------------------------------
+
+import numpy as np  # noqa: E402
+
+from market_lab.dashboard_api.claude_routes import _divergence_lines  # noqa: E402
+
+
+def _diverging_frame() -> pd.DataFrame:
+    """A higher high reached on visibly weaker momentum -- regular bearish.
+
+    Built from real bars rather than a hand-written oscillator because this
+    block computes all six itself; a synthetic series would test nothing about
+    what the digest actually says.
+    """
+    close = np.concatenate([
+        np.linspace(100, 140, 40),
+        np.linspace(140, 125, 20),
+        np.linspace(125, 143, 40),  # higher high, shallower slope
+        np.linspace(143, 138, 20),
+    ])
+    idx = pd.date_range("2026-01-01", periods=len(close), freq="D")
+    return pd.DataFrame(
+        {"open": close, "high": close + 1, "low": close - 1, "close": close, "volume": 1e6},
+        index=idx,
+    )
+
+
+def test_a_divergence_is_reported_with_its_kind_reading_and_agreement():
+    lines = _divergence_lines(_diverging_frame())
+
+    body = "\n".join(lines[1:])
+    assert "regular bearish -> reversal" in body
+    assert "/6 agree" in body
+
+
+def test_the_confirmation_lag_is_always_stated():
+    """A divergence without its lag reads as live when it is days old, and
+    `find_swings` centres its window so it never is.
+    """
+    lines = _divergence_lines(_diverging_frame())
+
+    assert "knowable" in lines[1] and "bars ago" in lines[1]
+
+
+def test_agreement_is_framed_as_rarity_and_never_as_edge():
+    """The design assumed confluence carried the signal; the measurement said
+    48.8% at one oscillator against 50.6% at five. The header has to carry
+    that, or a narrator will sell four-of-six as confidence.
+    """
+    header = _divergence_lines(_diverging_frame())[0].lower()
+
+    assert "not whether it works" in header
+    assert "48.8%" in header and "50.6%" in header
+
+
+def test_no_divergence_is_stated_rather_than_omitted():
+    """Silence would read as "not checked". This block always answers."""
+    flat = pd.DataFrame(
+        {"open": 100.0, "high": 100.5, "low": 99.5, "close": 100.0, "volume": 1e6},
+        index=pd.date_range("2026-01-01", periods=60, freq="D"),
+    )
+
+    lines = _divergence_lines(flat)
+
+    assert len(lines) == 1
+    assert "none across RSI/MACD/CVD/OBV/Stochastic/MFI" in lines[0]
+
+
+def test_stale_divergences_are_dropped_by_the_recency_window():
+    """A divergence from 80 bars ago is history, not a read on now."""
+    assert "none across" in _divergence_lines(_diverging_frame(), recent_bars=5)[0]
+
+
+def test_the_label_names_the_frame_for_divergence():
+    lines = _divergence_lines(_diverging_frame(), label=" (4h)")
+
+    assert lines[0].startswith("divergence (4h)")

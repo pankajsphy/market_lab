@@ -1392,6 +1392,68 @@ def _add_cvd_panel(fig: go.Figure, df: pd.DataFrame, row: int, *, stepped: bool 
 # caller (chart_service.py) only includes an id here once it has computed
 # the backing column(s) successfully, same "compute first, render whatever
 # exists" split as the SMA/EMA/VWAP overlays and the original RSI panel.
+# Divergence between price and an oscillator (see core.divergence). Bullish
+# and bearish take the same direction pair as every other overlay; regular
+# draws solid and hidden dashed, because they argue opposite things and a
+# reader glancing at the chart must not have to check a legend to tell which.
+_DIVERGENCE_COLORS = {"bullish": _LEVEL_DIRECTION_COLORS["long"], "bearish": _LEVEL_DIRECTION_COLORS["short"]}
+
+
+def _add_divergences(fig: go.Figure, divergences: list, row: int, *, osc_row: int | None = None) -> None:
+    """Divergences as a line across the two pivots, on price and on the panel.
+
+    **Two traces, not one.** A single line spanning both panels is not
+    possible here: Plotly confines a row's shapes to that row, and
+    `shared_xaxes` synchronises pan and zoom but not rendering -- the same
+    limit `apply_crosshair` documents for the vertical spike. So the price
+    leg and the oscillator leg are drawn separately with matching colour and
+    dash, and the eye pairs them by their shared x-coordinates.
+
+    `osc_row` is None when that oscillator's panel is not on screen, which is
+    a normal state -- someone can enable the divergence overlay without the
+    RSI panel. The price leg alone is still worth drawing.
+    """
+    for kind in ("regular", "hidden"):
+        for direction in ("bullish", "bearish"):
+            group = [d for d in divergences if d.kind == kind and d.direction == direction]
+            if not group:
+                continue
+            color = _DIVERGENCE_COLORS[direction]
+            dash = "solid" if kind == "regular" else "dash"
+            name = divergences[0].oscillator.upper()
+
+            for label, ys, target in (
+                ("", [(d.prior_price, d.recent_price) for d in group], row),
+                ("", [(d.prior_value, d.recent_value) for d in group], osc_row),
+            ):
+                if target is None:
+                    continue
+                xs_all, ys_all = [], []
+                for d, (y0, y1) in zip(group, ys):
+                    # None between segments keeps them separate strokes in one
+                    # trace, rather than one polyline zig-zagging between
+                    # unrelated pivot pairs.
+                    xs_all += [d.prior_date, d.recent_date, None]
+                    ys_all += [y0, y1, None]
+                fig.add_trace(
+                    go.Scatter(
+                        x=xs_all, y=ys_all, mode="lines+markers",
+                        line=dict(color=color, width=1.6, dash=dash),
+                        marker=dict(size=6, color=color),
+                        name=f"{name} {kind} {direction}",
+                        legendgroup=f"div-{name}-{kind}-{direction}",
+                        showlegend=target == row,
+                        hovertemplate=f"{name} {kind} {direction}<extra></extra>",
+                    ),
+                    row=target, col=1,
+                )
+
+
+# Which subchart panel carries each oscillator, when one is on screen. Stoch,
+# MFI and OBV have no panel of their own yet, so their divergences draw the
+# price leg only -- which is the majority of the information anyway.
+_DIVERGENCE_PANELS = {"rsi": "rsi", "macd": "macd", "cvd": "cvd"}
+
 _SUBCHART_RENDERERS = {
     "volume": _add_volume,
     "rsi": _add_rsi,
@@ -1416,6 +1478,7 @@ def build_interactive_chart(
     structural_protection: list[str] | None = None,
     swing_failure_patterns: list[SwingFailurePattern] | None = None,
     sfp_liquidity_combos: list | None = None,
+    divergences: dict | None = None,
     entry_markers: list[tuple] | None = None,
     embedded_volume_profiles: list[tuple] | None = None,
     trend_matrix: TrendMatrixResult | None = None,
@@ -1472,6 +1535,9 @@ def build_interactive_chart(
         swing_failure_patterns: `structure.find_swing_failure_patterns`'
             output, marked with a triangle at the sweeping candle's extreme
             (solid once confirmed, hollow while not).
+        divergences: `{oscillator name: [core.divergence.Divergence]}`. Each
+            draws two legs -- one across the price pivots, one across the
+            oscillator's own panel when that panel is on screen.
         sfp_liquidity_combos: `sfp_liquidity.find_sfp_liquidity_combos`'
             output -- the subset of those SFPs that landed on an unswept
             liquidity pool (BigBeluga Market Concepts lesson 13), drawn
@@ -1628,6 +1694,19 @@ def build_interactive_chart(
         _add_swing_failure_patterns(fig, swing_failure_patterns, row=1)
     if sfp_liquidity_combos:
         _add_sfp_liquidity_combos(fig, sfp_liquidity_combos, row=1)
+    if divergences:
+        for osc_name, found in divergences.items():
+            if not found:
+                continue
+            # The panel's row, when it is showing. `effective_subcharts` is
+            # local to this function and nothing else can compute this, which
+            # is why the lookup happens here rather than in the renderer.
+            panel = _DIVERGENCE_PANELS.get(osc_name)
+            osc_row = (
+                effective_subcharts.index(panel) + 2
+                if panel in effective_subcharts else None
+            )
+            _add_divergences(fig, found, row=1, osc_row=osc_row)
     if trend_matrix is not None:
         _add_trend_matrix(fig, df, trend_matrix, row=1, show_stop=trend_matrix_show_stop)
     if trend_projection is not None:

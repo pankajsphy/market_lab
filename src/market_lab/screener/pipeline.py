@@ -141,6 +141,8 @@ def results_to_dataframe(results: list[ScreenerResult]) -> pd.DataFrame:
             "value_area_points": r.score.value_area_points,
             "rsi": r.score.rsi,
             "rsi_points": r.score.rsi_points,
+            "divergence": r.score.divergence,
+            "divergence_points": r.score.divergence_points,
             "price": r.fundamentals_row.get("price"),
             "market_cap": r.fundamentals_row.get("market_cap"),
             "sector": r.fundamentals_row.get("sector"),

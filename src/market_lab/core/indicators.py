@@ -55,6 +55,63 @@ def macd(
     return pd.DataFrame({"macd": macd_line, "signal": signal_line, "histogram": histogram})
 
 
+def obv(df: pd.DataFrame) -> pd.Series:
+    """On-Balance Volume: a running total of volume signed by the close.
+
+    The whole day's volume is added when the close rose and subtracted when
+    it fell, on the argument that a bar's direction says which side was in
+    control of all of it. Crude by construction -- a bar that closes up a
+    tick counts the same as one that closes up ten percent -- which is why it
+    is read for *divergence against price* rather than for its level.
+
+    Distinct from `cumulative_volume_delta`, which signs by where the close
+    sat inside the bar's range rather than by direction alone.
+    """
+    direction = np.sign(df["close"].diff()).fillna(0.0)
+    return (direction * df["volume"]).cumsum().rename("obv")
+
+
+def stochastic(df: pd.DataFrame, k: int = 14, d: int = 3) -> pd.DataFrame:
+    """Stochastic oscillator: where the close sits in its recent range.
+
+    Returns a DataFrame with columns:
+        'k' -- the raw %K, 0..100, where 100 is the top of the `k`-bar range
+        'd' -- %D, a `d`-bar mean of %K
+
+    A flat range makes %K undefined rather than infinite -- a series that
+    never moved has no position within itself -- so those bars are NaN, not
+    50.
+    """
+    low = df["low"].rolling(k, min_periods=k).min()
+    high = df["high"].rolling(k, min_periods=k).max()
+    span = (high - low).replace(0, np.nan)
+    percent_k = (df["close"] - low) / span * 100.0
+    return pd.DataFrame({"k": percent_k, "d": percent_k.rolling(d, min_periods=d).mean()})
+
+
+def mfi(df: pd.DataFrame, window: int = 14) -> pd.Series:
+    """Money Flow Index: RSI weighted by the money changing hands, 0..100.
+
+    Same shape as RSI -- the ratio of up-moves to down-moves over a window --
+    but each move is weighted by its bar's typical price times volume rather
+    than counted equally. That is the point: it catches the case where price
+    keeps climbing on progressively less money, which RSI cannot see.
+    """
+    typical = (df["high"] + df["low"] + df["close"]) / 3.0
+    flow = typical * df["volume"]
+    rising = typical.diff() > 0
+    falling = typical.diff() < 0
+
+    positive = flow.where(rising, 0.0).rolling(window, min_periods=window).sum()
+    negative = flow.where(falling, 0.0).rolling(window, min_periods=window).sum()
+
+    ratio = positive / negative.replace(0, np.nan)
+    result = 100 - (100 / (1 + ratio))
+    # No down-flow at all in the window means every move was up: 100, the
+    # same convention `rsi` above uses for a zero average loss.
+    return result.where(negative != 0, 100.0).rename("mfi")
+
+
 def atr(df: pd.DataFrame, window: int = 14) -> pd.Series:
     """Average True Range (Wilder's smoothing) -- a volatility measure used
     to size Stop-loss/Profit Target distances relative to how much an

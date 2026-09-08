@@ -159,6 +159,10 @@ export interface ScreenerRow {
   value_area_points: number | null;
   rsi: number | null;
   rsi_points: number | null;
+  // Strongest recent bullish divergence and its points. Null on rows from a
+  // run that predates the component -- not measured, rather than zero.
+  divergence?: string | null;
+  divergence_points?: number | null;
   price: number | null;
   market_cap: number | null;
   sector: string | null;

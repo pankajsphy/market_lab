@@ -354,6 +354,42 @@ INDICATORS: list[dict] = [
         "description": "The two above, where they land on the same price: a Swing Failure Pattern that swept an unswept liquidity pool (BigBeluga Market Concepts lesson 13). Roughly 4-10% of SFPs qualify, so this is the filtered view of that overlay rather than a second copy of it. Filled once the next bar confirms; a larger marker means an order block or FVG also sat in the swept wick's path, the lesson's highest-conviction tier.",
     },
     {
+        "id": "rsi_divergence",
+        "label": "RSI Divergence",
+        "category": CATEGORY_STRUCTURE,
+        "description": "Price and RSI disagreeing across two swing pivots. Regular (solid) argues reversal -- price made the extreme and the oscillator refused; hidden (dashed) argues continuation -- the oscillator made it and price refused. The classic, and what most traders mean by divergence. Divergence is common and, here, edgeless: measured on this watchlist 38% appear on one oscillator alone, and requiring five to agree moved the hit rate 48.8% to 50.6% on a 72% smaller sample. Read agreement as rarity, not as confirmation. Confirmed late -- the second pivot needs bars either side of it before it exists.",
+    },
+    {
+        "id": "macd_divergence",
+        "label": "MACD Divergence",
+        "category": CATEGORY_STRUCTURE,
+        "description": "Price and MACD disagreeing across two swing pivots. Regular (solid) argues reversal -- price made the extreme and the oscillator refused; hidden (dashed) argues continuation -- the oscillator made it and price refused. Uses the MACD line, not the histogram -- the histogram is a derivative and crosses so often it diverges almost everywhere. Divergence is common and, here, edgeless: measured on this watchlist 38% appear on one oscillator alone, and requiring five to agree moved the hit rate 48.8% to 50.6% on a 72% smaller sample. Read agreement as rarity, not as confirmation. Confirmed late -- the second pivot needs bars either side of it before it exists.",
+    },
+    {
+        "id": "cvd_divergence",
+        "label": "CVD Divergence",
+        "category": CATEGORY_STRUCTURE,
+        "description": "Price and CVD disagreeing across two swing pivots. Regular (solid) argues reversal -- price made the extreme and the oscillator refused; hidden (dashed) argues continuation -- the oscillator made it and price refused. Order flow rather than momentum, so the words change: regular divergence is exhaustion (the new extreme came on less delta) and hidden is absorption (delta pushed and price refused). Delta is inferred from candle shape, not a bid/ask feed. Divergence is common and, here, edgeless: measured on this watchlist 38% appear on one oscillator alone, and requiring five to agree moved the hit rate 48.8% to 50.6% on a 72% smaller sample. Read agreement as rarity, not as confirmation. Confirmed late -- the second pivot needs bars either side of it before it exists.",
+    },
+    {
+        "id": "obv_divergence",
+        "label": "OBV Divergence",
+        "category": CATEGORY_STRUCTURE,
+        "description": "Price and OBV disagreeing across two swing pivots. Regular (solid) argues reversal -- price made the extreme and the oscillator refused; hidden (dashed) argues continuation -- the oscillator made it and price refused. On-Balance Volume -- signs the whole bar's volume by its direction, so it is deliberately crude and read only for disagreement with price. Divergence is common and, here, edgeless: measured on this watchlist 38% appear on one oscillator alone, and requiring five to agree moved the hit rate 48.8% to 50.6% on a 72% smaller sample. Read agreement as rarity, not as confirmation. Confirmed late -- the second pivot needs bars either side of it before it exists.",
+    },
+    {
+        "id": "stoch_divergence",
+        "label": "Stochastic Divergence",
+        "category": CATEGORY_STRUCTURE,
+        "description": "Price and Stochastic disagreeing across two swing pivots. Regular (solid) argues reversal -- price made the extreme and the oscillator refused; hidden (dashed) argues continuation -- the oscillator made it and price refused. Where the close sits in its recent range. Noisier than RSI; expect more of them. Divergence is common and, here, edgeless: measured on this watchlist 38% appear on one oscillator alone, and requiring five to agree moved the hit rate 48.8% to 50.6% on a 72% smaller sample. Read agreement as rarity, not as confirmation. Confirmed late -- the second pivot needs bars either side of it before it exists.",
+    },
+    {
+        "id": "mfi_divergence",
+        "label": "MFI Divergence",
+        "category": CATEGORY_STRUCTURE,
+        "description": "Price and MFI disagreeing across two swing pivots. Regular (solid) argues reversal -- price made the extreme and the oscillator refused; hidden (dashed) argues continuation -- the oscillator made it and price refused. Volume-weighted RSI, so it catches an advance running on progressively less money, which RSI cannot see. Divergence is common and, here, edgeless: measured on this watchlist 38% appear on one oscillator alone, and requiring five to agree moved the hit rate 48.8% to 50.6% on a 72% smaller sample. Read agreement as rarity, not as confirmation. Confirmed late -- the second pivot needs bars either side of it before it exists.",
+    },
+    {
         "id": "sr_map",
         "label": "S/R Map (Multi-Timeframe)",
         "category": CATEGORY_STRUCTURE,
@@ -405,7 +441,7 @@ INDICATORS: list[dict] = [
         "id": "cvd",
         "label": "Cumulative Volume Delta (CVD)",
         "category": CATEGORY_SUBCHART,
-        "description": "Running total of Volume Delta -- resets each session on intraday data.",
+        "description": "Running total of Volume Delta over the whole visible window -- deliberately NOT reset per session, so the level is window-start-dependent and only its slope and its divergences from price carry meaning.",
     },
     {
         "id": "smc_internal_structure",

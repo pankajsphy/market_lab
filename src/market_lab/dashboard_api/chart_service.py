@@ -46,6 +46,7 @@ from market_lab.core.structure import (
 )
 from market_lab.core.patterns.candlestick_patterns import CandlestickPatternDetector
 from market_lab.core.liquidity import find_liquidity_levels
+from market_lab.core.divergence import cluster_divergences, find_divergences, oscillator_series
 from market_lab.core.sfp_liquidity import find_sfp_liquidity_combos
 from market_lab.core.trendlines import find_swing_trendlines
 from market_lab.core.sr_map import build_sr_map
@@ -155,6 +156,8 @@ def _list_trades(symbol: str):
 # entry levels the registered setup would actually take. The gap between
 # them is the confirmation and higher-timeframe filter Lesson 13 insists
 # on, which is easier to see than to describe.
+_DIVERGENCE_OSCILLATORS = ("rsi", "macd", "cvd", "obv", "stoch", "mfi")
+
 _SETUP_LEVEL_IDS = {"volume_accumulation", "trend", "rejection", "sfp_liquidity_combo"}
 _EMBEDDED_PROFILE_SETUP_IDS = {"volume_accumulation", "rejection"}
 _OHLCV_TIMEOUT_SECONDS = 15
@@ -319,6 +322,7 @@ _NEEDS_STRUCTURE = {
     "dealing_range", "swing_strength", "structural_swing_quality", "swing_failure_pattern",
     "ob_fvg_confluence", "entry_zones", "resting_liquidity", "wave_count",
     "sfp_liquidity_combo",
+    *(f"{osc}_divergence" for osc in _DIVERGENCE_OSCILLATORS),
 }
 _NEEDS_FVGS = {"fair_value_gap", "unicorn", "ob_fvg_confluence", "sfp_liquidity_combo"}
 _NEEDS_ORDER_BLOCKS = {
@@ -737,6 +741,17 @@ def build_chart(
         except Exception:
             logger.exception("swing_failure_pattern failed for %s", symbol)
 
+    divergences: dict[str, list] = {}
+    for osc in _DIVERGENCE_OSCILLATORS:
+        if f"{osc}_divergence" not in wanted:
+            continue
+        try:
+            series = oscillator_series(df, osc)
+            if series is not None:
+                divergences[osc] = find_divergences(df, series, name=osc, swings=swings)
+        except Exception:
+            logger.exception("%s_divergence failed for %s", osc, symbol)
+
     sfp_liquidity_combos = []
     if "sfp_liquidity_combo" in wanted:
         try:
@@ -873,6 +888,7 @@ def build_chart(
         structural_protection=structural_protection or None,
         swing_failure_patterns=swing_failure_patterns or None,
         sfp_liquidity_combos=sfp_liquidity_combos or None,
+        divergences=divergences or None,
         entry_markers=entry_markers or None,
         weekly_high_low=weekly_high_low,
         trend_matrix=trend_matrix,

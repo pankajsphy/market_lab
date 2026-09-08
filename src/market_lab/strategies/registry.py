@@ -47,6 +47,7 @@ from market_lab.strategies.setups.swing import (
     breaker_block_retest,
     liquidity_sweep_reversal,
     order_block_retest,
+    rsi_divergence_reversal,
     sfp_liquidity_combo,
     smc_order_block,
     sr_map_flip_retest,
@@ -249,6 +250,20 @@ SETUP_REGISTRY: dict[str, SetupDefinition] = {
         family="library",
         notes="A resting liquidity pool wicked through and rejected, traded back against the sweep.",
         horizons=("intraday", "swing", "position"),
+    ),
+    "rsi_divergence_reversal": SetupDefinition(
+        name="RSI Divergence Reversal",
+        detect_fn=rsi_divergence_reversal.detect,
+        family="library",
+        notes=(
+            "Regular RSI divergence -- price makes the extreme swing, RSI refuses to confirm it. "
+            "Regular only; hidden divergence argues continuation, which is the opposite trade. "
+            "RSI alone of the six oscillators core.divergence supports, because six keys for one "
+            "idea would put six thin columns in the table. Dated at the bar the divergence became "
+            "knowable, which is swing_lookback bars after the pivot -- find_swings centres its "
+            "window, so nobody could have seen it earlier."
+        ),
+        horizons=("intraday", "swing"),
     ),
     "sfp_liquidity_combo": SetupDefinition(
         name="SFP at Liquidity",

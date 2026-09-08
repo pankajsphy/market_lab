@@ -16,6 +16,7 @@ from market_lab.strategies.setups.swing import (
     breaker_block_retest,
     liquidity_sweep_reversal,
     order_block_retest,
+    rsi_divergence_reversal,
     sfp_liquidity_combo,
     smc_order_block,
     unicorn,
@@ -27,6 +28,7 @@ ALL_DETECTORS = (
     breaker_block_retest,
     liquidity_sweep_reversal,
     order_block_retest,
+    rsi_divergence_reversal,
     sfp_liquidity_combo,
     smc_order_block,
     unicorn,
@@ -319,3 +321,54 @@ def test_requiring_htf_agreement_can_only_narrow_the_result():
 
     assert len(strict) <= len(loose)
     assert {lv.timestamp for lv in strict} <= {lv.timestamp for lv in loose}
+
+
+# ---------------------------------------------------------------------------
+# rsi_divergence_reversal
+# ---------------------------------------------------------------------------
+
+
+def _diverging_frame():
+    """A rally to a higher high on fading momentum -- price up, RSI down."""
+    rows = _zigzag([100, 108, 102, 112, 104, 118, 110], bars_per_leg=7)
+    # A long flat tail so the second pivot is confirmable and the level lands
+    # inside the frame.
+    rows += [(110.0, 110.5, 109.5, 110.0)] * 10
+    return make_bars(rows)
+
+
+def test_the_level_is_dated_after_the_pivot_not_on_it():
+    """`find_swings` centres its window, so the divergence is not knowable
+    until `swing_lookback` bars later. Dating it at the pivot would let the
+    backtester fill from a bar on which nobody could have seen it.
+    """
+    df = _diverging_frame()
+
+    levels = rsi_divergence_reversal.detect(df, compute_atr(df, window=5))
+
+    for lv in levels:
+        assert lv.timestamp in df.index
+        assert lv.timestamp > lv.window_end
+        assert lv.metadata["confirmation_lag_bars"] == 3
+
+
+def test_only_regular_divergences_are_traded():
+    """Hidden divergence argues continuation -- the opposite trade -- so it
+    has no business in a reversal setup.
+    """
+    df = _diverging_frame()
+
+    levels = rsi_divergence_reversal.detect(df, compute_atr(df, window=5))
+
+    assert all(lv.metadata["kind"] == "regular" for lv in levels)
+
+
+def test_requiring_agreement_can_only_narrow_the_result():
+    df = _diverging_frame()
+    atr = compute_atr(df, window=5)
+
+    alone = rsi_divergence_reversal.detect(df, atr, min_agreement=1)
+    confluent = rsi_divergence_reversal.detect(df, atr, min_agreement=5)
+
+    assert len(confluent) <= len(alone)
+    assert {lv.timestamp for lv in confluent} <= {lv.timestamp for lv in alone}

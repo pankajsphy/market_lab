@@ -46,7 +46,7 @@ s = build_strategy("bollinger_directed", length=20, mult=2.0, direction=0)
 print(type(s).__name__)
 ```
 
-## Setups (`SETUP_REGISTRY`, 22)
+## Setups (`SETUP_REGISTRY`, 23)
 
 Each is a `detect(df, atr, **kwargs) -> list[TradeLevel]` function (not a
 `Strategy` subclass), backtested with
@@ -77,7 +77,7 @@ over the others rather than detecting their own levels):
   Daily/Weekly High-Low flip, Session Open, Daily Open, AB=CD) plus
   `add_confluences`, used to *tag* other setups' levels.
 
-### `library/swing` -- structure and profile setups (`strategies/setups/swing/`, 9)
+### `library/swing` -- structure and profile setups (`strategies/setups/swing/`, 10)
 
 Built entirely from existing `core/` primitives; no new indicator maths.
 Most natural on daily bars, but measurable intraday too -- which of those is
@@ -91,6 +91,7 @@ the real edge is a question the probability table answers rather than assumes.
 | `liquidity_sweep_reversal` | Liquidity Sweep Reversal | `setups.swing.liquidity_sweep_reversal.detect` | intraday, swing, position | A resting pool (`core.liquidity.find_liquidity_levels`) wicked through and rejected, traded back against the sweep. Only `swept_kind="wick"` qualifies. |
 | `smc_order_block` | SMC Order Block | `setups.swing.smc_order_block.detect` | intraday, swing, position | LuxAlgo-style order block (`core.smc_luxalgo.find_order_blocks`) -- the impulse leg's most extreme parsed candle. An independent second opinion on `order_block_retest`. |
 | `value_area_edge_fade` | Value Area Edge Fade | `setups.swing.value_area_edge_fade.detect` | intraday, swing, position | VAH/VAL faded back toward the POC, gated to balanced (D-shaped) rolling profiles via `scanning.profile_shapes`. |
+| `rsi_divergence_reversal` | RSI Divergence Reversal | `setups.swing.rsi_divergence_reversal.detect` | intraday, swing | Regular RSI divergence (`core.divergence`) -- price makes the extreme swing, RSI refuses. Regular only: hidden argues continuation, the opposite trade. RSI alone of the six oscillators supported, so one idea gets one column. Dated at the bar it became knowable, `swing_lookback` bars after the pivot. |
 | `sfp_liquidity_combo` | SFP at Liquidity | `setups.swing.sfp_liquidity_combo.detect` | intraday, swing | A Swing Failure Pattern at an unswept liquidity pool (`core.sfp_liquidity`), confirmed by the next bar and agreeing with the trend one timeframe up -- BigBeluga Market Concepts lesson 13. Those two gates *are* the setup: the bare combo is ~90% the same trades as `liquidity_sweep_reversal`, which is its deliberate baseline. Higher timeframe comes from resampling the frame itself, since a detector cannot fetch. |
 | `sr_map_reaction` | S/R Map Reaction | `setups.swing.sr_map_reaction.detect` | intraday, swing | Decisive rejection at a multi-timeframe S/R zone (`core.sr_map.build_sr_map`) that had already been tested twice -- BigBeluga Market Concepts lesson 14's "trade the reactions, not the touches". Higher timeframes come from resampling the frame itself, since a detector cannot fetch. |
 | `sr_map_flip_retest` | S/R Map Flip Retest | `setups.swing.sr_map_flip_retest.detect` | intraday, swing | A tested zone that broke and is being retested from its new side -- the same lesson's role reversal, on ranked multi-touch zones rather than `sr_flip`'s single swings. |

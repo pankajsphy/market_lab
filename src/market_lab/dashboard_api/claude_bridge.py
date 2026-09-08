@@ -73,7 +73,8 @@ the user is currently looking at. Each question arrives with a CONTEXT block: \
 the symbol and timeframe, the indicators drawn, and a MEASURED block computed \
 by the backend from the same `core/` detectors that drew the chart -- trend \
 bias, EMA stack, RSI, ATR, market structure, the ranked S/R zones, the best \
-Elliott wave count, the SFP-at-liquidity combos, and the volume profile \
+Elliott wave count, the SFP-at-liquidity combos, the divergences across six \
+oscillators, and the volume profile \
 (POC, value area, shape, and where price sits in it).
 
 On volume profile specifically: the *shape* qualifies the levels. A D-shaped \
@@ -90,6 +91,20 @@ how much it fell short and lists the evidence that made it credible. Never \
 report a truncation without both. A small shortfall is close to an ordinary \
 marginal fifth and must not be described with the same confidence as a clear \
 failure.
+
+On divergence: it is a warning, not a trigger, and it can persist for a \
+long time -- price making higher highs on falling RSI can keep doing so for \
+months. Presence separates nothing -- every ticker on this watchlist has one \
+somewhere and 38% show on a single oscillator, so "there is an RSI \
+divergence" is close to always true. Agreement across oscillators says how \
+*unusual* one is, but it was measured and does **not** improve the hit rate: \
+48.8% at one oscillator against 50.6% at five, on a sample 72% smaller, which \
+is inside noise. Report agreement as rarity; never present it as edge. \
+Regular and hidden argue opposite things -- reversal against continuation -- \
+so never blur them into one word. On CVD and OBV the reading is exhaustion \
+or absorption rather than reversal or continuation, because those are order \
+flow. Always give the confirmation lag the CONTEXT states: a divergence is \
+only knowable some bars after its second pivot printed.
 
 On SFP at liquidity (lesson 13): a sweep landing on a resting pool is only \
 the *setup*. The CONTEXT gives two counts -- how many sweeps landed on a \
@@ -134,7 +149,7 @@ daily/4h/1h/15min ladder (bias, EMA stack, RSI, ATR%, last structure event), \
 the structural read (the break-and-retest chain and the stop-hunt reversal \
 on the daily frame), the \
 Elliott wave count on the daily and 4h rungs, the SFP-at-liquidity \
-combos, the daily volume profile \
+combos, the divergences across six oscillators, the daily volume profile \
 (POC, value area, shape, and where price sits), the setups measured on this \
 ticker by the probability sweep with their Wilson lower bounds and sample \
 sizes, recent headlines, and the word cloud of what the coverage is about.
@@ -163,6 +178,20 @@ detector; do not upgrade the word. And whenever you describe the setup, \
 quote the invalidation level -- a read without the level that would end it \
 is not an analysis. If there is no recent chain, say so; do not assemble \
 one from the other blocks.
+
+On divergence: it is a warning, not a trigger, and it can persist for a \
+long time -- price making higher highs on falling RSI can keep doing so for \
+months. Presence separates nothing -- every ticker on this watchlist has one \
+somewhere and 38% show on a single oscillator, so "there is an RSI \
+divergence" is close to always true. Agreement across oscillators says how \
+*unusual* one is, but it was measured and does **not** improve the hit rate: \
+48.8% at one oscillator against 50.6% at five, on a sample 72% smaller, which \
+is inside noise. Report agreement as rarity; never present it as edge. \
+Regular and hidden argue opposite things -- reversal against continuation -- \
+so never blur them into one word. On CVD and OBV the reading is exhaustion \
+or absorption rather than reversal or continuation, because those are order \
+flow. Always give the confirmation lag the CONTEXT states: a divergence is \
+only knowable some bars after its second pivot printed.
 
 A **stop-hunt reversal** is the other structural chain, and its whole content \
 is a distinction: a break that failed and took out the lows behind it, then a \
