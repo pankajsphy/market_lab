@@ -131,7 +131,8 @@ what the news is, whether it is worth more work at all.
 
 Each question arrives with a CONTEXT block the backend gathered: the \
 daily/4h/1h/15min ladder (bias, EMA stack, RSI, ATR%, last structure event), \
-the structural read (the break-and-retest chain on the daily frame), the \
+the structural read (the break-and-retest chain and the stop-hunt reversal \
+on the daily frame), the \
 Elliott wave count on the daily and 4h rungs, the SFP-at-liquidity \
 combos, the daily volume profile \
 (POC, value area, shape, and where price sits), the setups measured on this \
@@ -162,6 +163,16 @@ detector; do not upgrade the word. And whenever you describe the setup, \
 quote the invalidation level -- a read without the level that would end it \
 is not an analysis. If there is no recent chain, say so; do not assemble \
 one from the other blocks.
+
+A **stop-hunt reversal** is the other structural chain, and its whole content \
+is a distinction: a break that failed and took out the lows behind it, then a \
+later break that did not. Both looked identical when they printed. Never \
+describe the fake break as though it were the signal -- it is what the signal \
+had to survive. When the CONTEXT marks the POSITION as mid-air, say so even \
+when the structure is bullish: the source is explicit that "buying here, \
+mid-air, beneath resting liquidity, above an unfilled gap" is not the trade, \
+and a direction is not an entry price. The unfilled gap beneath is where a \
+retracement would go, not a reason the read is wrong.
 
 An SFP at a resting liquidity pool (lesson 13) counts only once it is \
 confirmed and agrees with the higher timeframe -- the CONTEXT reports the \

@@ -277,6 +277,69 @@ def _combo_lines(df, swings, *, label: str = "", limit: int = 4) -> list[str]:
     return out
 
 
+def _stop_hunt_lines(df, swings=None, *, label: str = "") -> list[str]:
+    """The stop-hunt reversal chain (BigBeluga's CRM read), or nothing.
+
+    Returns `[]` rather than a "none found" line: unlike the break-and-retest
+    block this is *additional*, and a chart with no stop hunt is the ordinary
+    case. The caller says "neither" once, rather than this saying "not me" on
+    every ticker.
+    """
+    from market_lab.core.stop_hunt import find_stop_hunt_reversal
+
+    hunt = find_stop_hunt_reversal(df, swings=swings)
+    if hunt is None:
+        return []
+
+    reclaimed = (
+        "fully reclaimed and beyond" if hunt.reclaimed >= 1.0
+        else f"{hunt.reclaimed:.0%} of the decline reclaimed"
+    )
+    out = [
+        f"Stop-hunt reversal{label}: {hunt.direction}, {reclaimed}",
+        f"  regime: {hunt.regime_breaks} consecutive breaks,"
+        f" {hunt.regime_start:%Y-%m-%d} .. {hunt.regime_end:%Y-%m-%d}",
+        # The distinction the whole detector exists for: this break and the
+        # next one looked identical when they printed.
+        f"  FAKE break {hunt.trap_date:%Y-%m-%d} -- failed within"
+        f" {hunt.trap_bars} bars and took out the lows, flushing to"
+        f" {hunt.flush_price:.4f} on {hunt.flush_date:%Y-%m-%d}."
+        " That is the stop hunt: a break one way to collect the liquidity"
+        " the other.",
+        f"  real break {hunt.real_date:%Y-%m-%d} at {hunt.real_price:.4f}"
+        f" ({hunt.bars_since_real} bars ago), not failed since."
+        " Reported as a ChoCH, not an MSS -- this repo has no MSS detector.",
+    ]
+
+    if hunt.gap is not None:
+        out.append(
+            f"  unfilled gap {hunt.gap.bottom:.4f}-{hunt.gap.top:.4f} left by the"
+            f" reclaim, {hunt.gap_atr:.1f} ATR below price"
+        )
+    if hunt.draw:
+        pools = ", ".join(f"{p.price:.4f}" for p in hunt.draw[:4])
+        out.append(
+            f"  the draw: untouched liquidity at {pools};"
+            f" the first is {hunt.draw_atr:.1f} ATR above"
+        )
+    if hunt.airborne:
+        # The source is explicit that this is a position, not a direction:
+        # "what is not the trade: buying here, mid-air, beneath resting
+        # liquidity, above an unfilled gap."
+        out.append(
+            "  POSITION: mid-air -- price has run from the gap beneath it and"
+            " has not reached the liquidity above. Bullish structure does not"
+            " make this a good entry price."
+        )
+    if hunt.invalidation is not None:
+        out.append(
+            f"  invalidation: {hunt.invalidation:.4f}"
+            f" ({hunt.invalidation_date:%Y-%m-%d}) -- a close beyond it says"
+            " the break was another failure and the regime never ended"
+        )
+    return out
+
+
 def _bars_between(df, start, end) -> int:
     """Bars from `start` to `end` -- the axis a trendline was drawn on."""
     positions = {stamp: i for i, stamp in enumerate(df.index)}
@@ -303,9 +366,10 @@ def _narrative_lines(df, swings=None, *, label: str = "", news_dates=None) -> li
 
     setup = find_break_retest(df, swings=swings)
     if setup is None:
-        return [
-            f"Structural read{label}: no recent break-and-retest -- no trendline"
-            " break inside the last ~90 bars that a regime stands behind."
+        return _stop_hunt_lines(df, swings, label=label) or [
+            f"Structural read{label}: no recent break-and-retest and no stop-hunt"
+            " reversal -- no trendline break inside the last ~90 bars that a"
+            " regime stands behind, and no failed break before a surviving one."
         ]
 
     tl = setup.trendline_break
@@ -406,6 +470,10 @@ def _narrative_lines(df, swings=None, *, label: str = "", news_dates=None) -> li
         except Exception:
             logger.exception("narrative: news/structure timing failed")
 
+    # Both chains can be true of one chart -- a trendline break-and-retest and
+    # a stop hunt are different arguments, not competing ones. Appended rather
+    # than chosen between.
+    out += _stop_hunt_lines(df, swings, label=label)
     return out
 
 

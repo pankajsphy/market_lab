@@ -1,19 +1,29 @@
-# The structural read — BigBeluga's break-and-retest argument
+# The structural read — BigBeluga's worked analyses
 
-Source: BigBeluga's published analysis of BSX,
-[Trendline Broken, Order Block Held, One Level Left](https://www.tradingview.com/chart/BSX/BBm1huRk-BSX-Trendline-Broken-Order-Block-Held-One-Level-Left/).
+Two published analyses, two shapes of argument:
+
+- **[BSX — Trendline Broken, Order Block Held, One Level Left](https://www.tradingview.com/chart/BSX/BBm1huRk-BSX-Trendline-Broken-Order-Block-Held-One-Level-Left/)**
+  → `core/break_retest.py`
+- **[CRM — The Stop Hunt That Ended The Downtrend](https://www.tradingview.com/chart/CRM/hjSpf5KI-CRM-The-Stop-Hunt-That-Ended-The-Downtrend/)**
+  → `core/stop_hunt.py`
+
+Both can be true of one chart; the digest reports whichever it finds.
 Educational content only, not financial advice — the same disclaimer the
 original carries.
 
 Companion to [bigbeluga_market_concepts_lessons.md](bigbeluga_market_concepts_lessons.md)
 and [bigbeluga_wave_analysis_lessons.md](bigbeluga_wave_analysis_lessons.md).
 
-> ### This is not a lesson
+> ### These are not lessons
 >
-> The two series this repo already implements teach *techniques*. This piece
-> teaches nothing — it is a worked analysis of one ticker. What was worth
-> importing is its **shape of argument**, and the order of that argument is
-> its substance: each step earns the right to the next one.
+> The two series this repo already implements teach *techniques*. These pieces
+> teach nothing — each is a worked analysis of one ticker. What was worth
+> importing is the **shape of the argument**, and the order of that argument
+> is its substance: each step earns the right to the next one.
+
+---
+
+# BSX — trendline broken, order block held
 
 ## The argument
 
@@ -83,3 +93,65 @@ write-up built on it cannot invent levels.
   many days separate the break from the earliest headline. That a break
   preceded bad news is a fact; that the structure "absorbed" it is a reading,
   and belongs to the narrator rather than the detector.
+
+
+---
+
+# CRM — the stop hunt that ended the downtrend
+
+## The argument
+
+1. **Regime.** Eighteen months bearish: a top above $365, then four
+   consecutive BOS down to $146.50. "That is not a correction."
+2. **The stop hunt.** In June price broke a previous swing high and looked
+   like a bullish CHoCH. Buyers positioned. "Price failed immediately and
+   dropped, taking out the lows" — *"a fake structural break in one direction
+   to collect the liquidity in the other."*
+3. **The real reversal.** From that flush price turned, reclaimed the whole
+   range, and printed a genuine bullish CHoCH above $225.
+4. **What the rally left.** An unfilled FVG at $208–$232, created by the
+   speed of the expansion. "Gaps of that size do not get ignored."
+5. **The draw.** Resting liquidity at $268.90, $295.79 and $365 — the last
+   the origin of the whole decline.
+6. **Invalidation.** The Protected Low at $146.50. Beneath it, "the CHoCH was
+   another failed break and the eighteen-month downtrend was never actually
+   interrupted."
+7. **What is *not* the trade.** "Buying here, mid-air, beneath resting
+   liquidity, above an unfilled gap."
+
+**Governing rule, stated outright:** *"a break is a candle close, not a wick.
+This chart already contains one fake break that cost people their positions."*
+Both detectors here are close-based for exactly that reason.
+
+## Measured against the source
+
+Run on CRM's own daily bars the detector reproduces the published numbers
+independently — a check that the chain measures what the analysis describes
+rather than something that merely sounds like it:
+
+| the analysis says | `find_stop_hunt_reversal` finds |
+|---|---|
+| price 259.23 | 259.23 |
+| Protected Low $146.50 | flush **146.32** |
+| stop hunt in June | fake break 2026-05-29, failed in 12 bars, flushed 2026-06-22 |
+| unfilled FVG $208–$232 | **206.44–249.00** |
+| liquidity $268.90 / $295.79 / $365 | **271.70 / 293.10 / 362.86** |
+| "mid-air" | `airborne=True` |
+
+## Known limitations, all deliberate
+
+- **The trap is required.** A clean reversal with no failed break before it is
+  still a reversal, but it is not this argument — and `break_retest` already
+  covers it. Without the requirement the detector fires on **76%** of the
+  watchlist; with it, **26%** (17 of 64), of which 9 are mid-air.
+- **`airborne` was calibrated against the source, not chosen.** CRM sits 0.99
+  ATR above its gap and 1.21 below the first pool, and the analysis calls that
+  mid-air explicitly. A round 1.0 ATR threshold would have excluded the very
+  case the idea is named for; 0.75 is what admits it.
+- **The reclaim can exceed 100%**, and that is information rather than a bug:
+  price has taken back the whole decline and gone beyond where the regime
+  started.
+- **The fundamentals are not modelled.** The source weighs a genuine
+  fundamental turn against a stock already extended. The detector reports
+  structure and position; news is a separate block, and connecting them is the
+  narrator's job.
