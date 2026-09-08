@@ -227,3 +227,106 @@ def test_the_label_names_the_frame_for_divergence():
     lines = _divergence_lines(_diverging_frame(), label=" (4h)")
 
     assert lines[0].startswith("divergence (4h)")
+
+
+# ---------------------------------------------------------------------------
+# _shorts -- ASIC short interest, and the two things it must never omit
+# ---------------------------------------------------------------------------
+
+from datetime import date as _date  # noqa: E402
+
+from market_lab.data import asic_shorts as _asic  # noqa: E402
+from market_lab.dashboard_api.claude_routes import _shorts, _shorts_block  # noqa: E402
+
+
+def _trend(percent=12.51, rank=4, lag=4, **kw):
+    position = _asic.ShortPosition(
+        code="ZIP", name="ZIP CO LTD.. ORDINARY", report_date=_date(2026, 9, 2),
+        short_shares=155_912_833.0, shares_on_issue=1_245_921_802.0,
+        percent=percent, report_lag_days=lag, rank=rank, reported_products=771,
+    )
+    base = dict(change_1w=1.73, change_1m=4.93, change_3m=1.77,
+                percentile=99.0, observations=276)
+    return _asic.ShortTrend(position=position, **{**base, **kw})
+
+
+def test_the_report_date_and_its_staleness_are_always_stated(monkeypatch):
+    """ASIC publishes four business days in arrears. A reading presented
+    without that reads as today's positioning, which it never is.
+    """
+    monkeypatch.setattr(_asic, "short_trend", lambda *a, **k: _trend())
+
+    body = "\n".join(_shorts("ZIP.AX"))
+
+    assert "2026-09-02" in body
+    assert "4 business days stale" in body
+
+
+def test_the_level_is_ranked_against_the_market(monkeypatch):
+    """3% is unremarkable in isolation and top-decile on the ASX, so the bare
+    percent cannot be read on its own.
+    """
+    monkeypatch.setattr(_asic, "short_trend", lambda *a, **k: _trend())
+
+    assert "ranked 4 of 771" in "\n".join(_shorts("ZIP.AX"))
+
+
+def test_direction_is_reported_separately_from_level(monkeypatch):
+    """High-and-falling is covering, high-and-rising is conviction. Merging
+    them into one number loses the whole distinction.
+    """
+    monkeypatch.setattr(_asic, "short_trend", lambda *a, **k: _trend())
+
+    body = "\n".join(_shorts("ZIP.AX"))
+
+    assert "1w +1.73pp" in body and "1m +4.93pp" in body
+    assert "rising = shorts adding" in body
+
+
+def test_a_missing_change_is_omitted_rather_than_shown_as_zero(monkeypatch):
+    """Zero would read as "unchanged", a claim a short history cannot make."""
+    monkeypatch.setattr(
+        _asic, "short_trend",
+        lambda *a, **k: _trend(change_1w=None, change_1m=None, change_3m=None),
+    )
+
+    assert "pp" not in "\n".join(_shorts("ZIP.AX"))
+
+
+def test_a_percentile_over_too_few_readings_is_withheld(monkeypatch):
+    """A percentile over eight observations is not a percentile."""
+    monkeypatch.setattr(_asic, "short_trend", lambda *a, **k: _trend(observations=8))
+
+    assert "percentile" not in "\n".join(_shorts("ZIP.AX"))
+
+
+def test_a_us_ticker_gets_no_block_at_all():
+    """The feed is ASX-only. A "not available" line on every American name
+    would be noise on most questions this page gets.
+    """
+    assert _shorts("AAPL") == []
+    assert _shorts_block("AAPL") == []
+
+
+def test_an_asx_block_carries_its_own_separator(monkeypatch):
+    monkeypatch.setattr(_asic, "short_trend", lambda *a, **k: _trend())
+
+    assert _shorts_block("ZIP.AX")[-1] == ""
+
+
+def test_nothing_reported_is_not_reported_as_zero(monkeypatch):
+    """Only products with a position appear in the file. Absence means the
+    position was not reported, which is a different claim from no shorts.
+    """
+    monkeypatch.setattr(_asic, "short_trend", lambda *a, **k: None)
+
+    assert "not the same as zero shorted" in "\n".join(_shorts("KCN.AX"))
+
+
+def test_a_feed_failure_reads_as_unknown_not_absent(monkeypatch):
+    def _boom(*a, **k):
+        raise RuntimeError("asic down")
+
+    monkeypatch.setattr(_asic, "short_trend", _boom)
+
+    assert "unknown, not absent" in "\n".join(_shorts("ZIP.AX"))

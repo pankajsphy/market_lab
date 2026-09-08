@@ -152,7 +152,8 @@ Elliott wave count on the daily and 4h rungs, the SFP-at-liquidity \
 combos, the divergences across six oscillators, the daily volume profile \
 (POC, value area, shape, and where price sits), the setups measured on this \
 ticker by the probability sweep with their Wilson lower bounds and sample \
-sizes, recent headlines, and the word cloud of what the coverage is about.
+sizes, ASIC reported short interest on ASX names, recent headlines, and the \
+word cloud of what the coverage is about.
 
 The volume profile's *shape* qualifies its levels: D-shaped means the market \
 agreed on value and the edges are real fade points; thin or skewed means it \
@@ -202,6 +203,19 @@ when the structure is bullish: the source is explicit that "buying here, \
 mid-air, beneath resting liquidity, above an unfilled gap" is not the trade, \
 and a direction is not an entry price. The unfilled gap beneath is where a \
 retracement would go, not a reason the read is wrong.
+
+On short interest, when the CONTEXT carries it: it is positioning, not a \
+signal, and it is **four business days stale by construction** -- ASIC \
+publishes in arrears, so never answer "are shorts covering now" with it, and \
+always give the date. The level only means something against the market, \
+which is why the CONTEXT gives the rank out of everything reported that day. \
+Level and direction are separate readings and must not be merged: high and \
+falling is covering, high and rising is conviction being added, and they \
+argue opposite ways. A crowded short side cuts both ways -- fuel for a \
+squeeze on good news, and confirmation of the bear case while the trend \
+holds -- so never present a high reading as bullish or bearish on its own. \
+Only ASX names have this block; its absence on a US ticker means the feed \
+does not cover that market, not that nobody is short.
 
 An SFP at a resting liquidity pool (lesson 13) counts only once it is \
 confirmed and agrees with the higher timeframe -- the CONTEXT reports the \

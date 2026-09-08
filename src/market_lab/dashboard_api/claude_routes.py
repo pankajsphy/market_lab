@@ -547,6 +547,14 @@ _RESEARCH_LADDER = (("daily", 730), ("4h", 180), ("1h", 60), ("15min", 40))
 # question wait on it.
 _NEWS_BUDGET_SECONDS = 10.0
 
+# The ASIC feed is one HTTP request per trading day, so a cold cache for the
+# percentile window is minutes of work. The budget covers the warm case --
+# every past report is cached permanently, since a past date's file never
+# changes -- and a cold one degrades to "did not respond" rather than making
+# the page wait. `scripts/refresh_asic_shorts.py` is what fills it.
+_SHORTS_BUDGET_SECONDS = 12.0
+_SHORTS_HISTORY_DAYS = 400
+
 # The ladder fetches four timeframes and costs ~20s cold. Like the chart
 # digest, that is per *ticker*, not per question -- three questions about the
 # same name should pay for it once.
@@ -683,6 +691,77 @@ def _news(symbol: str, *, days: int = 14, limit: int = 6) -> list[str]:
     for item in items[:limit]:
         when = str(getattr(item, "publish_time", "") or "")[:16]
         out.append(f"  [{when}] {(getattr(item, 'title', '') or '')[:140]}")
+    return out
+
+
+def _shorts(symbol: str) -> list[str]:
+    """ASIC reported short interest, for ASX names only.
+
+    The one dataset here that is neither price nor narrative: who is
+    positioned against the stock, disclosed under the short-selling regime.
+
+    Returns `[]` for a US ticker rather than a "not available" line. The feed
+    is ASX-only by construction, and a block that announced its own absence on
+    every American name would be noise on most questions this page gets.
+
+    Both numbers go in. The level says how crowded the short side is, but only
+    against the market -- 3% is unremarkable in isolation and top-decile on the
+    ASX, so the rank out of everything reported that day is what makes it
+    legible. The direction says what that crowd is doing, and a high-but-
+    falling reading (covering) argues the opposite of a high-and-rising one
+    (conviction being added). Quoting the level alone cannot tell them apart.
+
+    The lag is stated every time and is never zero: ASIC publishes a date's
+    positions four business days later, so this is always last week's
+    positioning, and any question of the form "are shorts covering *now*" is
+    one this feed cannot answer.
+    """
+    from market_lab.data.asic_shorts import is_asx, short_trend
+    from market_lab.data.router import run_with_timeout
+
+    if not is_asx(symbol):
+        return []
+
+    try:
+        trend = run_with_timeout(
+            lambda: short_trend(symbol, days=_SHORTS_HISTORY_DAYS),
+            timeout_seconds=_SHORTS_BUDGET_SECONDS,
+        )
+    except Exception as exc:
+        logger.warning("research shorts failed for %s: %s", symbol, exc)
+        return ["short interest: ASIC feed did not respond -- unknown, not absent"]
+
+    if trend is None:
+        return [
+            f"short interest: {symbol} has no reported position in the latest"
+            " ASIC report -- nothing reported, which is not the same as zero shorted"
+        ]
+
+    p = trend.position
+    out = [
+        f"short interest (ASIC, reported): {p.percent:.2f}% of {p.shares_on_issue / 1e6:.0f}M"
+        f" shares on issue ({p.short_shares / 1e6:.1f}M short),"
+        f" ranked {p.rank} of {p.reported_products} products reported",
+        f"  as at {p.report_date} -- {p.report_lag_days} business days stale;"
+        " ASIC publishes four days in arrears, so this is not today's positioning",
+    ]
+
+    changes = [
+        (label, value)
+        for label, value in (("1w", trend.change_1w), ("1m", trend.change_1m), ("3m", trend.change_3m))
+        if value is not None
+    ]
+    if changes:
+        moves = ", ".join(f"{label} {value:+.2f}pp" for label, value in changes)
+        out.append(
+            f"  change in percentage points: {moves}"
+            " (rising = shorts adding, falling = covering)"
+        )
+    if trend.percentile is not None and trend.observations >= 20:
+        out.append(
+            f"  sits at the {trend.percentile:.0f}th percentile of its own"
+            f" last {trend.observations} readings"
+        )
     return out
 
 
@@ -873,9 +952,25 @@ def _divergences(symbol: str) -> list[str]:
         return ["divergence: unavailable"]
 
 
+def _shorts_block(symbol: str) -> list[str]:
+    """`_shorts` plus its trailing blank, or nothing at all.
+
+    The separator travels with the block so a US ticker -- where `_shorts`
+    is correctly silent -- does not leave a stray empty line in the
+    context.
+    """
+    lines = _shorts(symbol)
+    return lines + [""] if lines else []
+
+
 def _research(symbol: str) -> list[str]:
     """The Analysis page's wider context: ladder, structural read, waves,
-    combos, divergences, profile, edges, news, cloud."""
+    combos, divergences, profile, edges, short interest, news, cloud.
+
+    Short interest sits between the edges and the news because that is what it
+    is -- positioning, not price and not narrative. It is also the only block
+    that stays silent for a whole market: the ASIC feed is ASX-only.
+    """
     return (
         _ladder(symbol) + [""]
         + _narrative(symbol) + [""]
@@ -884,6 +979,7 @@ def _research(symbol: str) -> list[str]:
         + _divergences(symbol) + [""]
         + _daily_profile(symbol) + [""]
         + _edges(symbol) + [""]
+        + _shorts_block(symbol)
         + _news(symbol) + [""]
         + _cloud(symbol)
     )
