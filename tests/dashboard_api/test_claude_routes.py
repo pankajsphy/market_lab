@@ -330,3 +330,78 @@ def test_a_feed_failure_reads_as_unknown_not_absent(monkeypatch):
     monkeypatch.setattr(_asic, "short_trend", _boom)
 
     assert "unknown, not absent" in "\n".join(_shorts("ZIP.AX"))
+
+
+# ---------------------------------------------------------------------------
+# _key_level_lines -- lessons 15 and 16 as stated to the model
+# ---------------------------------------------------------------------------
+
+from market_lab.dashboard_api.claude_routes import _key_level_lines  # noqa: E402
+
+
+def _profile_frame(n: int = 260) -> pd.DataFrame:
+    """Bars that trade heavily at two levels and barely between them, so the
+    node ladder has something real to find.
+    """
+    rng = np.random.default_rng(7)
+    prices, volumes = [], []
+    for i in range(n):
+        # Alternating long stays at 100 and 120, crossing the gap quickly.
+        shelf = 100.0 if (i // 40) % 2 == 0 else 120.0
+        crossing = 8 <= (i % 40) < 12
+        prices.append(shelf + (10.0 if crossing else 0.0) + rng.normal(0, 0.8))
+        volumes.append(2e5 if crossing else 2e6)
+    close = np.array(prices)
+    idx = pd.date_range("2025-01-01", periods=n, freq="D")
+    return pd.DataFrame(
+        {"open": close, "high": close + 1.0, "low": close - 1.0, "close": close, "volume": volumes},
+        index=idx,
+    )
+
+
+def test_the_node_ladder_names_both_kinds():
+    lines = "\n".join(_key_level_lines(_profile_frame()))
+
+    assert "volume nodes" in lines
+    assert "HVN" in lines
+
+
+def test_agreement_is_framed_as_families_and_three_as_the_floor():
+    """Two families cover 44% of a chart's price range. Reporting a count
+    without that lets a narrator sell the ordinary state of a chart as
+    confluence -- the correction divergence needed after the fact.
+    """
+    lines = "\n".join(_key_level_lines(_profile_frame()))
+
+    if "key level stacks" in lines:
+        assert "FAMILIES, not" in lines
+        assert "44%" in lines and "19%" in lines
+
+
+def test_stacks_are_called_decision_points_not_triggers():
+    lines = "\n".join(_key_level_lines(_profile_frame()))
+
+    if "key level stacks" in lines and "none" not in lines.split("lesson 16")[1][:40]:
+        assert "not triggers" in lines
+
+
+def test_an_even_profile_is_stated_rather_than_omitted():
+    """Silence would read as "not checked"."""
+    flat = pd.DataFrame(
+        {"open": 100.0, "high": 100.5, "low": 99.5, "close": 100.0, "volume": 1e6},
+        index=pd.date_range("2026-01-01", periods=80, freq="D"),
+    )
+
+    lines = "\n".join(_key_level_lines(flat))
+
+    assert "volume nodes" in lines
+
+
+def test_the_label_names_the_frame_for_key_levels():
+    lines = _key_level_lines(_profile_frame(), label=" (4h)")
+
+    assert lines[0].startswith("volume nodes (4h)")
+
+
+def test_an_empty_frame_yields_nothing():
+    assert _key_level_lines(pd.DataFrame()) == []

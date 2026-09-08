@@ -11,6 +11,7 @@ from . import (
     smc_order_block,
     sr_map_flip_retest,
     sr_map_reaction,
+    stacked_level_reaction,
     unicorn,
     value_area_edge_fade,
 )
@@ -24,6 +25,7 @@ __all__ = [
     "smc_order_block",
     "sr_map_flip_retest",
     "sr_map_reaction",
+    "stacked_level_reaction",
     "unicorn",
     "value_area_edge_fade",
 ]

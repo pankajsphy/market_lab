@@ -390,6 +390,18 @@ INDICATORS: list[dict] = [
         "description": "Price and MFI disagreeing across two swing pivots. Regular (solid) argues reversal -- price made the extreme and the oscillator refused; hidden (dashed) argues continuation -- the oscillator made it and price refused. Volume-weighted RSI, so it catches an advance running on progressively less money, which RSI cannot see. Divergence is common and, here, edgeless: measured on this watchlist 38% appear on one oscillator alone, and requiring five to agree moved the hit rate 48.8% to 50.6% on a 72% smaller sample. Read agreement as rarity, not as confirmation. Confirmed late -- the second pivot needs bars either side of it before it exists.",
     },
     {
+        "id": "volume_nodes",
+        "label": "Volume Nodes (HVN/LVN)",
+        "category": CATEGORY_STRUCTURE,
+        "description": "The shelves and gaps inside the volume profile (BigBeluga Market Concepts lesson 15). A dark band is a High Volume Node -- heavy trading, which the lesson says acts as a magnet and provides support/resistance. A faint band is a Low Volume Node, a thin stretch \"price tends to move THROUGH quickly\"; the pattern to read is acceleration through an LVN and a stall at the next HVN. Distinct from the Volume Profile histogram, which shows the same distribution without naming its features, and from the POC alone. An LVN is only marked between two accepted HVNs: a thin patch with no shelf beyond it has nothing to accelerate toward, and the profile's untraded tails are thin because nothing happened there rather than because trade was rejected there. Built on a finer 48-bin profile than the histogram's 24, because a valley cannot resolve inside a bin a tenth of the range wide -- measured, at 24 bins most tickers show no LVN at all. Backward-looking by construction.",
+    },
+    {
+        "id": "key_level_stacks",
+        "label": "Key Level Stacks",
+        "category": CATEGORY_STRUCTURE,
+        "description": "Prices where several independent kinds of level agree (BigBeluga Market Concepts lesson 16: \"when multiple reference levels stack near each other, the combined level becomes extremely strong\"). Draws at most six, because the lesson's own conclusion is a cap -- \"two or three well-chosen reference levels beat a dozen scattered lines\". The label counts agreeing *families* (prior-period levels, structure, zones, profile, range), never members: three FVGs at one price is one observation with a stutter, and counting members would let the chattiest detector decide. Three families is the floor and it was measured, not chosen -- across 62 watchlist tickers, two-family clusters cover 44% of a chart's price range against 19% for three, so two agreeing is common rather than confluent. Prior-period levels and profile levels decay with age and with each retest; S/R levels do not, because for them age and tests are what qualified the level in the first place.",
+    },
+    {
         "id": "sr_map",
         "label": "S/R Map (Multi-Timeframe)",
         "category": CATEGORY_STRUCTURE,

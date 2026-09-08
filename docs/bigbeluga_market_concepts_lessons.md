@@ -1,4 +1,4 @@
-# Market Concepts — Lessons 1-14 (BigBeluga, TradingView)
+# Market Concepts — Lessons 1-16 (BigBeluga, TradingView)
 
 Source: BigBeluga's "Market Concepts" educational series on TradingView
 (BTCUSDT chart annotations). Summarized from the published lesson text for
@@ -6,7 +6,7 @@ use as a reference when reviewing/extending market_lab's structure &
 PD-array detectors. Educational content only, not financial advice — same
 disclaimer the original series carries.
 
-Lessons 01-14 below are all summarized from their actual text.
+Lessons 01-16 below are all summarized from their actual text.
 
 Series index:
 1. [What Order Blocks Are](https://www.tradingview.com/chart/BTCUSDT/ovh1CgYr-Market-Concepts-Lesson-01-What-Order-Blocks-Are/)
@@ -461,6 +461,83 @@ indicator. The two tradeable readings of it — the reaction and the flip
 retest — are `strategies/setups/swing/sr_map_reaction.py` and
 `sr_map_flip_retest.py`; note that the lesson itself gives no entry rule, so
 those are market_lab's, taken from "trade the reactions, not the touches".
+
+---
+
+## Lesson 15 — Reading Volume Profiles
+
+**The framing:** *"Price tells you WHERE the market went. Volume tells you
+WHERE the market actually cared."*
+
+**The components:**
+
+- **POC** — the highest-volume price, the profile's "center of gravity" and
+  the price the market "agreed on most". Acts as a magnet; fresh POCs matter
+  more than old ones; higher-timeframe POCs are more reliable. Explicitly
+  *not* a "hard target".
+- **Value Area** — the band holding ~70% of volume. Inside it price "often
+  chops sideways as buyers and sellers actively transact"; outside it "tends
+  to move faster because fewer traders want to engage". VAH/VAL "often act as
+  support/resistance on tests from outside".
+- **HVNs** — heavy-trading areas that "act like magnets and often provide
+  support/resistance".
+- **LVNs** — thin zones, "areas price tends to move THROUGH quickly, not
+  linger in". The mechanic is the pair: **price accelerates through LVNs and
+  stalls at the next HVN.**
+- **Footprint** — a per-session profile, read for whether the value area was
+  "narrow (indicating balance) or wide (indicating trend)".
+
+**Common mistakes:** treating POC as guaranteed; ignoring the profile's
+timeframe; forgetting profiles are "backward-looking"; trading against a
+strong trend solely because price moved away from the POC.
+
+**In market_lab:** `core/volume_nodes.py` (`find_volume_nodes`, `traverse`,
+`compute_period_pocs`), drawn as the "Volume Nodes (HVN/LVN)" indicator. POC,
+value area and the narrow/wide reading already existed in
+`core/volume_profile.py` and `scanning/profile_shapes.py`. The footprint is
+not implemented — it needs intra-bar data this repo does not have. See
+`docs/key_levels.md` for the census that set the node parameters.
+
+---
+
+## Lesson 16 — Combining Key Levels & Zones
+
+**The levels:** PDH/PDL ("the most-watched intraday reference levels"),
+PWH/PWL and PMH/PML (carrying "even more weight", with reactions "larger and
+hold longer"), and the **premium** (upper half, "expensive") and **discount**
+(lower half, "cheap") halves of a range.
+
+**The combining rule, which is the lesson:** *"The strongest reactions often
+come from levels that align across timeframes — a PDH that also happens to be
+near a PWH is worth extra attention"*, and *"a PDH that aligns with an order
+block or FVG is much stronger than the PDH alone."*
+
+**Entry bias:** in uptrends "focus longs in the discount half of the current
+range"; in downtrends "focus shorts in the premium half".
+
+**Decay:** the midpoint is "a pivot — a magnet that price returns to before
+continuing", but *"The cleanest reactions happen on the first test. Repeated
+tests of the same level over multiple days tend to weaken it"*, and a level
+loses relevance with age — "a week later, it's much less relevant".
+
+**Practice:** mark PDH/PDL/PWH/PWL daily; watch whether momentum is fading
+(rejection likely) or building (break likely) into a level; and *"Two or three
+well-chosen reference levels beat a dozen scattered lines every time."*
+
+**In market_lab:** `core/key_levels.py` (`build_key_levels`,
+`top_key_levels`), drawn as the "Key Level Stacks" indicator, with
+`stacked_level_reaction` as the measured setup. The reference levels
+themselves already existed (`smc_luxalgo.compute_prior_period_high_low`), as
+did the premium/discount split (`pd_array.classify_zone`) and the entry bias
+(`strategies/setups/filters.py::pd_zone`).
+
+**Note the tension with Lesson 14, which is real and is resolved rather than
+averaged.** Lesson 14 scores an S/R level as *stronger* for being old and
+much-tested; Lesson 16 says a reference level gets *weaker* the same way.
+Both are right about their own object — a swing level proves itself by
+surviving tests, while a PDH is a calendar fact whose claim on attention
+expires. So decay applies to time-anchored levels only, and `sr_map`'s scoring
+is untouched.
 
 ---
 

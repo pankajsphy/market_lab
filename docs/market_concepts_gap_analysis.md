@@ -1,4 +1,4 @@
-# Market Concepts (Lessons 1-14) — Gap Analysis & Implementation Plan for market_lab
+# Market Concepts (Lessons 1-16) — Gap Analysis & Implementation Plan for market_lab
 
 **Status: all 6 gaps below are now implemented** (`core/structure.py`,
 `core/pd_array.py`, `core/plotly_charts.py`, `dashboard_api/`) and covered
@@ -32,9 +32,20 @@ detectors, then plans the work needed to close the real gaps.
 | 12 | Buyside & Sellside Liquidity | **Implemented** | `core/liquidity.py::find_liquidity_levels` |
 | 13 | SFP + Liquidity Combo | **Implemented** | `core/sfp_liquidity.py` + the `sfp_liquidity_combo` setup |
 | 14 | Building A Solid S/R Map | **Implemented** | `core/sr_map.py` + two setups (see Gap 7) |
+| 15 | Reading Volume Profiles | **Implemented** | POC/VA/shape already in `core/volume_profile.py` + `scanning/profile_shapes.py`; the missing HVN/LVN ladder is `core/volume_nodes.py` |
+| 16 | Combining Key Levels & Zones | **Implemented** | levels already existed; the missing cross-type aggregator is `core/key_levels.py` + the `stacked_level_reaction` setup |
 
 All 6 gaps (**2, 3, 8, 10, 11, 12**) are now closed. Lesson 4 remains
 judged close enough not to need new code (see below).
+
+**Lessons 15 and 16** were added later and closed two further holes: no
+detector turned a volume profile into HVN/LVN nodes, and nothing could score
+how many *independent kinds* of level land on one price. Both are written up
+in `docs/key_levels.md`, including the two measurements that matter -- the
+bin-width census that made LVNs findable at all, and the controlled sweep
+showing that one and two agreeing families are worthless (45-51%, negative
+expectancy) while three steps to 58-59% with positive R on both horizons.
+Unlike the divergence result, this "more confirmation" claim measured true.
 
 **Lesson 13 (Gap 8)** closes the last hole in the series. Two findings from
 building it are worth keeping, because both were measured rather than

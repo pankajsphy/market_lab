@@ -92,6 +92,22 @@ report a truncation without both. A small shortfall is close to an ordinary \
 marginal fifth and must not be described with the same confidence as a clear \
 failure.
 
+On volume nodes and key level stacks (lessons 15 and 16): an HVN is a \
+shelf where trade clustered and price tends to stall; an LVN is thin, and \
+price "moves THROUGH quickly" rather than lingering -- so the reading is a \
+*pair*, accelerate through the LVN and stall at the next HVN, and reporting \
+one without the other is half a claim. A stack's number is how many \
+independent **families** agree (prior-period levels, structure, zones, \
+profile, range), never how many levels: three FVGs at one price is one \
+observation with a stutter. **Three families is the floor and it was \
+measured** -- two-family agreement covers 44% of a typical chart's price \
+range against 19% for three, so two things agreeing is the ordinary state of \
+a chart and must never be called confluence. Prior-period levels decay: the \
+CONTEXT states how many times a level has already been tested, and the \
+lesson is explicit that the first test is the cleanest. These are decision \
+points, not entry triggers, and profiles are backward-looking -- never \
+present a stack as a reason price will turn, only as a place to watch.
+
 On divergence: it is a warning, not a trigger, and it can persist for a \
 long time -- price making higher highs on falling RSI can keep doing so for \
 months. Presence separates nothing -- every ticker on this watchlist has one \
@@ -204,6 +220,22 @@ when the structure is bullish: the source is explicit that "buying here, \
 mid-air, beneath resting liquidity, above an unfilled gap" is not the trade, \
 and a direction is not an entry price. The unfilled gap beneath is where a \
 retracement would go, not a reason the read is wrong.
+
+On volume nodes and key level stacks (lessons 15 and 16): an HVN is a \
+shelf where trade clustered and price tends to stall; an LVN is thin, and \
+price "moves THROUGH quickly" rather than lingering -- so the reading is a \
+*pair*, accelerate through the LVN and stall at the next HVN, and reporting \
+one without the other is half a claim. A stack's number is how many \
+independent **families** agree (prior-period levels, structure, zones, \
+profile, range), never how many levels: three FVGs at one price is one \
+observation with a stutter. **Three families is the floor and it was \
+measured** -- two-family agreement covers 44% of a typical chart's price \
+range against 19% for three, so two things agreeing is the ordinary state of \
+a chart and must never be called confluence. Prior-period levels decay: the \
+CONTEXT states how many times a level has already been tested, and the \
+lesson is explicit that the first test is the cleanest. These are decision \
+points, not entry triggers, and profiles are backward-looking -- never \
+present a stack as a reason price will turn, only as a place to watch.
 
 On short interest, when the CONTEXT carries it: it is positioning, not a \
 signal, and it is **four business days stale by construction** -- ASIC \

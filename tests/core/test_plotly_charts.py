@@ -1136,3 +1136,73 @@ def test_no_divergence_trace_without_divergences():
     fig = build_interactive_chart("TEST", _daily_bars(30))
 
     assert not [t for t in fig.data if "regular" in (t.name or "") or "hidden" in (t.name or "")]
+
+
+# ---------------------------------------------------------------------------
+# Volume nodes and key level stacks (lessons 15 and 16)
+# ---------------------------------------------------------------------------
+
+
+class _Node:
+    def __init__(self, kind, low, high, peak_frac=0.8, is_poc=False):
+        self.kind, self.low, self.high = kind, low, high
+        self.peak_frac, self.is_poc = peak_frac, is_poc
+
+
+class _Cluster:
+    def __init__(self, price, low, high, sources, independence, strength=0.7,
+                 side=None, known_from=None):
+        self.price, self.low, self.high = price, low, high
+        self.sources, self.independence = sources, independence
+        self.strength, self.side, self.known_from = strength, side, known_from
+
+
+def test_volume_nodes_draw_as_bands():
+    df = _daily_bars(40)
+    lo = float(df["low"].min())
+
+    fig = build_interactive_chart(
+        "TEST", df, volume_nodes=[_Node("hvn", lo, lo + 2), _Node("lvn", lo + 2, lo + 4)],
+    )
+
+    assert len(fig.layout.shapes) >= 2
+    labels = [a.text for a in fig.layout.annotations]
+    assert any(t.startswith("HVN") for t in labels)
+    assert any(t.startswith("LVN") for t in labels)
+
+
+def test_an_lvn_is_drawn_fainter_than_an_hvn():
+    """They say opposite things about what price does there, so telling them
+    apart must not require reading a legend.
+    """
+    df = _daily_bars(40)
+    lo = float(df["low"].min())
+
+    fig = build_interactive_chart(
+        "TEST", df, volume_nodes=[_Node("hvn", lo, lo + 2, peak_frac=1.0), _Node("lvn", lo + 2, lo + 4)],
+    )
+
+    hvn, lvn = fig.layout.shapes[0], fig.layout.shapes[1]
+    assert hvn.opacity > lvn.opacity
+
+
+def test_a_stack_label_counts_families_not_levels():
+    """The count is the whole claim the lesson makes, so it goes in the label
+    rather than a hover.
+    """
+    df = _daily_bars(40)
+    price = float(df["close"].iloc[-1])
+
+    fig = build_interactive_chart(
+        "TEST", df,
+        key_level_clusters=[_Cluster(price, price - 0.5, price + 0.5, ("pdh", "ob", "poc"), 3)],
+    )
+
+    assert any("(3)" in (a.text or "") for a in fig.layout.annotations)
+
+
+def test_no_node_or_stack_shapes_without_them():
+    fig = build_interactive_chart("TEST", _daily_bars(40))
+
+    labels = [a.text or "" for a in fig.layout.annotations]
+    assert not any(t.startswith(("HVN", "LVN")) for t in labels)

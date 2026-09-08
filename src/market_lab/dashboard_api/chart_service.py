@@ -49,7 +49,9 @@ from market_lab.core.liquidity import find_liquidity_levels
 from market_lab.core.divergence import cluster_divergences, find_divergences, oscillator_series
 from market_lab.core.sfp_liquidity import find_sfp_liquidity_combos
 from market_lab.core.trendlines import find_swing_trendlines
+from market_lab.core.periods import coarser_periods
 from market_lab.core.sr_map import build_sr_map
+from market_lab.core.volume_nodes import NODE_BINS, compute_period_pocs, find_volume_nodes
 from market_lab.core.waves import find_wave_counts
 from market_lab.core.smc_luxalgo import (
     compute_premium_discount_zones as smc_compute_premium_discount_zones,
@@ -276,6 +278,51 @@ _SR_MAP_LOOKBACK_DAYS = {"daily": 730, "4h": 180}
 _SR_MAP_MIN_BARS = 60
 
 
+def _key_level_clusters(df, swings, events, atr_series):
+    """Prices where several independent families of level agree (lesson 16).
+
+    Everything is computed from the chart's own frame -- no extra fetch. The
+    S/R contribution is the *pruned* lesson-14 map rather than every raw
+    level, for the reason `key_levels.build_key_levels` states: the unpruned
+    list is a third of the input for no gain in what survives to three
+    families.
+    """
+    from market_lab.core import key_levels as kl
+    from market_lab.core.liquidity import find_liquidity_levels
+    from market_lab.core.pd_array import (
+        compute_dealing_range,
+        find_fair_value_gaps,
+        find_order_blocks,
+    )
+    from market_lab.core.sr_map import frames_from_single
+
+    as_of = df.index[-1]
+    profile = compute_volume_profile(df, num_bins=NODE_BINS)
+    nodes = find_volume_nodes(profile) if profile is not None else []
+
+    levels = []
+    levels += kl.from_prior_period(df)
+    levels += kl.from_period_pocs(compute_period_pocs(df, num_bins=NODE_BINS))
+    levels += kl.from_volume_nodes(nodes, known_from=as_of)
+    levels += kl.from_profile(profile, known_from=as_of)
+    frames = frames_from_single(df)
+    if frames:
+        levels += kl.from_sr_levels(build_sr_map(frames))
+    levels += kl.from_liquidity(find_liquidity_levels(df, swings), index=df.index)
+    levels += kl.from_zones(
+        list(find_order_blocks(df, events))
+        + list(find_fair_value_gaps(df, max_gaps_per_side=len(df))),
+        as_of=as_of,
+    )
+    levels += kl.from_dealing_range(compute_dealing_range(swings), known_from=as_of)
+
+    atr_now = float(atr_series.iloc[-1]) if atr_series is not None and len(atr_series) else None
+    if not atr_now or atr_now != atr_now:
+        return []
+    clusters = kl.build_key_levels(levels, atr=atr_now, as_of=as_of, index=df.index)
+    return kl.top_key_levels(clusters, float(df["close"].iloc[-1]))
+
+
 def _sr_map_frames(symbol: str, ktype: str, lookback_days: int, df):
     """Frames for `build_sr_map`, coarsest first.
 
@@ -321,16 +368,17 @@ _NEEDS_STRUCTURE = {
     "structure", "order_blocks", "mitigation_blocks", "breaker_blocks", "unicorn",
     "dealing_range", "swing_strength", "structural_swing_quality", "swing_failure_pattern",
     "ob_fvg_confluence", "entry_zones", "resting_liquidity", "wave_count",
-    "sfp_liquidity_combo",
+    "sfp_liquidity_combo", "key_level_stacks",
     *(f"{osc}_divergence" for osc in _DIVERGENCE_OSCILLATORS),
 }
-_NEEDS_FVGS = {"fair_value_gap", "unicorn", "ob_fvg_confluence", "sfp_liquidity_combo"}
+_NEEDS_FVGS = {"fair_value_gap", "unicorn", "ob_fvg_confluence", "sfp_liquidity_combo",
+               "key_level_stacks"}
 _NEEDS_ORDER_BLOCKS = {
     "order_blocks", "breaker_blocks", "unicorn", "ob_fvg_confluence", "entry_zones",
-    "sfp_liquidity_combo",
+    "sfp_liquidity_combo", "key_level_stacks",
 }
 _NEEDS_BREAKERS = {"breaker_blocks", "unicorn", "entry_zones"}
-_NEEDS_ATR = _SETUP_LEVEL_IDS | {"swing_strength"}
+_NEEDS_ATR = _SETUP_LEVEL_IDS | {"swing_strength", "key_level_stacks"}
 
 # Bottom sub-chart panels, rendered below Price in this fixed order
 # regardless of the order the caller requests them in -- keeps the panel
@@ -612,6 +660,24 @@ def build_chart(
         except Exception:
             logger.exception("sr_map failed for %s", symbol)
 
+    volume_nodes = []
+    if "volume_nodes" in wanted or "key_level_stacks" in wanted:
+        try:
+            # NODE_BINS, not the histogram's 24: a valley cannot resolve
+            # inside a bin a tenth of the range wide. See core/volume_nodes.py.
+            node_profile = compute_volume_profile(df, num_bins=NODE_BINS)
+            if node_profile is not None:
+                volume_nodes = find_volume_nodes(node_profile)
+        except Exception:
+            logger.exception("volume_nodes failed for %s", symbol)
+
+    key_level_clusters = []
+    if "key_level_stacks" in wanted:
+        try:
+            key_level_clusters = _key_level_clusters(df, swings, events, bar_atr)
+        except Exception:
+            logger.exception("key_level_stacks failed for %s", symbol)
+
     liquidity_levels = []
     if "resting_liquidity" in wanted:
         try:
@@ -706,7 +772,11 @@ def build_chart(
     smc_mtf_levels = {}
     if "smc_mtf_levels" in wanted:
         try:
-            for period in ("D", "W", "M"):
+            # Only periods strictly coarser than the chart's own bars. On a
+            # daily chart the "prior day high" is just the previous bar's
+            # high, and labelling it PDH implies a higher-timeframe reference
+            # that is not there.
+            for period in coarser_periods(df):
                 level = smc_compute_prior_period_high_low(df, period)
                 if level is not None:
                     smc_mtf_levels[period] = level
@@ -898,6 +968,10 @@ def build_chart(
         trades=trades or None,
         liquidity_levels=liquidity_levels or None,
         sr_levels=sr_levels or None,
+        # Only when the reader asked for them: the nodes are also computed as
+        # an input to key_level_stacks, and a dependency must not draw itself.
+        volume_nodes=(volume_nodes if "volume_nodes" in wanted else None) or None,
+        key_level_clusters=key_level_clusters or None,
         wave_count=wave_count,
         smc_internal_structure=smc_internal_events if "smc_internal_structure" in wanted else None,
         smc_swing_structure=smc_swing_events if "smc_swing_structure" in wanted else None,

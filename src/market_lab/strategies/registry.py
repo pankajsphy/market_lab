@@ -52,6 +52,7 @@ from market_lab.strategies.setups.swing import (
     smc_order_block,
     sr_map_flip_retest,
     sr_map_reaction,
+    stacked_level_reaction,
     unicorn,
     value_area_edge_fade,
 )
@@ -344,6 +345,25 @@ SETUP_REGISTRY: dict[str, SetupDefinition] = {
         detect_fn=sr_map_reaction.detect,
         family="library",
         notes="Decisive rejection at a multi-timeframe S/R zone that had already been tested twice (BigBeluga lesson 14).",
+        horizons=("intraday", "swing"),
+    ),
+    "stacked_level_reaction": SetupDefinition(
+        name="Stacked Level Reaction",
+        detect_fn=stacked_level_reaction.detect,
+        family="library",
+        notes=(
+            "A reaction where three independent families of level agree on one price "
+            "-- BigBeluga Market Concepts lesson 16's central claim. The baseline it "
+            "must beat is sr_map_reaction, the same reaction at a single qualified "
+            "zone; min_independence=1 measures that baseline through this same "
+            "detector. Measured that way, confluence is real here and the step is "
+            "sharp: 1 and 2 families win 45-51% with negative expectancy on both "
+            "horizons, 3 steps to 58.3% (216 swing trades, +0.18R) and 59.1% (193 "
+            "intraday, +0.10R). Two families were rejected on geometry too -- they "
+            "cover 44% of a chart's price range against 19% for three. Note the "
+            "baseline still wins intraday (68% on 139 trades), so this is the best "
+            "reading of lesson 16, not the best intraday setup in the repo."
+        ),
         horizons=("intraday", "swing"),
     ),
     "sr_map_flip_retest": SetupDefinition(

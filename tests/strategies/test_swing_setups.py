@@ -19,6 +19,7 @@ from market_lab.strategies.setups.swing import (
     rsi_divergence_reversal,
     sfp_liquidity_combo,
     smc_order_block,
+    stacked_level_reaction,
     unicorn,
     value_area_edge_fade,
 )
@@ -372,3 +373,68 @@ def test_requiring_agreement_can_only_narrow_the_result():
 
     assert len(confluent) <= len(alone)
     assert {lv.timestamp for lv in confluent} <= {lv.timestamp for lv in alone}
+
+
+# ---------------------------------------------------------------------------
+# stacked_level_reaction -- lesson 16's claim, and its causality
+# ---------------------------------------------------------------------------
+
+
+def _shelf_bars(n=320):
+    """Bars that build real structure and revisit two price shelves, so the
+    detector has genuine multi-family agreement to find rather than a
+    hand-placed cluster.
+    """
+    import numpy as np
+
+    rng = np.random.default_rng(11)
+    rows, price = [], 100.0
+    for i in range(n):
+        target = 100.0 if (i // 30) % 2 == 0 else 118.0
+        price += (target - price) * 0.25 + rng.normal(0, 0.5)
+        rows.append((price - 0.2, price + 1.1, price - 1.1, price))
+    return make_bars(rows)
+
+
+def test_more_agreement_never_yields_more_levels():
+    """`min_independence` is a filter, so raising it can only remove. If it
+    ever added, the parameter would not be measuring what the sweep claims.
+    """
+    df = _shelf_bars()
+    atr = compute_atr(df)
+
+    loose = stacked_level_reaction.detect(df, atr, min_independence=1)
+    strict = stacked_level_reaction.detect(df, atr, min_independence=3)
+
+    assert len(strict) <= len(loose)
+
+
+def test_every_level_is_dated_at_or_after_its_stack_became_knowable():
+    """The stack composes six detectors, each with its own way of leaking the
+    future. `window_start` is the latest member's `known_from`, and no level
+    may be dated before it.
+    """
+    df = _shelf_bars()
+
+    for level in stacked_level_reaction.detect(df, compute_atr(df), min_independence=1):
+        assert level.timestamp >= level.window_start
+
+
+def test_the_reported_family_count_matches_the_gate():
+    df = _shelf_bars()
+
+    levels = stacked_level_reaction.detect(df, compute_atr(df), min_independence=3)
+
+    assert all(lv.metadata["independence"] >= 3 for lv in levels)
+
+
+def test_consecutive_bars_inside_a_stack_are_one_test():
+    """Price loitering in a zone for a week is one test, not five -- otherwise
+    a single visit burns every allowed test and the first-test rule cannot be
+    measured at all.
+    """
+    df = _shelf_bars()
+
+    levels = stacked_level_reaction.detect(df, compute_atr(df), min_independence=1, max_tests=0)
+
+    assert all(lv.metadata["tests_before"] == 0 for lv in levels)

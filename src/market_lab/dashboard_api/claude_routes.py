@@ -158,6 +158,12 @@ def _measured(symbol: str, ktype: str, lookback_days: int) -> list[str]:
     except Exception:
         logger.exception("claude digest: volume profile failed for %s", symbol)
 
+    try:
+        if swings:
+            out.extend(_key_level_lines(df, swings))
+    except Exception:
+        logger.exception("claude digest: key levels failed for %s", symbol)
+
     _digest_cache[key] = (time.monotonic(), out)
     if len(_digest_cache) > 32:
         oldest = min(_digest_cache, key=lambda k: _digest_cache[k][0])
@@ -341,6 +347,118 @@ def _divergence_lines(df, swings=None, *, label: str = "", recent_bars: int = 30
         )
     if len(clusters) > 4:
         out.append(f"  ...and {len(clusters) - 4} more in the window")
+    return out
+
+
+def _key_level_lines(df, swings=None, *, label: str = "", limit: int = 5) -> list[str]:
+    """Volume nodes and the prices several families of level agree on.
+
+    Lessons 15 and 16 in one block because they are one reading: the node
+    ladder is the terrain, and a stack is where several independent kinds of
+    evidence land on the same part of it.
+
+    **Three families is the floor, and the block says why when it reports
+    one.** Measured across 62 watchlist tickers, two-family clusters cover
+    44% of a chart's price range against 19% for three -- so "two things
+    agree here" is the ordinary state of a chart and only three is a claim.
+    Reporting the count without that would let a narrator sell the ordinary
+    state as confluence, which is the correction divergence needed after the
+    fact.
+    """
+    from market_lab.core import key_levels as kl
+    from market_lab.core.indicators import atr as compute_atr
+    from market_lab.core.liquidity import find_liquidity_levels
+    from market_lab.core.pd_array import (
+        compute_dealing_range,
+        find_fair_value_gaps,
+        find_order_blocks,
+    )
+    from market_lab.core.sr_map import build_sr_map, frames_from_single
+    from market_lab.core.structure import analyze_structure, find_swings
+    from market_lab.core.volume_nodes import NODE_BINS, compute_period_pocs, find_volume_nodes, traverse
+    from market_lab.core.volume_profile import compute_volume_profile
+
+    if df is None or df.empty:
+        return []
+
+    if swings is None:
+        swings = find_swings(df, lookback=3)
+    _, events = analyze_structure(df, lookback=3)
+    as_of = df.index[-1]
+    last = float(df["close"].iloc[-1])
+
+    profile = compute_volume_profile(df, num_bins=NODE_BINS)
+    nodes = find_volume_nodes(profile) if profile is not None else []
+
+    out: list[str] = []
+    if nodes:
+        ladder = ", ".join(
+            f"{n.kind.upper()} {n.low:.4f}-{n.high:.4f}" + (" (POC)" if n.is_poc else "")
+            for n in nodes
+        )
+        out.append(f"volume nodes{label} (lesson 15): {ladder}")
+        # Where price is standing is the lesson's most actionable state: in an
+        # LVN it "moves THROUGH quickly", on an HVN it stalls.
+        here = next((n for n in nodes if n.low <= last <= n.high), None)
+        if here is not None:
+            out.append(
+                f"  price {last:.4f} is inside that {here.kind.upper()}"
+                + (" -- thin, so expect it to travel rather than linger"
+                   if here.kind == "lvn"
+                   else " -- heavy, so expect it to stall here")
+            )
+        for direction in ("up", "down"):
+            lvn, hvn = traverse(nodes, last, direction=direction)
+            if lvn is not None and hvn is not None:
+                out.append(
+                    f"  travelling {direction}: thin through {lvn.low:.4f}-{lvn.high:.4f},"
+                    f" next shelf {hvn.low:.4f}-{hvn.high:.4f}"
+                )
+    else:
+        out.append(f"volume nodes{label}: none -- volume is spread too evenly to name a shelf")
+
+    atr_now = float(compute_atr(df).iloc[-1])
+    if atr_now != atr_now or atr_now <= 0:
+        return out
+
+    levels = []
+    levels += kl.from_prior_period(df)
+    levels += kl.from_period_pocs(compute_period_pocs(df, num_bins=NODE_BINS))
+    levels += kl.from_volume_nodes(nodes, known_from=as_of)
+    levels += kl.from_profile(profile, known_from=as_of)
+    frames = frames_from_single(df)
+    if frames:
+        levels += kl.from_sr_levels(build_sr_map(frames))
+    levels += kl.from_liquidity(find_liquidity_levels(df, swings), index=df.index)
+    levels += kl.from_zones(
+        list(find_order_blocks(df, events))
+        + list(find_fair_value_gaps(df, max_gaps_per_side=len(df))),
+        as_of=as_of,
+    )
+    levels += kl.from_dealing_range(compute_dealing_range(swings), known_from=as_of)
+
+    clusters = kl.build_key_levels(levels, atr=atr_now, as_of=as_of, index=df.index)
+    if not clusters:
+        out.append(
+            f"key level stacks{label} (lesson 16): none -- no price has three"
+            " independent families of level agreeing on it"
+        )
+        return out
+
+    out.append(
+        f"key level stacks{label} (lesson 16). Counts are agreeing FAMILIES, not"
+        " levels, and three is the floor because two-family agreement covers 44%"
+        " of a chart's price range against 19% for three -- two is the ordinary"
+        " state of a chart, not confluence. Decision points, not triggers:"
+    )
+    for c in kl.top_key_levels(clusters, last, max_levels=limit):
+        away = (c.price - last) / last * 100
+        out.append(
+            f"  {c.price:.4f} [{c.low:.4f}-{c.high:.4f}] {c.independence} families"
+            f" ({', '.join(c.sources)}); strength {c.strength:.2f};"
+            f" {away:+.1f}% away"
+            + (f"; coarsest {c.coarsest_period}" if c.coarsest_period else "")
+        )
     return out
 
 
@@ -1007,6 +1125,23 @@ def _shorts_block(symbol: str) -> list[str]:
     return lines + [""] if lines else []
 
 
+def _key_levels(symbol: str) -> list[str]:
+    """Volume nodes and key-level stacks on the daily frame."""
+    from market_lab.core.structure import find_swings
+
+    from .chart_service import _fetch_ohlcv_with_timeout
+
+    try:
+        df = _fetch_ohlcv_with_timeout(symbol, "daily", 730)
+        if df is None or df.empty:
+            return []
+        df.columns = [str(c).lower() for c in df.columns]
+        return _key_level_lines(df, find_swings(df, lookback=3), label=" (daily)")
+    except Exception:
+        logger.exception("research: key levels failed for %s", symbol)
+        return ["key levels: unavailable"]
+
+
 def _research(symbol: str) -> list[str]:
     """The Analysis page's wider context: ladder, structural read, waves,
     combos, divergences, profile, edges, short interest, news, cloud, and
@@ -1023,6 +1158,7 @@ def _research(symbol: str) -> list[str]:
         + _combos(symbol) + [""]
         + _divergences(symbol) + [""]
         + _daily_profile(symbol) + [""]
+        + _key_levels(symbol) + [""]
         + _edges(symbol) + [""]
         + _shorts_block(symbol)
         + _news(symbol) + [""]

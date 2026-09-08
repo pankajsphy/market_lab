@@ -879,6 +879,82 @@ _SR_TIMEFRAME_DASH = {"1d": "solid", "4h": "dash", "chart": "dot"}
 _SR_TIMEFRAME_TAGS = {"1d": "D", "4h": "4H", "chart": "TF"}
 
 
+# Nodes are read against the volume histogram beside them, so they take its
+# neutral tone rather than a directional colour -- an HVN is not bullish or
+# bearish, it is a shelf.
+_HVN_COLOR = "#5b7c99"
+_LVN_COLOR = "#b0733a"
+
+
+def _add_volume_nodes(fig: go.Figure, nodes: list, x0, x1, row: int) -> None:
+    """HVN and LVN bands (BigBeluga Market Concepts lesson 15).
+
+    Bands rather than lines, and filled rather than outlined, because the
+    claim is about a *stretch* of price: an HVN is where trade clustered and
+    an LVN is where it did not. Drawn `layer="below"` so candles stay legible
+    over them -- these are terrain, not signals.
+
+    LVNs are hatched-light and HVNs solid-dark, because the two say opposite
+    things about what price does there ("stalls" against "moves through") and
+    a reader must never have to check a legend to tell which is which.
+    """
+    for node in nodes:
+        is_hvn = node.kind == "hvn"
+        fig.add_shape(
+            type="rect",
+            x0=x0, x1=x1, y0=node.low, y1=node.high,
+            fillcolor=_HVN_COLOR if is_hvn else _LVN_COLOR,
+            # HVNs scale with how heavy they are; LVNs are uniformly faint,
+            # since "almost nothing traded here" has no degrees worth drawing.
+            opacity=(0.08 + 0.20 * node.peak_frac) if is_hvn else 0.07,
+            line=dict(width=0), layer="below", row=row, col=1,
+        )
+        fig.add_annotation(
+            x=x1, y=(node.low + node.high) / 2,
+            text=("HVN" if is_hvn else "LVN") + (" ⌾" if getattr(node, "is_poc", False) else ""),
+            showarrow=False, xanchor="left", yanchor="middle", xshift=52,
+            font=dict(size=9, color=_HVN_COLOR if is_hvn else _LVN_COLOR),
+            row=row, col=1,
+        )
+
+
+def _add_key_level_clusters(fig: go.Figure, clusters: list, x0, x1, row: int) -> None:
+    """Prices where several independent families of level agree (lesson 16).
+
+    Deliberately loud, and deliberately few. The lesson's own conclusion is a
+    cap -- "two or three well-chosen reference levels beat a dozen scattered
+    lines every time" -- so the caller passes `top_key_levels`' output, and
+    the label carries the *count* of agreeing families rather than a score,
+    because that count is the whole claim being made.
+
+    The band spans the union of its members, so it is visibly wider than any
+    one of them: the reader is being shown a zone of agreement, not a price.
+    """
+    for cluster in clusters:
+        color = _SMC_BULLISH_COLOR if cluster.side == "low" else (
+            _SMC_BEARISH_COLOR if cluster.side == "high" else "#7d6ba8"
+        )
+        start = max(cluster.known_from, x0) if cluster.known_from is not None else x0
+        fig.add_shape(
+            type="rect",
+            x0=start, x1=x1, y0=cluster.low, y1=cluster.high,
+            fillcolor=color, opacity=0.10 + 0.18 * cluster.strength,
+            line=dict(width=0), layer="below", row=row, col=1,
+        )
+        fig.add_shape(
+            type="line",
+            x0=start, x1=x1, y0=cluster.price, y1=cluster.price,
+            line=dict(color=color, width=1.0 + 2.0 * cluster.strength, dash="solid"),
+            row=row, col=1,
+        )
+        fig.add_annotation(
+            x=x1, y=cluster.price,
+            text=f"{'+'.join(cluster.sources[:3]).upper()} ({cluster.independence})",
+            showarrow=False, xanchor="left", yanchor="middle", xshift=80,
+            font=dict(size=9, color=color), row=row, col=1,
+        )
+
+
 def _add_sr_map(fig: go.Figure, levels: list[SRLevel], x0, x1, row: int) -> None:
     """The S/R map as a shaded zone plus an anchor line per level.
 
@@ -1489,6 +1565,8 @@ def build_interactive_chart(
     trades: list[TradeMarker] | None = None,
     liquidity_levels: list[LiquidityLevel] | None = None,
     sr_levels: list[SRLevel] | None = None,
+    volume_nodes: list | None = None,
+    key_level_clusters: list | None = None,
     wave_count: WaveCount | None = None,
     smc_internal_structure: list[SmcEvent] | None = None,
     smc_swing_structure: list[SmcEvent] | None = None,
@@ -1721,6 +1799,14 @@ def build_interactive_chart(
         _add_liquidity_levels(fig, liquidity_levels, df.index[-1], row=1)
     if sr_levels:
         _add_sr_map(fig, sr_levels, df.index[0], df.index[-1], row=1)
+
+    # Terrain first, then the agreement drawn over it -- a cluster sitting on
+    # an HVN should read as sitting on it.
+    if volume_nodes:
+        _add_volume_nodes(fig, volume_nodes, df.index[0], df.index[-1], row=1)
+
+    if key_level_clusters:
+        _add_key_level_clusters(fig, key_level_clusters, df.index[0], df.index[-1], row=1)
     if wave_count is not None:
         _add_wave_count(fig, wave_count, row=1)
     if smc_internal_structure:
