@@ -47,7 +47,7 @@ def _empty_or(value: Optional[float]) -> Optional[float]:
 
 
 # --------------------------------------------------------------- holdings
-def _replay_each_owner(df) -> None:
+def replay_each_owner(df) -> None:
     """Replay every owner's book separately, raising on any oversell.
 
     Grouping by ticker alone would let one person's shares cover the other's
@@ -328,7 +328,7 @@ def update_transaction(db: PortfolioDB, trade_id: int, **fields) -> None:
         hypothetical.loc[row_mask, key] = value
     # Per owner, so reassigning a row between people is validated on both
     # books -- the move can strand a sell in the book it left.
-    _replay_each_owner(hypothetical)
+    replay_each_owner(hypothetical)
 
     db.update_trade(trade_id, **fields)
 
@@ -342,7 +342,7 @@ def delete_transaction(db: PortfolioDB, trade_id: int) -> None:
     # longer has the shares it needs) -- validate the deletion the same
     # way an edit is validated, before it's persisted.
     remaining = all_trades[all_trades["id"] != trade_id]
-    _replay_each_owner(remaining)
+    replay_each_owner(remaining)
 
     db.delete_trade(trade_id)
 

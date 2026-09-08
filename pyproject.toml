@@ -19,6 +19,9 @@ dependencies = [
     "streamlit>=1.38.0",
     "fastapi>=0.115.0",
     "uvicorn[standard]>=0.32.0",
+    # The dashboard reads .env at import so the running server sees the same
+    # gateway ports and secrets the scripts do.
+    "python-dotenv>=1.0.0",
 ]
 
 [project.scripts]

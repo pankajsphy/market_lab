@@ -4,6 +4,7 @@ import { gainClass } from "../gain";
 import type { CashEntry, CashOwner, Holding, PortfolioSummary, TradeSide } from "../types";
 import HoldingsTable from "./HoldingsTable";
 import PortfolioPerformanceChart from "./PortfolioPerformanceChart";
+import BrokerImport from "./BrokerImport";
 import CashPanel from "./CashPanel";
 import SymbolInput from "./SymbolInput";
 
@@ -279,6 +280,10 @@ export default function PortfolioView() {
                       <p className="hint">Nothing closed for {owner} yet.</p>
                     )}
                   </details>
+                  {/* The ledger is hand-entered while the broker feed is
+                      live, so a trade is invisible here until someone types
+                      it in. This is where that gets fixed. */}
+                  <BrokerImport owner={owner} onChanged={reload} />
                 </>
               ) : (
                 <p className="hint">No holdings recorded for {owner} yet.</p>

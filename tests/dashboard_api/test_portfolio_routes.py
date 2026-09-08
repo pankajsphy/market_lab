@@ -336,3 +336,148 @@ def test_an_unrecorded_broker_is_still_reconciled(client, monkeypatch):
 
     assert body["counts"]["ledger_only"] == 1
     assert body["counts"]["other_broker"] == 0
+
+
+# ---------------------------------------------------------------------------
+# Importing broker fills into the ledger
+# ---------------------------------------------------------------------------
+
+
+def test_import_writes_the_chosen_rows(client):
+    body = {
+        "owner": "Shivani",
+        "rows": [
+            {"ticker": "BRE.AX", "trade_date": "2026-09-04", "side": "BUY",
+             "shares": 600, "price": 3.50},
+            {"ticker": "BRE.AX", "trade_date": "2026-09-08", "side": "SELL",
+             "shares": 600, "price": 3.88},
+        ],
+    }
+
+    result = client.post("/api/portfolio/import", json=body).json()
+
+    assert result["imported"] == 2
+    rows = client.get("/api/portfolio/transactions", params={"owner": "Shivani"}).json()
+    assert {r["side"] for r in rows} == {"BUY", "SELL"}
+    assert all(r["broker"] == "moomoo" for r in rows)
+
+
+def test_a_buy_and_the_sell_it_funds_import_together(client):
+    """The reason the batch is validated once rather than row by row: every
+    intermediate state is inconsistent by construction, so validating each in
+    turn would reject work that is correct as a whole.
+    """
+    body = {
+        "owner": "Shivani",
+        "rows": [
+            {"ticker": "BRE.AX", "trade_date": "2026-09-04", "side": "BUY",
+             "shares": 600, "price": 3.50},
+            {"ticker": "BRE.AX", "trade_date": "2026-09-08", "side": "SELL",
+             "shares": 600, "price": 3.88},
+        ],
+    }
+
+    assert client.post("/api/portfolio/import", json=body).status_code == 200
+
+
+def test_a_rejected_import_writes_nothing(client):
+    """All or nothing. A partially applied import is worse than a refused one
+    -- it leaves a ledger nobody has checked.
+    """
+    before = len(client.get("/api/portfolio/transactions").json())
+    body = {
+        "owner": "Shivani",
+        "rows": [
+            {"ticker": "BRE.AX", "trade_date": "2026-09-04", "side": "BUY",
+             "shares": 600, "price": 3.50},
+            # Sells more than was ever bought.
+            {"ticker": "BRE.AX", "trade_date": "2026-09-08", "side": "SELL",
+             "shares": 9999, "price": 3.88},
+        ],
+    }
+
+    response = client.post("/api/portfolio/import", json=body)
+
+    assert response.status_code == 400
+    assert "nothing written" in response.json()["detail"]
+    assert len(client.get("/api/portfolio/transactions").json()) == before
+
+
+def test_one_owners_import_cannot_be_funded_by_the_others_shares(client):
+    client.post("/api/portfolio/import", json={
+        "owner": "Pankaj",
+        "rows": [{"ticker": "BRE.AX", "trade_date": "2026-09-04", "side": "BUY",
+                  "shares": 600, "price": 3.50}],
+    })
+
+    response = client.post("/api/portfolio/import", json={
+        "owner": "Shivani",
+        "rows": [{"ticker": "BRE.AX", "trade_date": "2026-09-08", "side": "SELL",
+                  "shares": 600, "price": 3.88}],
+    })
+
+    assert response.status_code == 400
+
+
+def test_an_unknown_owner_is_refused(client):
+    response = client.post("/api/portfolio/import", json={
+        "owner": "Nobody",
+        "rows": [{"ticker": "BRE.AX", "trade_date": "2026-09-04", "side": "BUY",
+                  "shares": 1, "price": 1.0}],
+    })
+
+    assert response.status_code == 400
+
+
+def test_an_empty_import_is_a_no_op(client):
+    result = client.post("/api/portfolio/import", json={"owner": "Shivani", "rows": []}).json()
+
+    assert result == {"imported": 0, "ids": []}
+
+
+def test_a_near_duplicate_fill_is_flagged_not_hidden(client, monkeypatch):
+    """This ledger date-shifts and consolidates -- one ACDC buy sits on 07-07
+    against the broker's 07-06. Importing such a row would double the
+    position, which is the one way this feature can do real damage. Flagged
+    rather than filtered: the match is a guess, and a row the guess is wrong
+    about must still be importable.
+    """
+    from market_lab.dashboard_api import moomoo_routes, portfolio_routes
+
+    portfolio_routes._db.insert_trade(
+        ticker="ACDC.AX", side="BUY", trade_date="2026-07-07", shares=9, price=142.25,
+    )
+    monkeypatch.setattr(
+        moomoo_routes, "deals",
+        lambda **kw: {
+            "deals": [_deal("AU.ACDC", "2026-07-06", "BUY", 9, 142.25)],
+            "requested": {"start": "2026-07-01", "end": "2026-07-31"},
+            "returned": {"start": "2026-07-06", "end": "2026-07-06"}, "note": None,
+        },
+    )
+
+    body = client.get(
+        "/api/portfolio/reconcile", params={"start": "2026-07-01", "end": "2026-07-31"}
+    ).json()
+
+    assert body["counts"]["broker_only"] == 1
+    assert body["broker_only"][0]["possible_duplicate_of"] == "2026-07-07"
+
+
+def test_a_genuinely_missing_fill_is_not_flagged(client, monkeypatch):
+    from market_lab.dashboard_api import moomoo_routes
+
+    monkeypatch.setattr(
+        moomoo_routes, "deals",
+        lambda **kw: {
+            "deals": [_deal("AU.BRE", "2026-09-08", "SELL", 600, 3.88)],
+            "requested": {"start": "2026-09-01", "end": "2026-09-30"},
+            "returned": {"start": "2026-09-08", "end": "2026-09-08"}, "note": None,
+        },
+    )
+
+    body = client.get(
+        "/api/portfolio/reconcile", params={"start": "2026-09-01", "end": "2026-09-30"}
+    ).json()
+
+    assert body["broker_only"][0]["possible_duplicate_of"] is None

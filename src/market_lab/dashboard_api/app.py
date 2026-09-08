@@ -34,7 +34,17 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 
-import plotly.io as pio
+# Loaded before anything reads os.environ. The repo keeps its secrets and
+# gateway ports in .env (MOOMOO_TRADE_PASSWORD_MD5, MOOMOO_OPEND_PORT_<NAME>),
+# and nothing here used to read it -- scripts that called load_dotenv()
+# themselves worked while the running server silently saw an unconfigured
+# second broker gateway. Module scope, not startup, because `moomoo_routes`
+# reads its host/port at import time.
+from dotenv import load_dotenv
+
+load_dotenv()
+
+import plotly.io as pio  # noqa: E402
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response

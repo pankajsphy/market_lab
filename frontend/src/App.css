@@ -412,6 +412,61 @@
   padding: 12px 16px;
 }
 
+/* Sits under an owner's Holdings panel, styled like the sub-panels above it
+   so it reads as part of that person's section rather than a separate tool. */
+.broker-import {
+  margin-left: 10px;
+  margin-top: 10px;
+  padding-left: 10px;
+  border-left: 2px solid rgba(128, 128, 128, 0.2);
+}
+
+.broker-import > summary {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  cursor: pointer;
+  user-select: none;
+  font-size: 12px;
+  opacity: 0.85;
+}
+
+.broker-import-body {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.broker-import-table {
+  border-collapse: collapse;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.broker-import-table th,
+.broker-import-table td {
+  padding: 3px 10px 3px 0;
+  text-align: left;
+}
+
+.broker-import-table th {
+  font-weight: 600;
+  opacity: 0.7;
+}
+
+/* Tickable but conspicuous: the backend cannot be certain a near-match is
+   the same trade, so the row stays importable and argues for itself. */
+.broker-import-table tr.maybe-dup {
+  background: rgba(224, 168, 0, 0.12);
+}
+
+.broker-import-table .dup-warning {
+  font-size: 11px;
+  opacity: 0.85;
+}
+
 /* Open/Closed inside an owner's Holdings panel. Indented and unboxed so the
    nesting is legible without a second border competing with the outer one. */
 .holdings-subpanel {

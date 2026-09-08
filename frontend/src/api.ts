@@ -27,6 +27,7 @@ import type {
   WordCloudData,
   TradeSide,
   Transaction,
+  Reconciliation,
 } from "./types";
 
 export async function fetchIndicators(): Promise<Indicator[]> {
@@ -175,6 +176,37 @@ export function fetchOwners(): Promise<CashOwner[]> {
 
 export function fetchCash(): Promise<CashEntry[]> {
   return fetch(`${PORTFOLIO_BASE}/cash`).then((res) => unwrap<CashEntry[]>(res, "Fetch cash"));
+}
+
+// The broker's fills against this owner's ledger. Slow: it reaches OpenD,
+// so the caller should expect seconds rather than milliseconds.
+export function fetchReconciliation(
+  owner: string,
+  start?: string,
+  end?: string,
+): Promise<Reconciliation> {
+  const params = new URLSearchParams({ owner });
+  if (start) params.set("start", start);
+  if (end) params.set("end", end);
+  return fetch(`${PORTFOLIO_BASE}/reconcile?${params}`).then((res) =>
+    unwrap<Reconciliation>(res, "Reconcile against broker"),
+  );
+}
+
+export interface ImportRow {
+  ticker: string;
+  trade_date: string;
+  side: TradeSide;
+  shares: number;
+  price: number;
+  commission?: number;
+  note?: string | null;
+}
+
+// All or nothing: a rejected import writes none of the rows, so a failure
+// here leaves the ledger exactly as it was.
+export function importFromBroker(owner: string, rows: ImportRow[]): Promise<{ imported: number }> {
+  return send("/import", "POST", { owner, rows });
 }
 
 export interface CashInput {

@@ -454,3 +454,43 @@ export interface WordCloudData {
   cached: boolean;
   archive_items: number;
 }
+
+
+// One (ticker, date, side) group from /api/portfolio/reconcile. The broker
+// records every partial fill while the ledger holds one line per order, so
+// the comparison is always on aggregates -- `broker_fills` says how many
+// fills went into the figure.
+export interface ReconcileEntry {
+  ticker: string;
+  date: string;
+  side: TradeSide;
+  ledger_shares: number | null;
+  broker_shares: number | null;
+  ledger_avg_price: number | null;
+  broker_avg_price: number | null;
+  broker_fills: number;
+  // A ledger row of the same shape within a few days. This ledger
+  // consolidates and date-shifts entries, so a "missing" fill is often
+  // already recorded under a neighbouring date -- importing it would double
+  // the position.
+  possible_duplicate_of?: string | null;
+}
+
+export interface Reconciliation {
+  owner: string;
+  window: { start: string; end: string };
+  broker_earliest_fill: string | null;
+  broker_note: string | null;
+  counts: {
+    agreed: number;
+    differing: number;
+    ledger_only: number;
+    broker_only: number;
+    other_broker: number;
+  };
+  agreed: ReconcileEntry[];
+  differing: ReconcileEntry[];
+  ledger_only: ReconcileEntry[];
+  broker_only: ReconcileEntry[];
+  other_broker: { ticker: string; date: string; side: TradeSide; shares: number; broker: string }[];
+}

@@ -6,6 +6,7 @@ exceptions to HTTP status codes; no business logic lives here.
 
 from __future__ import annotations
 
+import datetime as dt
 from typing import Optional
 
 import plotly.io as pio
@@ -16,10 +17,13 @@ from pydantic import BaseModel
 from market_lab.portfolio.db import (
     CASH_OWNERS, DEFAULT_CASH_OWNER, DEFAULT_OWNER, OWNERS, RECONCILABLE_BROKER, PortfolioDB,
 )
+import logging
 from market_lab.portfolio.ledger import OversellError
 
 from . import portfolio_service as service
 from .portfolio_service import TransactionNotFoundError
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/portfolio")
 
@@ -75,6 +79,26 @@ class CashIn(BaseModel):
     amount: float
     note: Optional[str] = None
     owner: str = DEFAULT_CASH_OWNER
+
+
+class ImportRow(BaseModel):
+    """One fill to copy from the broker into the ledger."""
+
+    ticker: str
+    trade_date: str
+    side: str
+    shares: float
+    price: float
+    # Not defaulted from anything. The broker's deal rows carry no fee, so a
+    # commission here would be invented -- a visible zero the user corrects
+    # beats a plausible number they never think to check.
+    commission: float = 0.0
+    note: Optional[str] = None
+
+
+class ImportRequest(BaseModel):
+    owner: str = DEFAULT_OWNER
+    rows: list[ImportRow]
 
 
 class CashUpdate(BaseModel):
@@ -303,10 +327,37 @@ def reconcile(
         agg["consideration"] += float(row.shares) * float(row.price)
         agg["rows"] += 1
 
+    # A ledger row for the same ticker, side and quantity within a few days.
+    # This ledger consolidates and date-shifts entries -- one ACDC buy sits on
+    # 07-07 against the broker's 07-06 -- so a "missing" fill is often already
+    # recorded under a neighbouring date. Importing it would silently double
+    # the position, which is the one way this feature can do real damage.
+    by_shape: dict = {}
+    for row in ledger_rows.itertuples():
+        by_shape.setdefault((row.ticker, row.side, round(float(row.shares), 6)), []).append(
+            row.trade_date
+        )
+
+    def _near_duplicate(ticker, date, side, shares) -> str | None:
+        if shares is None:
+            return None
+        candidates = by_shape.get((ticker, side, round(float(shares), 6)), [])
+        for other in candidates:
+            try:
+                gap = abs((dt.date.fromisoformat(other) - dt.date.fromisoformat(date)).days)
+            except ValueError:
+                continue
+            if gap <= 3:
+                return other
+        return None
+
     def _entry(key, led, brk) -> dict:
         ticker, date, side = key
         return {
             "ticker": ticker, "date": date, "side": side,
+            "possible_duplicate_of": (
+                _near_duplicate(ticker, date, side, brk["shares"]) if brk and not led else None
+            ),
             "ledger_shares": led["shares"] if led else None,
             "broker_shares": brk["shares"] if brk else None,
             "ledger_avg_price": (led["consideration"] / led["shares"]) if led and led["shares"] else None,
@@ -342,3 +393,49 @@ def reconcile(
         # Set aside rather than judged -- see the loop above.
         "other_broker": elsewhere,
     }
+
+
+@router.post("/import")
+def import_from_broker(body: ImportRequest) -> dict:
+    """Copy chosen broker fills into the ledger, as one all-or-nothing batch.
+
+    Takes the rows explicitly rather than re-deriving them from
+    `/reconcile`: the user ticked what they saw, and re-running the
+    comparison here could import something they never looked at if the feed
+    moved in between.
+
+    **Written together, validated once, rolled back entirely on failure.**
+    Row-by-row validation cannot work: a buy and the sell it funds are often
+    imported in the same batch, so every intermediate state is inconsistent
+    by construction, and validating each in turn rejects work that is
+    correct as a whole. Anything already written is undone if the final
+    replay fails, so a rejected import leaves the ledger exactly as it was.
+    """
+    if body.owner not in OWNERS:
+        raise HTTPException(status_code=400, detail=f"owner must be one of {OWNERS}")
+    if not body.rows:
+        return {"imported": 0, "ids": []}
+
+    written: list[int] = []
+    try:
+        for row in body.rows:
+            written.append(
+                _db.insert_trade(
+                    ticker=row.ticker, side=row.side, trade_date=row.trade_date,
+                    shares=row.shares, price=row.price, commission=row.commission,
+                    note=row.note or "imported from broker fills",
+                    owner=body.owner, broker=RECONCILABLE_BROKER,
+                )
+            )
+        service.replay_each_owner(_db.list_trades())
+    except Exception as exc:
+        for trade_id in written:
+            try:
+                _db.delete_trade(trade_id)
+            except Exception:
+                logger.exception("import rollback failed for trade %s", trade_id)
+        detail = str(exc)
+        status = 400 if isinstance(exc, (ValueError, OversellError)) else 500
+        raise HTTPException(status_code=status, detail=f"import rejected, nothing written: {detail}")
+
+    return {"imported": len(written), "ids": written}
