@@ -355,6 +355,7 @@ def reconcile(
         ticker, date, side = key
         return {
             "ticker": ticker, "date": date, "side": side,
+            "uncovered_shares": None,
             "possible_duplicate_of": (
                 _near_duplicate(ticker, date, side, brk["shares"]) if brk and not led else None
             ),
@@ -365,6 +366,17 @@ def reconcile(
             "broker_fills": brk["fills"] if brk else 0,
         }
 
+    # What the ledger already holds per ticker, so an unpaired sell can be
+    # spotted before it is imported rather than after. Brokers hand out
+    # promotional shares, which arrive as a position with no purchase behind
+    # them -- importing the eventual sale on its own then strands it, and the
+    # user meets a raw oversell error instead of the real explanation.
+    held: dict = {}
+    for row in ledger_rows.itertuples():
+        held[row.ticker] = held.get(row.ticker, 0.0) + (
+            float(row.shares) if row.side == "BUY" else -float(row.shares)
+        )
+
     agreed, differing, ledger_only, broker_only = [], [], [], []
     for key in sorted(set(mine) | set(broker)):
         led, brk = mine.get(key), broker.get(key)
@@ -374,6 +386,10 @@ def reconcile(
         elif led:
             ledger_only.append(entry)
         else:
+            if entry["side"] == "SELL":
+                shortfall = (entry["broker_shares"] or 0.0) - held.get(entry["ticker"], 0.0)
+                if shortfall > 1e-9:
+                    entry["uncovered_shares"] = round(shortfall, 6)
             broker_only.append(entry)
 
     return {

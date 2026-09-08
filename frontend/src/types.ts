@@ -474,6 +474,10 @@ export interface ReconcileEntry {
   // already recorded under a neighbouring date -- importing it would double
   // the position.
   possible_duplicate_of?: string | null;
+  // A sell the ledger has nothing to cover. Usually a broker's promotional
+  // share -- a position with no purchase behind it -- so importing the sale
+  // alone strands it and the import is refused.
+  uncovered_shares?: number | null;
 }
 
 export interface Reconciliation {

@@ -59,6 +59,7 @@ export default function BrokerImport({ owner, onChanged }: Props) {
   };
 
   const missing = report?.broker_only ?? [];
+  const uncovered = missing.filter((e) => e.uncovered_shares);
   const selected = missing.filter((e) => chosen.has(key(e)));
 
   const doImport = async () => {
@@ -114,6 +115,15 @@ export default function BrokerImport({ owner, onChanged }: Props) {
           </p>
         )}
 
+        {uncovered.length > 0 && (
+          <p className="hint">
+            {uncovered.map((e) => e.ticker).join(", ")}: the ledger has nothing to
+            sell. Usually a broker promotional share — granted, never bought — so
+            add a buy at price 0 dated before the sale, then import. Without it the
+            whole batch is refused.
+          </p>
+        )}
+
         {missing.some((e) => e.possible_duplicate_of) && (
           <p className="hint">
             Rows marked “already in the ledger?” match an existing entry of the same
@@ -143,7 +153,12 @@ export default function BrokerImport({ owner, onChanged }: Props) {
               </thead>
               <tbody>
                 {missing.map((entry) => (
-                  <tr key={key(entry)} className={entry.possible_duplicate_of ? "maybe-dup" : undefined}>
+                  <tr
+                    key={key(entry)}
+                    className={
+                      entry.possible_duplicate_of || entry.uncovered_shares ? "maybe-dup" : undefined
+                    }
+                  >
                     <td>
                       <input
                         type="checkbox"
@@ -166,7 +181,9 @@ export default function BrokerImport({ owner, onChanged }: Props) {
                     <td className="dup-warning">
                       {entry.possible_duplicate_of
                         ? `already in the ledger? dated ${entry.possible_duplicate_of}`
-                        : ""}
+                        : entry.uncovered_shares
+                          ? `nothing to sell — ${entry.uncovered_shares} not held`
+                          : ""}
                     </td>
                   </tr>
                 ))}

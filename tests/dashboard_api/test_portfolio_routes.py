@@ -481,3 +481,50 @@ def test_a_genuinely_missing_fill_is_not_flagged(client, monkeypatch):
     ).json()
 
     assert body["broker_only"][0]["possible_duplicate_of"] is None
+
+
+def test_a_sell_the_ledger_cannot_cover_is_flagged_before_import(client, monkeypatch):
+    """Brokers hand out promotional shares -- a position with no purchase
+    behind it. Importing the eventual sale alone strands it and the batch is
+    refused, so the user meets a raw oversell error instead of the
+    explanation. Flagged up front, with the shortfall named.
+    """
+    from market_lab.dashboard_api import moomoo_routes
+
+    monkeypatch.setattr(
+        moomoo_routes, "deals",
+        lambda **kw: {
+            "deals": [_deal("US.NVDA", "2026-07-22", "SELL", 1.0, 210.80)],
+            "requested": {"start": "2026-07-01", "end": "2026-07-31"},
+            "returned": {"start": "2026-07-22", "end": "2026-07-22"}, "note": None,
+        },
+    )
+
+    body = client.get(
+        "/api/portfolio/reconcile", params={"start": "2026-07-01", "end": "2026-07-31"}
+    ).json()
+
+    assert body["broker_only"][0]["uncovered_shares"] == 1.0
+
+
+def test_a_sell_the_ledger_can_cover_is_not_flagged(client, monkeypatch):
+    from market_lab.dashboard_api import moomoo_routes, portfolio_routes
+
+    portfolio_routes._db.insert_trade(
+        ticker="NVDA", side="BUY", trade_date="2026-01-01", shares=1.3, price=0.0,
+        note="promotional grant",
+    )
+    monkeypatch.setattr(
+        moomoo_routes, "deals",
+        lambda **kw: {
+            "deals": [_deal("US.NVDA", "2026-07-22", "SELL", 1.0, 210.80)],
+            "requested": {"start": "2026-07-01", "end": "2026-07-31"},
+            "returned": {"start": "2026-07-22", "end": "2026-07-22"}, "note": None,
+        },
+    )
+
+    body = client.get(
+        "/api/portfolio/reconcile", params={"start": "2026-07-01", "end": "2026-07-31"}
+    ).json()
+
+    assert body["broker_only"][0]["uncovered_shares"] is None
