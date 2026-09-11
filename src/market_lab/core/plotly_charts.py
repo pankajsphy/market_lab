@@ -886,6 +886,54 @@ _HVN_COLOR = "#5b7c99"
 _LVN_COLOR = "#b0733a"
 
 
+# A wave entry is a zone plus the level that kills it, so the two are drawn in
+# deliberately different weights: the zone is a soft band, the invalidation a
+# hard line. The lesson's whole claim is that the invalidation is the objective
+# part of the idea, so it must never read as the fainter of the two.
+_WAVE_ENTRY_COLORS = {"long": _SMC_BULLISH_COLOR, "short": _SMC_BEARISH_COLOR}
+_WAVE_ENTRY_LABELS = {"wave_two": "W2", "wave_four": "W4", "correction_c": "C"}
+
+
+def _add_wave_entries(fig: go.Figure, entries: list, x1, row: int) -> None:
+    """Wave entry zones and their invalidations (Wave Analysis lesson 13).
+
+    Only entries still in play are worth drawing -- an invalidated zone is a
+    line through a level the rules already discarded, and a chart full of them
+    is the "counts requiring constant relabeling" the lesson warns about. The
+    caller passes `wave_entries.live_entries(...)`.
+
+    Each zone starts at `knowable_at`, not at the pivot it is measured from:
+    drawing it from the pivot would show a band existing before anyone could
+    have computed it, which is the one claim this whole module is built to
+    avoid making.
+    """
+    for entry in entries:
+        color = _WAVE_ENTRY_COLORS.get(entry.direction, "#7d6ba8")
+        fig.add_shape(
+            type="rect",
+            x0=entry.knowable_at, x1=x1, y0=entry.zone_low, y1=entry.zone_high,
+            fillcolor=color, opacity=0.14,
+            line=dict(width=0), layer="below", row=row, col=1,
+        )
+        # The invalidation, drawn hard -- "the only objective part of the idea".
+        fig.add_shape(
+            type="line",
+            x0=entry.knowable_at, x1=x1,
+            y0=entry.invalidation, y1=entry.invalidation,
+            line=dict(color=color, width=1.4, dash="dot"),
+            row=row, col=1,
+        )
+        tag = _WAVE_ENTRY_LABELS.get(entry.kind, entry.kind)
+        # Confirmed entries are marked: reaching the zone is not the trade.
+        if entry.status == "confirmed":
+            tag += " ✓"
+        fig.add_annotation(
+            x=x1, y=(entry.zone_low + entry.zone_high) / 2,
+            text=tag, showarrow=False, xanchor="left", yanchor="middle", xshift=104,
+            font=dict(size=9, color=color), row=row, col=1,
+        )
+
+
 def _add_volume_nodes(fig: go.Figure, nodes: list, x0, x1, row: int) -> None:
     """HVN and LVN bands (BigBeluga Market Concepts lesson 15).
 
@@ -1567,6 +1615,7 @@ def build_interactive_chart(
     sr_levels: list[SRLevel] | None = None,
     volume_nodes: list | None = None,
     key_level_clusters: list | None = None,
+    wave_entries: list | None = None,
     wave_count: WaveCount | None = None,
     smc_internal_structure: list[SmcEvent] | None = None,
     smc_swing_structure: list[SmcEvent] | None = None,
@@ -1807,6 +1856,9 @@ def build_interactive_chart(
 
     if key_level_clusters:
         _add_key_level_clusters(fig, key_level_clusters, df.index[0], df.index[-1], row=1)
+
+    if wave_entries:
+        _add_wave_entries(fig, wave_entries, df.index[-1], row=1)
     if wave_count is not None:
         _add_wave_count(fig, wave_count, row=1)
     if smc_internal_structure:

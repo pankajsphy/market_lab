@@ -1206,3 +1206,57 @@ def test_no_node_or_stack_shapes_without_them():
 
     labels = [a.text or "" for a in fig.layout.annotations]
     assert not any(t.startswith(("HVN", "LVN")) for t in labels)
+
+
+class _WaveEntry:
+    def __init__(self, kind, direction, zone_low, zone_high, invalidation,
+                 knowable_at, status="reached"):
+        self.kind, self.direction = kind, direction
+        self.zone_low, self.zone_high = zone_low, zone_high
+        self.invalidation, self.knowable_at, self.status = invalidation, knowable_at, status
+
+
+def test_a_wave_entry_draws_its_zone_and_its_invalidation():
+    """The invalidation is "the only objective part of the idea", so it is
+    drawn as well as the zone -- never instead of it.
+    """
+    df = _daily_bars(40)
+    price = float(df["close"].iloc[-1])
+
+    fig = build_interactive_chart(
+        "TEST", df,
+        wave_entries=[_WaveEntry("wave_two", "long", price - 1, price, price - 3, df.index[10])],
+    )
+
+    kinds = [s.type for s in fig.layout.shapes]
+    assert "rect" in kinds and "line" in kinds
+
+
+def test_a_confirmed_wave_entry_is_marked_apart_from_a_reached_one():
+    """Reaching the zone is not the trade -- 49.6% against 63.0% measured."""
+    df = _daily_bars(40)
+    price = float(df["close"].iloc[-1])
+
+    def _label(status):
+        fig = build_interactive_chart(
+            "TEST", df,
+            wave_entries=[_WaveEntry("wave_two", "long", price - 1, price, price - 3,
+                                     df.index[10], status=status)],
+        )
+        return [a.text for a in fig.layout.annotations if a.text and a.text.startswith("W2")][0]
+
+    assert _label("confirmed") != _label("reached")
+    assert "✓" in _label("confirmed")
+
+
+def test_a_zone_is_never_drawn_before_it_was_computable():
+    df = _daily_bars(40)
+    price = float(df["close"].iloc[-1])
+    known = df.index[20]
+
+    fig = build_interactive_chart(
+        "TEST", df,
+        wave_entries=[_WaveEntry("wave_two", "long", price - 1, price, price - 3, known)],
+    )
+
+    assert all(s.x0 == known for s in fig.layout.shapes)

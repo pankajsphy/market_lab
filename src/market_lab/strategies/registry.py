@@ -55,6 +55,7 @@ from market_lab.strategies.setups.swing import (
     stacked_level_reaction,
     unicorn,
     value_area_edge_fade,
+    wave_entry,
 )
 from market_lab.strategies.vp_playbook.setups import (
     fair_value_gap,
@@ -363,6 +364,21 @@ SETUP_REGISTRY: dict[str, SetupDefinition] = {
             "cover 44% of a chart's price range against 19% for three. Note the "
             "baseline still wins intraday (68% on 139 trades), so this is the best "
             "reading of lesson 16, not the best intraday setup in the repo."
+        ),
+        horizons=("intraday", "swing"),
+    ),
+    "wave_entry": SetupDefinition(
+        name="Wave Entry",
+        detect_fn=wave_entry.detect,
+        family="library",
+        notes=(
+            "The wave-2, wave-4 and correction-C entry zones of BigBeluga Wave "
+            "Analysis lesson 13, each with the Elliott rule that invalidates it. "
+            "Zones are projected forward from a confirmed prior wave, never read "
+            "off a finished count -- a completed count knows how wave 5 ended. "
+            "`style` measures the lesson's own open question: aggressive takes the "
+            "zone as a resting order, confirmed waits for the lower-degree change "
+            "of character. No wave-5 entry: the lesson refuses late fifth waves."
         ),
         horizons=("intraday", "swing"),
     ),

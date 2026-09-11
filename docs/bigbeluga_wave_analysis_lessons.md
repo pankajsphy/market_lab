@@ -13,7 +13,7 @@ which covers the same author's earlier Market Concepts series.
 >
 > Lesson 01 states "new lessons will be added here as they are published",
 > and Lesson 06 refers forward to Lesson 07 as upcoming. Lessons 01-10 are
-> confirmed to exist by title, and Lesson 12 has since been published.
+> confirmed to exist by title, and Lessons 12 and 13 have since been published.
 > **Lesson 11's title is not known** — it is listed below as a gap rather
 > than skipped, so the numbering stays honest.
 >
@@ -215,6 +215,69 @@ extreme by the same logic.
 
 **Aftermath:** a sharp reversal that retests the impulse's origin quickly —
 the market makes up the distance it declined to make in wave 5.
+
+---
+
+## Lesson 13 — Wave Entries
+
+**The framing, which is the lesson:** *"a wave count is not a signal — it is a
+map of where you are."* Its value is that it "identifies invalidation levels
+before entry, allowing defined risk rather than opinion-based stops".
+
+**Three entries, and only three:**
+
+| | zone | invalidation | target |
+|---|---|---|---|
+| **Wave 2** | "50% – 61.8% of wave one, sometimes 78.6% on sharper second waves" | a breach beyond the start of wave one (rule 1) | wave 3 at 1.618 of wave 1 |
+| **Wave 4** | "23.6% – 38.2% of wave three, occasionally 50%" | the wave one high (rule 3, outside diagonals) | wave 5 at equality with wave 1 |
+| **Correction C** | "wave C reaching equality with wave A, inside a retracement zone of the larger impulse" | "a level just beyond the end of wave C" | equality with A, or 1.618 when the correction is sharp |
+
+**Timing:** "Aggressive traders enter while wave two is forming; conservative
+traders wait for price to reclaim the wave one high before treating the count
+as confirmed." Deep second waves, "uncomfortable as they feel, tend to offer
+the better defined risk" — the stop is nearer.
+
+**Confirmation:** *"The zone says where. Structure says when."* An entry should
+align with "a change of character on a lower degree — the first break of a
+swing against the direction the correction was travelling". And "when a
+Fibonacci zone and one of those areas overlap, two unrelated methods are
+pointing at the same place — a firmer read than either alone."
+
+**Sizing:** "When the invalidation level sits far from the entry, the answer is
+a smaller position, not a closer stop. Moving the stop inside the level the
+rules gave you removes the only objective part of the idea."
+
+**Exit:** "when the structure you were trading completes, the reason for the
+position is finished, regardless of price."
+
+**Where NOT to trade:** late fifth waves ("the move is maturing, the risk is
+asymmetric against you"); inside a correction during overlapping legs; counts
+requiring constant relabeling; and truncations identified prematurely — which
+points straight back at Lesson 12.
+
+**Warnings worth keeping:** "Size the fourth wave trade for what it is.
+Expecting third-wave behaviour from a fifth-wave move is one of the more
+common ways a good entry turns into a poorly managed trade." And for the
+correction: "the most common failure here is acting at the end of wave A."
+
+**In market_lab:** `core/wave_entries.py` (`find_wave_entries`,
+`live_entries`), drawn as the "Wave Entries" indicator, with `wave_entry` as
+the measured setup.
+
+**The one structural decision this lesson forced.** A finished
+`waves.WaveCount` has waves 2 and 4 already in the past, so reading an entry
+off one prices a trade with knowledge of how wave 5 ended. `find_wave_entries`
+therefore never calls `find_wave_counts`: it projects each zone forward from a
+prior wave that was confirmed before price could reach it. That is also
+exactly the lesson's aggressive entry, and the only version a backtest may
+honestly fill.
+
+**And the lesson's own aphorism measured true.** Across 62 watchlist tickers:
+taking the zone as a resting order wins **49.6% over 7,821 trades (−0.01R)**;
+waiting for the lower-degree change of character wins **63.0% over 308 trades
+(+0.26R)**. By kind, confirmed: correction C 65.7% (166), wave 2 63.5% (115),
+wave 4 44.4% (27) — the last thin and negative, which is the lesson's own
+warning about fourth-wave trades showing up in the data.
 
 ---
 

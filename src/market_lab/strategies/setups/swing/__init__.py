@@ -14,6 +14,7 @@ from . import (
     stacked_level_reaction,
     unicorn,
     value_area_edge_fade,
+    wave_entry,
 )
 
 __all__ = [
@@ -28,4 +29,5 @@ __all__ = [
     "stacked_level_reaction",
     "unicorn",
     "value_area_edge_fade",
+    "wave_entry",
 ]

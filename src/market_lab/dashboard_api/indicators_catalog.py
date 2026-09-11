@@ -390,6 +390,12 @@ INDICATORS: list[dict] = [
         "description": "Price and MFI disagreeing across two swing pivots. Regular (solid) argues reversal -- price made the extreme and the oscillator refused; hidden (dashed) argues continuation -- the oscillator made it and price refused. Volume-weighted RSI, so it catches an advance running on progressively less money, which RSI cannot see. Divergence is common and, here, edgeless: measured on this watchlist 38% appear on one oscillator alone, and requiring five to agree moved the hit rate 48.8% to 50.6% on a 72% smaller sample. Read agreement as rarity, not as confirmation. Confirmed late -- the second pivot needs bars either side of it before it exists.",
     },
     {
+        "id": "wave_entries",
+        "label": "Wave Entries",
+        "category": CATEGORY_STRUCTURE,
+        "description": "The three entry zones of BigBeluga Wave Analysis lesson 13, each drawn with the Elliott rule that invalidates it: W2 (50-61.8% of wave one, invalidated beyond wave one's start), W4 (23.6-38.2% of wave three, invalidated at the wave one high) and C (wave C reaching equality with wave A). The dotted line is the invalidation, and it is drawn hard on purpose -- the lesson's point is that it is \"the only objective part of the idea\", and that a far invalidation means a smaller position, not a nearer stop. A tick means the zone was reached AND a lower-degree change of character followed; reaching alone is not the trade. Measured on this watchlist, that distinction is the setup: taking the zone as a resting order wins 49.6% over 7,821 trades, while waiting for the change of character wins 63.0% over 308. Only entries still in play are drawn -- an invalidated zone is a level the rules already discarded. There is deliberately no wave-five entry: the lesson refuses late fifth waves.",
+    },
+    {
         "id": "volume_nodes",
         "label": "Volume Nodes (HVN/LVN)",
         "category": CATEGORY_STRUCTURE,

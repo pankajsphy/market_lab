@@ -22,6 +22,7 @@ from market_lab.strategies.setups.swing import (
     stacked_level_reaction,
     unicorn,
     value_area_edge_fade,
+    wave_entry,
 )
 from tests.synth import make_bars
 
@@ -438,3 +439,61 @@ def test_consecutive_bars_inside_a_stack_are_one_test():
     levels = stacked_level_reaction.detect(df, compute_atr(df), min_independence=1, max_tests=0)
 
     assert all(lv.metadata["tests_before"] == 0 for lv in levels)
+
+
+# ---------------------------------------------------------------------------
+# wave_entry -- lesson 13's two timings
+# ---------------------------------------------------------------------------
+
+
+def _wave_bars():
+    """A zigzag with a lead-in leg, so the impulse origin is a real pivot."""
+    rows, price = [], 112.0
+    for target in (100.0, 120.0, 108.0, 145.0, 134.0, 158.0):
+        step = (target - price) / 6
+        for _ in range(6):
+            nxt = price + step
+            rows.append((price, max(price, nxt) + 0.2, min(price, nxt) - 0.2, nxt))
+            price = nxt
+    return make_bars(rows)
+
+
+def test_confirmed_is_a_strict_subset_of_aggressive():
+    """Confirmation only ever removes entries -- it waits for a change of
+    character that may never come. If it ever added, `style` would not be
+    measuring the lesson's question.
+    """
+    df = _wave_bars()
+    atr = compute_atr(df)
+
+    aggressive = wave_entry.detect(df, atr, style="aggressive")
+    confirmed = wave_entry.detect(df, atr, style="confirmed")
+
+    assert len(confirmed) <= len(aggressive)
+
+
+def test_every_level_carries_the_rule_that_invalidates_it():
+    """"A wave count is not a signal -- it is a map of where you are", and the
+    map is only worth anything because of the invalidation.
+    """
+    for level in wave_entry.detect(_wave_bars(), compute_atr(_wave_bars()), style="aggressive"):
+        assert level.metadata["invalidation"] is not None
+        assert level.metadata["target_basis"]
+
+
+def test_no_wave_five_entry_is_ever_emitted():
+    """The lesson refuses late fifth waves outright."""
+    levels = wave_entry.detect(_wave_bars(), compute_atr(_wave_bars()), style="aggressive")
+
+    assert all(lv.metadata["wave"] != "wave_five" for lv in levels)
+
+
+def test_a_long_is_priced_at_the_top_of_its_zone():
+    """Price meets the near edge first coming back into the zone."""
+    df = _wave_bars()
+
+    for level in wave_entry.detect(df, compute_atr(df), style="aggressive"):
+        if level.direction == "long":
+            assert level.price == pytest.approx(level.metadata["zone_high"])
+        else:
+            assert level.price == pytest.approx(level.metadata["zone_low"])

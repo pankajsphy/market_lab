@@ -164,6 +164,12 @@ def _measured(symbol: str, ktype: str, lookback_days: int) -> list[str]:
     except Exception:
         logger.exception("claude digest: key levels failed for %s", symbol)
 
+    try:
+        if swings:
+            out.extend(_wave_entry_lines(df, swings))
+    except Exception:
+        logger.exception("claude digest: wave entries failed for %s", symbol)
+
     _digest_cache[key] = (time.monotonic(), out)
     if len(_digest_cache) > 32:
         oldest = min(_digest_cache, key=lambda k: _digest_cache[k][0])
@@ -347,6 +353,61 @@ def _divergence_lines(df, swings=None, *, label: str = "", recent_bars: int = 30
         )
     if len(clusters) > 4:
         out.append(f"  ...and {len(clusters) - 4} more in the window")
+    return out
+
+
+def _wave_entry_lines(df, swings=None, *, label: str = "", limit: int = 4) -> list[str]:
+    """Live wave entry zones, each with the rule that invalidates it.
+
+    Reports only entries still in play. An invalidated zone is a level the
+    rules already discarded, and listing them is how a narrator ends up
+    relabelling a count -- which Lesson 13 names as a thing it refuses to
+    support.
+
+    **Reached and confirmed are never merged.** The lesson's own sentence is
+    "the zone says where, structure says when", and on this watchlist the
+    difference is the whole edge: the zone as a resting order wins 49.6% over
+    7,821 trades, the zone plus a lower-degree change of character wins 63.0%
+    over 308. A block that said only "price is in the zone" would be reporting
+    the coin flip.
+    """
+    from market_lab.core.wave_entries import find_wave_entries, live_entries
+
+    if df is None or df.empty:
+        return []
+
+    try:
+        entries = live_entries(find_wave_entries(df, swings))
+    except Exception:
+        logger.exception("wave entries failed")
+        return []
+
+    if not entries:
+        return [
+            f"wave entries{label} (lesson 13): none live -- no wave-2, wave-4 or"
+            " correction-C zone is currently unbroken"
+        ]
+
+    names = {"wave_two": "wave 2", "wave_four": "wave 4", "correction_c": "correction C"}
+    out = [
+        f"wave entries{label} (lesson 13). A zone is not a trade: reaching it wins"
+        " 49.6% on this watchlist, reaching it AND getting a lower-degree change of"
+        " character wins 63.0%. Only 'confirmed' is the setup. The invalidation is"
+        " as the rules give it -- a far one means a smaller position, not a nearer stop:"
+    ]
+    for entry in sorted(entries, key=lambda e: e.knowable_at, reverse=True)[:limit]:
+        line = (
+            f"  {names.get(entry.kind, entry.kind)} {entry.direction}:"
+            f" zone {entry.zone_low:.4f}-{entry.zone_high:.4f},"
+            f" invalidated beyond {entry.invalidation:.4f} ({entry.detail.get('rule', 'the count')}),"
+            f" target {entry.target:.4f} ({entry.target_basis}); {entry.status}"
+        )
+        if entry.depth is not None:
+            line += f"; retraced {entry.depth:.0%}"
+        out.append(line)
+        if entry.kind == "wave_four":
+            # The lesson's own sizing warning, and it is easy to lose.
+            out.append("    note: the target is wave 5, usually smaller than wave 3")
     return out
 
 
@@ -1125,6 +1186,23 @@ def _shorts_block(symbol: str) -> list[str]:
     return lines + [""] if lines else []
 
 
+def _wave_entries(symbol: str) -> list[str]:
+    """Live wave entry zones on the daily frame."""
+    from market_lab.core.structure import find_swings
+
+    from .chart_service import _fetch_ohlcv_with_timeout
+
+    try:
+        df = _fetch_ohlcv_with_timeout(symbol, "daily", 730)
+        if df is None or df.empty:
+            return []
+        df.columns = [str(c).lower() for c in df.columns]
+        return _wave_entry_lines(df, find_swings(df, lookback=3), label=" (daily)")
+    except Exception:
+        logger.exception("research: wave entries failed for %s", symbol)
+        return ["wave entries: unavailable"]
+
+
 def _key_levels(symbol: str) -> list[str]:
     """Volume nodes and key-level stacks on the daily frame."""
     from market_lab.core.structure import find_swings
@@ -1155,6 +1233,7 @@ def _research(symbol: str) -> list[str]:
         _ladder(symbol) + [""]
         + _narrative(symbol) + [""]
         + _waves(symbol) + [""]
+        + _wave_entries(symbol) + [""]
         + _combos(symbol) + [""]
         + _divergences(symbol) + [""]
         + _daily_profile(symbol) + [""]

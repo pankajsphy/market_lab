@@ -92,6 +92,22 @@ report a truncation without both. A small shortfall is close to an ordinary \
 marginal fifth and must not be described with the same confidence as a clear \
 failure.
 
+On wave entries (lesson 13): *"a wave count is not a signal -- it is a map \
+of where you are"*, and its value is the invalidation level, not the label. \
+Every entry in the CONTEXT carries the Elliott rule that kills it, and you \
+must quote that level whenever you describe one -- a wave read without its \
+invalidation is an opinion. **Never merge "reached" with "confirmed".** The \
+zone says where and structure says when, and on this watchlist that \
+distinction is the entire edge: taking the zone as a resting order wins 49.6% \
+over 7,821 trades, while waiting for the lower-degree change of character \
+wins 63.0% over 308. A zone price has merely touched is not a setup. If the \
+invalidation sits far from the entry, the answer is a smaller position, never \
+a nearer stop -- moving the stop inside the level the rules gave removes the \
+only objective part of the idea. Wave-4 entries target wave 5, which is \
+usually smaller than wave 3, so do not describe one with third-wave \
+expectations. There is deliberately no wave-5 entry and no entry inside a \
+correction's overlapping legs: the lesson refuses both, and so must you.
+
 On volume nodes and key level stacks (lessons 15 and 16): an HVN is a \
 shelf where trade clustered and price tends to stall; an LVN is thin, and \
 price "moves THROUGH quickly" rather than lingering -- so the reading is a \
@@ -220,6 +236,22 @@ when the structure is bullish: the source is explicit that "buying here, \
 mid-air, beneath resting liquidity, above an unfilled gap" is not the trade, \
 and a direction is not an entry price. The unfilled gap beneath is where a \
 retracement would go, not a reason the read is wrong.
+
+On wave entries (lesson 13): *"a wave count is not a signal -- it is a map \
+of where you are"*, and its value is the invalidation level, not the label. \
+Every entry in the CONTEXT carries the Elliott rule that kills it, and you \
+must quote that level whenever you describe one -- a wave read without its \
+invalidation is an opinion. **Never merge "reached" with "confirmed".** The \
+zone says where and structure says when, and on this watchlist that \
+distinction is the entire edge: taking the zone as a resting order wins 49.6% \
+over 7,821 trades, while waiting for the lower-degree change of character \
+wins 63.0% over 308. A zone price has merely touched is not a setup. If the \
+invalidation sits far from the entry, the answer is a smaller position, never \
+a nearer stop -- moving the stop inside the level the rules gave removes the \
+only objective part of the idea. Wave-4 entries target wave 5, which is \
+usually smaller than wave 3, so do not describe one with third-wave \
+expectations. There is deliberately no wave-5 entry and no entry inside a \
+correction's overlapping legs: the lesson refuses both, and so must you.
 
 On volume nodes and key level stacks (lessons 15 and 16): an HVN is a \
 shelf where trade clustered and price tends to stall; an LVN is thin, and \

@@ -46,7 +46,7 @@ s = build_strategy("bollinger_directed", length=20, mult=2.0, direction=0)
 print(type(s).__name__)
 ```
 
-## Setups (`SETUP_REGISTRY`, 24)
+## Setups (`SETUP_REGISTRY`, 25)
 
 Each is a `detect(df, atr, **kwargs) -> list[TradeLevel]` function (not a
 `Strategy` subclass), backtested with
@@ -77,7 +77,7 @@ over the others rather than detecting their own levels):
   Daily/Weekly High-Low flip, Session Open, Daily Open, AB=CD) plus
   `add_confluences`, used to *tag* other setups' levels.
 
-### `library/swing` -- structure and profile setups (`strategies/setups/swing/`, 11)
+### `library/swing` -- structure and profile setups (`strategies/setups/swing/`, 12)
 
 Built entirely from existing `core/` primitives; no new indicator maths.
 Most natural on daily bars, but measurable intraday too -- which of those is
@@ -93,6 +93,7 @@ the real edge is a question the probability table answers rather than assumes.
 | `value_area_edge_fade` | Value Area Edge Fade | `setups.swing.value_area_edge_fade.detect` | intraday, swing, position | VAH/VAL faded back toward the POC, gated to balanced (D-shaped) rolling profiles via `scanning.profile_shapes`. |
 | `rsi_divergence_reversal` | RSI Divergence Reversal | `setups.swing.rsi_divergence_reversal.detect` | intraday, swing | Regular RSI divergence (`core.divergence`) -- price makes the extreme swing, RSI refuses. Regular only: hidden argues continuation, the opposite trade. RSI alone of the six oscillators supported, so one idea gets one column. Dated at the bar it became knowable, `swing_lookback` bars after the pivot. |
 | `sfp_liquidity_combo` | SFP at Liquidity | `setups.swing.sfp_liquidity_combo.detect` | intraday, swing | A Swing Failure Pattern at an unswept liquidity pool (`core.sfp_liquidity`), confirmed by the next bar and agreeing with the trend one timeframe up -- BigBeluga Market Concepts lesson 13. Those two gates *are* the setup: the bare combo is ~90% the same trades as `liquidity_sweep_reversal`, which is its deliberate baseline. Higher timeframe comes from resampling the frame itself, since a detector cannot fetch. |
+| `wave_entry` | Wave Entry | `setups.swing.wave_entry.detect` | intraday, swing | The wave-2, wave-4 and correction-C entry zones of BigBeluga Wave Analysis lesson 13 (`core.wave_entries`), each carrying the Elliott rule that invalidates it. Zones are projected forward from a confirmed prior wave, never read off a finished count. `style` measures the lesson's own open question: aggressive (the zone as a resting order) wins 49.6% over 7,821 trades; confirmed (waiting for a lower-degree change of character) wins 63.0% over 308. No wave-5 entry -- the lesson refuses late fifth waves. |
 | `stacked_level_reaction` | Stacked Level Reaction | `setups.swing.stacked_level_reaction.detect` | intraday, swing | A reaction where three independent *families* of level agree on one price (`core.key_levels`) -- BigBeluga Market Concepts lesson 16. Families, not levels: three FVGs at one price is one observation. Three is the measured floor; two-family clusters cover 44% of a chart's price range against 19% for three. Its baseline is `sr_map_reaction`, the same reaction at a single qualified zone. |
 | `sr_map_reaction` | S/R Map Reaction | `setups.swing.sr_map_reaction.detect` | intraday, swing | Decisive rejection at a multi-timeframe S/R zone (`core.sr_map.build_sr_map`) that had already been tested twice -- BigBeluga Market Concepts lesson 14's "trade the reactions, not the touches". Higher timeframes come from resampling the frame itself, since a detector cannot fetch. |
 | `sr_map_flip_retest` | S/R Map Flip Retest | `setups.swing.sr_map_flip_retest.detect` | intraday, swing | A tested zone that broke and is being retested from its new side -- the same lesson's role reversal, on ranked multi-touch zones rather than `sr_flip`'s single swings. |

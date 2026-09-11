@@ -368,7 +368,7 @@ _NEEDS_STRUCTURE = {
     "structure", "order_blocks", "mitigation_blocks", "breaker_blocks", "unicorn",
     "dealing_range", "swing_strength", "structural_swing_quality", "swing_failure_pattern",
     "ob_fvg_confluence", "entry_zones", "resting_liquidity", "wave_count",
-    "sfp_liquidity_combo", "key_level_stacks",
+    "sfp_liquidity_combo", "key_level_stacks", "wave_entries",
     *(f"{osc}_divergence" for osc in _DIVERGENCE_OSCILLATORS),
 }
 _NEEDS_FVGS = {"fair_value_gap", "unicorn", "ob_fvg_confluence", "sfp_liquidity_combo",
@@ -678,6 +678,18 @@ def build_chart(
         except Exception:
             logger.exception("key_level_stacks failed for %s", symbol)
 
+    wave_entry_zones = []
+    if "wave_entries" in wanted:
+        try:
+            from market_lab.core.wave_entries import find_wave_entries, live_entries
+
+            # Only what is still in play: an invalidated zone is a level the
+            # rules already discarded, and drawing them all is the "counts
+            # requiring constant relabeling" the lesson warns against.
+            wave_entry_zones = live_entries(find_wave_entries(df, swings))
+        except Exception:
+            logger.exception("wave_entries failed for %s", symbol)
+
     liquidity_levels = []
     if "resting_liquidity" in wanted:
         try:
@@ -972,6 +984,7 @@ def build_chart(
         # an input to key_level_stacks, and a dependency must not draw itself.
         volume_nodes=(volume_nodes if "volume_nodes" in wanted else None) or None,
         key_level_clusters=key_level_clusters or None,
+        wave_entries=wave_entry_zones or None,
         wave_count=wave_count,
         smc_internal_structure=smc_internal_events if "smc_internal_structure" in wanted else None,
         smc_swing_structure=smc_swing_events if "smc_swing_structure" in wanted else None,
