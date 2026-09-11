@@ -603,3 +603,22 @@ export interface WaveEntries {
   total: number;
   entries: WaveEntryZone[];
 }
+
+// ------------------------------------------------------ Chart templates
+
+export interface ChartTemplate {
+  id: string;
+  name: string;
+  ktype: string;
+  /** Separate interval for the indicator panels; "" means same as ktype. */
+  indicator_ktype: string;
+  lookback_days: number;
+  /** Indicators and setups together -- the catalog treats them as one list. */
+  indicators: string[];
+  created_at: string;
+  updated_at: string;
+  /** Ids the current catalog no longer knows. Reported, not removed: a
+   *  template outlives the catalog it was saved against, and the chart
+   *  renderer already ignores unknown ids. */
+  unknown_ids: string[];
+}

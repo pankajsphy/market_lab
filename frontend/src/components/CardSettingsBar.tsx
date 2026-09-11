@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import ChartTemplates from "./ChartTemplates";
 import IndicatorPanel from "./IndicatorPanel";
 import SymbolInput from "./SymbolInput";
 import type { ChartCardConfig } from "../types";
@@ -196,6 +197,28 @@ export default function CardSettingsBar({
           </>
         )}
       </div>
+
+      {/* Next to the indicator picker, because a template is mostly a saved
+          indicator selection and that is where you have just been. */}
+      <ChartTemplates
+        current={{
+          ktype: card.ktype,
+          indicator_ktype: card.indicator_ktype ?? "",
+          lookback_days: card.lookback_days,
+          indicators: card.indicators,
+        }}
+        onApply={(template) =>
+          onChange({
+            ktype: template.ktype,
+            indicator_ktype: template.indicator_ktype,
+            lookback_days: template.lookback_days,
+            // Applying replaces the selection rather than merging with it:
+            // a template is a complete way of looking, and merging would
+            // leave whatever was already ticked silently on top of it.
+            indicators: template.indicators,
+          })
+        }
+      />
 
       {onCopy && onPaste && (
         <div className="settings-clipboard">

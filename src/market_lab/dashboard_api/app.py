@@ -60,6 +60,7 @@ from .moomoo_routes import router as moomoo_router
 from .portfolio_routes import router as portfolio_router
 from .screener_routes import router as screener_router
 from .shorts_routes import router as shorts_router
+from .templates_routes import router as templates_router
 from .waves_routes import router as waves_router
 from .wordcloud_routes import router as wordcloud_router
 from .skills_routes import router as skills_router
@@ -98,6 +99,7 @@ app.include_router(claude_router)
 app.include_router(wordcloud_router)
 app.include_router(shorts_router)
 app.include_router(waves_router)
+app.include_router(templates_router)
 
 
 @app.get("/api/indicators")

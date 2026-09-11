@@ -25,6 +25,7 @@ import type {
   SkillRunResponse,
   Snapshot,
   ResearchNotes,
+  ChartTemplate,
   ShortInterest,
   WaveEntries,
   ShortRefreshResult,
@@ -493,5 +494,45 @@ export function fetchWaveEntries(symbol: string, limit = 8): Promise<WaveEntries
   const query = new URLSearchParams({ symbol, limit: String(limit) });
   return fetch(`/api/wave-entries?${query}`).then((res) =>
     unwrap<WaveEntries>(res, "Wave entries"),
+  );
+}
+
+// ----------------------------------------------------- Chart templates
+
+export function fetchTemplates(): Promise<ChartTemplate[]> {
+  return fetch("/api/templates").then((res) => unwrap<ChartTemplate[]>(res, "Templates"));
+}
+
+export interface TemplateBody {
+  id: string;
+  name: string;
+  ktype: string;
+  indicator_ktype: string;
+  lookback_days: number;
+  indicators: string[];
+}
+
+export function createTemplate(body: TemplateBody): Promise<ChartTemplate> {
+  return fetch("/api/templates", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }).then((res) => unwrap<ChartTemplate>(res, "Save template"));
+}
+
+export function updateTemplate(
+  id: string,
+  fields: Partial<Omit<TemplateBody, "id">>,
+): Promise<ChartTemplate> {
+  return fetch(`/api/templates/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(fields),
+  }).then((res) => unwrap<ChartTemplate>(res, "Update template"));
+}
+
+export function deleteTemplate(id: string): Promise<unknown> {
+  return fetch(`/api/templates/${id}`, { method: "DELETE" }).then((res) =>
+    unwrap<unknown>(res, "Delete template"),
   );
 }
