@@ -1515,3 +1515,78 @@
   background: var(--surface-2, rgba(127, 127, 127, 0.08));
   border-radius: 4px;
 }
+
+/* ------------------------------------------------------------ Wave entries */
+.wave-entries {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.4rem 0.6rem;
+  margin-bottom: 0.75rem;
+}
+
+.wave-entries summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  cursor: pointer;
+}
+
+.wave-entries ul {
+  list-style: none;
+  margin: 0.4rem 0 0;
+  padding: 0;
+}
+
+.wave-entries li {
+  border-top: 1px solid var(--border);
+  padding: 0.4rem 0;
+}
+
+.wave-entry-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.wave-entry-head .hint {
+  margin-left: auto;
+}
+
+/* The three states are the whole point of the panel -- 49.6% against 63.0% --
+   so they are separated by colour, not only by the word. */
+.wave-status {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  padding: 0.05rem 0.35rem;
+  border-radius: 3px;
+}
+
+.wave-confirmed {
+  background: rgba(38, 166, 154, 0.18);
+  color: #26a69a;
+}
+
+.wave-reached {
+  background: rgba(127, 127, 127, 0.15);
+  opacity: 0.85;
+}
+
+.wave-pending {
+  background: transparent;
+  opacity: 0.55;
+}
+
+.wave-entry-levels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.9rem;
+  margin-top: 0.2rem;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.9em;
+}
+
+/* Same weight as the zone, never a footnote. */
+.wave-invalidation {
+  color: #ef5350;
+}

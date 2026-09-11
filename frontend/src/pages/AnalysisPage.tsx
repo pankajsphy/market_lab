@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import ClaudeChat from "../components/ClaudeChat";
 import ResearchNotes from "../components/ResearchNotes";
 import ShortInterest from "../components/ShortInterest";
+import WaveEntries from "../components/WaveEntries";
 import WordCloud from "../components/WordCloud";
 import {
   fetchMoomooAccount,
@@ -316,6 +317,9 @@ export default function AnalysisPage() {
           <WordCloud symbol={ticker.trim().toUpperCase() || null} />
           {/* Renders nothing for a US ticker -- ASIC covers the ASX only. */}
           <ShortInterest symbol={ticker.trim().toUpperCase() || null} />
+          {/* Renders nothing when no zone is live -- an invalidated count is
+              not worth a panel. */}
+          <WaveEntries symbol={ticker.trim().toUpperCase() || null} />
           <ResearchNotes
             symbol={ticker.trim().toUpperCase() || null}
             refreshKey={researchSaved}

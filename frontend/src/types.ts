@@ -567,3 +567,39 @@ export interface ResearchNotes {
   /** How many of them are carried into the next question. */
   context_limit: number;
 }
+
+// --------------------------------------------------------- Wave entries
+
+export interface WaveEntryZone {
+  kind: "wave_two" | "wave_four" | "correction_c";
+  direction: "long" | "short";
+  zone_low: number;
+  zone_high: number;
+  /** The "sometimes 78.6%" / "occasionally 50%" edge -- deeper than typical
+   *  but still inside the rules. */
+  deep_edge: number;
+  /** As the Elliott rule gives it, never trimmed: a far invalidation means a
+   *  smaller position, not a nearer stop. */
+  invalidation: number;
+  target: number;
+  target_basis: string;
+  rule: string;
+  /** pending | reached | confirmed. Never collapse reached into confirmed --
+   *  measured, a zone merely reached wins 49.6% against 63.0% for one
+   *  followed by a lower-degree change of character. */
+  status: string;
+  depth: number | null;
+  knowable_at: string;
+  reached_at: string | null;
+  confirmed_at: string | null;
+  distance_pct: number;
+}
+
+export interface WaveEntries {
+  symbol: string;
+  ktype: string;
+  last: number;
+  /** How many are live in total; `entries` is the most relevant slice. */
+  total: number;
+  entries: WaveEntryZone[];
+}

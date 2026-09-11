@@ -261,8 +261,16 @@ common ways a good entry turns into a poorly managed trade." And for the
 correction: "the most common failure here is acting at the end of wave A."
 
 **In market_lab:** `core/wave_entries.py` (`find_wave_entries`,
-`live_entries`), drawn as the "Wave Entries" indicator, with `wave_entry` as
-the measured setup.
+`live_entries`), drawn as the "Wave Entries" chart indicator, with
+`wave_entry` as the measured setup. It is also a panel on the Analysis page
+(`GET /api/wave-entries`) and a block in both Ask Claude prompts.
+
+The panel sorts by **distance from price, not by status**, which is worth
+stating because the obvious ordering is wrong: a *confirmed* entry is one that
+already fired -- price has left the zone by definition -- so ranking confirmed
+first buries the pending zone next to price under historical ones 20% away.
+Status is what makes a zone worth taking; distance is what makes it worth
+watching, and the panel shows both.
 
 **The one structural decision this lesson forced.** A finished
 `waves.WaveCount` has waves 2 and 4 already in the past, so reading an entry

@@ -26,6 +26,7 @@ import type {
   Snapshot,
   ResearchNotes,
   ShortInterest,
+  WaveEntries,
   ShortRefreshResult,
   WordCloudData,
   TradeSide,
@@ -483,5 +484,14 @@ export function clearResearchNotes(symbol: string): Promise<{ deleted: number }>
   const query = new URLSearchParams({ symbol });
   return fetch(`/api/claude/research-notes?${query}`, { method: "DELETE" }).then((res) =>
     unwrap<{ deleted: number }>(res, "Clear notes"),
+  );
+}
+
+// -------------------------------------------------------- Wave entries
+
+export function fetchWaveEntries(symbol: string, limit = 8): Promise<WaveEntries> {
+  const query = new URLSearchParams({ symbol, limit: String(limit) });
+  return fetch(`/api/wave-entries?${query}`).then((res) =>
+    unwrap<WaveEntries>(res, "Wave entries"),
   );
 }

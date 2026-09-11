@@ -194,9 +194,14 @@ def _walk(df: pd.DataFrame, entry: WaveEntry, *, confirm_lookback: int) -> None:
         if entry.reached_at is None and low <= entry.zone_high and high >= entry.zone_low:
             entry.reached_at = stamp
             entry.status = "reached"
-            span = entry.extreme - entry.origin
-            touch = max(low, entry.zone_low) if bullish else min(high, entry.zone_high)
-            entry.depth = abs((entry.extreme - touch) / span) if span else None
+            # Depth is how far the *named wave* retraced, so it only means
+            # anything where the zone is a retracement. A correction-C zone is
+            # a projection past wave A's own range, where the same arithmetic
+            # yields ratios over 100% that describe nothing.
+            if entry.kind in ("wave_two", "wave_four"):
+                span = entry.extreme - entry.origin
+                touch = max(low, entry.zone_low) if bullish else min(high, entry.zone_high)
+                entry.depth = abs((entry.extreme - touch) / span) if span else None
 
     if entry.reached_at is not None:
         entry.confirmed_at = _confirmation(
