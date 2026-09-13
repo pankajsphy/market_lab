@@ -170,6 +170,11 @@ def _measured(symbol: str, ktype: str, lookback_days: int) -> list[str]:
     except Exception:
         logger.exception("claude digest: wave entries failed for %s", symbol)
 
+    try:
+        out.extend(_opening_range_lines(df))
+    except Exception:
+        logger.exception("claude digest: opening range failed for %s", symbol)
+
     _digest_cache[key] = (time.monotonic(), out)
     if len(_digest_cache) > 32:
         oldest = min(_digest_cache, key=lambda k: _digest_cache[k][0])
@@ -353,6 +358,65 @@ def _divergence_lines(df, swings=None, *, label: str = "", recent_bars: int = 30
         )
     if len(clusters) > 4:
         out.append(f"  ...and {len(clusters) - 4} more in the window")
+    return out
+
+
+def _opening_range_lines(df, *, label: str = "", sessions: int = 3) -> list[str]:
+    """The last few sessions' opening ranges and what broke them (lesson 17).
+
+    Returns `[]` on a daily frame rather than a "not applicable" line: the
+    opening range is an intraday object, and announcing its absence on every
+    daily chart would be noise on most questions this digest serves.
+
+    **Two numbers travel with it, because they point opposite ways.** The
+    lesson's claim that "a slow, drifting break is often a fake-out" measured
+    true on this watchlist -- drifting breaks fail 79.4% of the time against
+    65.7% for decisive ones. But filtering the break-and-retest setup on that
+    same momentum does not improve it (49.0% to 50.4%, a quarter of the trades
+    discarded). Momentum predicts failure without making the break tradeable,
+    and a block reporting only the first half would read as an edge.
+    """
+    from market_lab.core.indicators import atr as compute_atr
+    from market_lab.core.opening_range import find_opening_range_breaks, find_opening_ranges
+
+    if df is None or df.empty:
+        return []
+
+    atr_series = compute_atr(df)
+    ranges = find_opening_ranges(df, atr=atr_series)
+    if not ranges:
+        return []
+
+    breaks = {b.date: b for b in find_opening_range_breaks(df, atr=atr_series)}
+    out = [
+        f"opening range{label} (lesson 17). Drifting breaks fail 79.4% of the time"
+        " here against 65.7% for decisive ones -- but filtering the setup on that"
+        " momentum does not improve it (49.0% to 50.4%). Momentum predicts failure"
+        " without making the break tradeable:"
+    ]
+    for opening in ranges[-sessions:]:
+        width = f"{opening.width_atr:.2f} ATR wide" if opening.width_atr else "width unknown"
+        line = f"  {opening.date}: {opening.low:.4f}-{opening.high:.4f} ({width})"
+        brk = breaks.get(opening.date)
+        if brk is None:
+            line += "; never broke"
+        else:
+            # `momentum_atr` is None inside the frame's ATR warm-up, where the
+            # break is real but cannot be graded. Saying so beats printing a
+            # number that was never measured.
+            grading = (
+                f"{'decisive' if brk.decisive else 'drifting'},"
+                f" {brk.momentum_atr:.2f} ATR past the edge"
+                if brk.momentum_atr is not None
+                else "momentum not gradeable this early in the frame"
+            )
+            line += f"; broke {brk.direction} at {brk.level:.4f} ({grading})"
+            line += "; FAILED back inside" if brk.failed else ""
+            if brk.excursion_atr is not None:
+                line += f"; ran {brk.excursion_atr:.1f} ATR beyond"
+            # The lesson names stops inside the range as one of four mistakes.
+            line += f"; stop beyond {brk.stop:.4f}"
+        out.append(line)
     return out
 
 
@@ -1186,6 +1250,26 @@ def _shorts_block(symbol: str) -> list[str]:
     return lines + [""] if lines else []
 
 
+def _opening_range(symbol: str) -> list[str]:
+    """Opening ranges on the 15-minute frame.
+
+    Its own fetch rather than the daily one every other research block uses:
+    an opening range does not exist on daily bars, so reading it there would
+    return nothing and look like "this ticker has no opening range".
+    """
+    from .chart_service import _fetch_ohlcv_with_timeout
+
+    try:
+        df = _fetch_ohlcv_with_timeout(symbol, "15min", 30)
+        if df is None or df.empty:
+            return []
+        df.columns = [str(c).lower() for c in df.columns]
+        return _opening_range_lines(df, label=" (15min)")
+    except Exception:
+        logger.exception("research: opening range failed for %s", symbol)
+        return []
+
+
 def _wave_entries(symbol: str) -> list[str]:
     """Live wave entry zones on the daily frame."""
     from market_lab.core.structure import find_swings
@@ -1234,6 +1318,7 @@ def _research(symbol: str) -> list[str]:
         + _narrative(symbol) + [""]
         + _waves(symbol) + [""]
         + _wave_entries(symbol) + [""]
+        + _opening_range(symbol) + [""]
         + _combos(symbol) + [""]
         + _divergences(symbol) + [""]
         + _daily_profile(symbol) + [""]

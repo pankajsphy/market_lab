@@ -368,7 +368,7 @@ _NEEDS_STRUCTURE = {
     "structure", "order_blocks", "mitigation_blocks", "breaker_blocks", "unicorn",
     "dealing_range", "swing_strength", "structural_swing_quality", "swing_failure_pattern",
     "ob_fvg_confluence", "entry_zones", "resting_liquidity", "wave_count",
-    "sfp_liquidity_combo", "key_level_stacks", "wave_entries",
+    "sfp_liquidity_combo", "key_level_stacks", "wave_entries", "opening_range",
     *(f"{osc}_divergence" for osc in _DIVERGENCE_OSCILLATORS),
 }
 _NEEDS_FVGS = {"fair_value_gap", "unicorn", "ob_fvg_confluence", "sfp_liquidity_combo",
@@ -378,7 +378,7 @@ _NEEDS_ORDER_BLOCKS = {
     "sfp_liquidity_combo", "key_level_stacks",
 }
 _NEEDS_BREAKERS = {"breaker_blocks", "unicorn", "entry_zones"}
-_NEEDS_ATR = _SETUP_LEVEL_IDS | {"swing_strength", "key_level_stacks"}
+_NEEDS_ATR = _SETUP_LEVEL_IDS | {"swing_strength", "key_level_stacks", "opening_range"}
 
 # Bottom sub-chart panels, rendered below Price in this fixed order
 # regardless of the order the caller requests them in -- keeps the panel
@@ -690,6 +690,21 @@ def build_chart(
         except Exception:
             logger.exception("wave_entries failed for %s", symbol)
 
+    opening_ranges, opening_range_breaks = [], []
+    if "opening_range" in wanted:
+        try:
+            from market_lab.core.opening_range import (
+                find_opening_range_breaks,
+                find_opening_ranges,
+            )
+
+            # Both return [] on a daily frame, where a "first 30 minutes" is
+            # the whole session -- so no guard on ktype is needed here.
+            opening_ranges = find_opening_ranges(df, atr=bar_atr)
+            opening_range_breaks = find_opening_range_breaks(df, atr=bar_atr)
+        except Exception:
+            logger.exception("opening_range failed for %s", symbol)
+
     liquidity_levels = []
     if "resting_liquidity" in wanted:
         try:
@@ -985,6 +1000,8 @@ def build_chart(
         volume_nodes=(volume_nodes if "volume_nodes" in wanted else None) or None,
         key_level_clusters=key_level_clusters or None,
         wave_entries=wave_entry_zones or None,
+        opening_ranges=opening_ranges or None,
+        opening_range_breaks=opening_range_breaks or None,
         wave_count=wave_count,
         smc_internal_structure=smc_internal_events if "smc_internal_structure" in wanted else None,
         smc_swing_structure=smc_swing_events if "smc_swing_structure" in wanted else None,

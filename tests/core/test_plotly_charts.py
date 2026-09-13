@@ -1260,3 +1260,80 @@ def test_a_zone_is_never_drawn_before_it_was_computable():
     )
 
     assert all(s.x0 == known for s in fig.layout.shapes)
+
+
+class _OR:
+    def __init__(self, date, low, high, formed_at):
+        self.date, self.low, self.high, self.formed_at = date, low, high, formed_at
+        self.width_atr = 1.5
+
+
+class _ORBreak:
+    def __init__(self, date, direction, level, stop, break_at, decisive=True, failed=False):
+        self.date, self.direction, self.level, self.stop = date, direction, level, stop
+        self.break_at, self.decisive, self.failed = break_at, decisive, failed
+
+
+def test_an_opening_range_draws_its_band_and_its_break():
+    df = _daily_bars(40)
+    lo, hi = float(df["low"].iloc[5]), float(df["high"].iloc[5])
+    opening = _OR(df.index[5].date(), lo, hi, df.index[5])
+
+    fig = build_interactive_chart(
+        "TEST", df, opening_ranges=[opening],
+        opening_range_breaks=[_ORBreak(opening.date, "long", hi, lo, df.index[9])],
+    )
+
+    assert any(s.type == "rect" for s in fig.layout.shapes)
+    assert any("ORB" in (a.text or "") for a in fig.layout.annotations)
+
+
+def test_a_drifting_break_is_marked_apart_from_a_decisive_one():
+    """"A slow, drifting break is often a fake-out" -- so the two must be
+    distinguishable without reading a legend.
+    """
+    df = _daily_bars(40)
+    lo, hi = float(df["low"].iloc[5]), float(df["high"].iloc[5])
+    opening = _OR(df.index[5].date(), lo, hi, df.index[5])
+
+    def _label(decisive):
+        fig = build_interactive_chart(
+            "TEST", df, opening_ranges=[opening],
+            opening_range_breaks=[
+                _ORBreak(opening.date, "long", hi, lo, df.index[9], decisive=decisive)
+            ],
+        )
+        return [a.text for a in fig.layout.annotations if "orb" in (a.text or "").lower()][0]
+
+    assert _label(True) != _label(False)
+
+
+def test_a_failed_break_is_marked():
+    """The lesson treats it as a signal in its own right, and it is the more
+    common outcome of a break on these names.
+    """
+    df = _daily_bars(40)
+    lo, hi = float(df["low"].iloc[5]), float(df["high"].iloc[5])
+    opening = _OR(df.index[5].date(), lo, hi, df.index[5])
+
+    fig = build_interactive_chart(
+        "TEST", df, opening_ranges=[opening],
+        opening_range_breaks=[_ORBreak(opening.date, "long", hi, lo, df.index[9], failed=True)],
+    )
+
+    assert any("✗" in (a.text or "") for a in fig.layout.annotations)
+
+
+def test_the_band_does_not_project_to_the_right_edge():
+    """It bounds one day's open, not the chart."""
+    df = _daily_bars(40)
+    lo, hi = float(df["low"].iloc[5]), float(df["high"].iloc[5])
+    opening = _OR(df.index[5].date(), lo, hi, df.index[5])
+
+    fig = build_interactive_chart(
+        "TEST", df, opening_ranges=[opening],
+        opening_range_breaks=[_ORBreak(opening.date, "long", hi, lo, df.index[9])],
+    )
+
+    rects = [s for s in fig.layout.shapes if s.type == "rect"]
+    assert all(s.x1 != df.index[-1] for s in rects)

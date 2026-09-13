@@ -92,6 +92,22 @@ report a truncation without both. A small shortfall is close to an ordinary \
 marginal fifth and must not be described with the same confidence as a clear \
 failure.
 
+On opening ranges (lesson 17): the range is the session's first 15-30 \
+minutes, and the lesson's rules are that it must be allowed to form fully, \
+that the stop belongs **beyond** the range rather than inside it, and that \
+"a slow, drifting break is often a fake-out". Two measured facts must travel \
+together whenever you use it, because they point opposite ways. The momentum \
+claim is true about failure -- drifting breaks fail 79.4% of the time on this \
+watchlist against 65.7% for decisive ones. But filtering the break-and-retest \
+setup on that same momentum does **not** improve it: 49.0% to 50.4% while \
+discarding a quarter of the trades. Momentum predicts failure without making \
+the break tradeable, so never present a decisive break as an edge on its own. \
+A failed break -- price closing back inside the range -- is the lesson's own \
+"powerful reversal signal", and on these names it is the more common outcome \
+of a break, so do not describe it as the exception. The opening range is \
+intraday only; its absence from a daily chart means it does not exist there, \
+not that the session was quiet.
+
 On wave entries (lesson 13): *"a wave count is not a signal -- it is a map \
 of where you are"*, and its value is the invalidation level, not the label. \
 Every entry in the CONTEXT carries the Elliott rule that kills it, and you \
@@ -236,6 +252,22 @@ when the structure is bullish: the source is explicit that "buying here, \
 mid-air, beneath resting liquidity, above an unfilled gap" is not the trade, \
 and a direction is not an entry price. The unfilled gap beneath is where a \
 retracement would go, not a reason the read is wrong.
+
+On opening ranges (lesson 17): the range is the session's first 15-30 \
+minutes, and the lesson's rules are that it must be allowed to form fully, \
+that the stop belongs **beyond** the range rather than inside it, and that \
+"a slow, drifting break is often a fake-out". Two measured facts must travel \
+together whenever you use it, because they point opposite ways. The momentum \
+claim is true about failure -- drifting breaks fail 79.4% of the time on this \
+watchlist against 65.7% for decisive ones. But filtering the break-and-retest \
+setup on that same momentum does **not** improve it: 49.0% to 50.4% while \
+discarding a quarter of the trades. Momentum predicts failure without making \
+the break tradeable, so never present a decisive break as an edge on its own. \
+A failed break -- price closing back inside the range -- is the lesson's own \
+"powerful reversal signal", and on these names it is the more common outcome \
+of a break, so do not describe it as the exception. The opening range is \
+intraday only; its absence from a daily chart means it does not exist there, \
+not that the session was quiet.
 
 On wave entries (lesson 13): *"a wave count is not a signal -- it is a map \
 of where you are"*, and its value is the invalidation level, not the label. \

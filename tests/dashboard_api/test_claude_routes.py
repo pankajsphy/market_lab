@@ -405,3 +405,64 @@ def test_the_label_names_the_frame_for_key_levels():
 
 def test_an_empty_frame_yields_nothing():
     assert _key_level_lines(pd.DataFrame()) == []
+
+
+# ---------------------------------------------------------------------------
+# _opening_range_lines -- lesson 17, and its split result
+# ---------------------------------------------------------------------------
+
+from market_lab.dashboard_api.claude_routes import _opening_range_lines  # noqa: E402
+
+
+def _intraday_session(days: int = 3) -> pd.DataFrame:
+    rows, index = [], []
+    for d in range(days):
+        day = pd.Timestamp("2026-01-05") + pd.Timedelta(days=d)
+        stamps = pd.date_range(day + pd.Timedelta(hours=9, minutes=45), periods=26, freq="15min")
+        for i, stamp in enumerate(stamps):
+            price = 100.0 + (2.5 if i >= 2 else 0.0)
+            rows.append((price, price + 0.5, price - 0.5, price))
+            index.append(stamp)
+    o, h, low, c = zip(*rows)
+    return pd.DataFrame(
+        {"open": o, "high": h, "low": low, "close": c, "volume": 1e6},
+        index=pd.DatetimeIndex(index),
+    )
+
+
+def test_the_opening_range_block_reports_the_range_and_the_break():
+    lines = "\n".join(_opening_range_lines(_intraday_session()))
+
+    assert "opening range" in lines
+    assert "broke" in lines
+
+
+def test_both_halves_of_the_momentum_result_are_stated():
+    """Momentum predicts failure but does not make the break tradeable. A
+    block giving only the first half would read as an edge.
+    """
+    header = _opening_range_lines(_intraday_session())[0]
+
+    assert "79.4%" in header and "65.7%" in header
+    assert "49.0%" in header and "50.4%" in header
+
+
+def test_the_stop_is_quoted_beyond_the_range():
+    """"Placing stops inside the range instead of beyond it" is one of the
+    four mistakes the lesson names.
+    """
+    lines = "\n".join(_opening_range_lines(_intraday_session()))
+
+    assert "stop beyond" in lines
+
+
+def test_a_daily_frame_gets_no_opening_range_block():
+    """It is an intraday object. Announcing its absence on every daily chart
+    would be noise on most questions this digest serves.
+    """
+    daily = pd.DataFrame(
+        {"open": 100.0, "high": 101.0, "low": 99.0, "close": 100.0, "volume": 1e6},
+        index=pd.date_range("2026-01-01", periods=60, freq="D"),
+    )
+
+    assert _opening_range_lines(daily) == []

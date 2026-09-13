@@ -894,6 +894,59 @@ _WAVE_ENTRY_COLORS = {"long": _SMC_BULLISH_COLOR, "short": _SMC_BEARISH_COLOR}
 _WAVE_ENTRY_LABELS = {"wave_two": "W2", "wave_four": "W4", "correction_c": "C"}
 
 
+# The range itself is neutral -- it is terrain, not a signal. The break takes a
+# direction colour, and a failed break is drawn in the colour of the reversal
+# it implies rather than the break it was.
+_OR_RANGE_COLOR = "#8d8d8d"
+
+
+def _add_opening_ranges(fig: go.Figure, ranges: list, breaks: list, row: int) -> None:
+    """Each session's opening range, and the break of it (lesson 17).
+
+    The range is drawn only across its own session, never projected to the
+    right edge: it is a statement about the first 30 minutes of one day, and
+    stretching it across the chart would imply it still bounds price on days
+    it never applied to.
+
+    A failed break is marked, because the lesson treats it as a signal in its
+    own right -- "failed breakouts become powerful reversal signals
+    themselves" -- and because a chart that showed only the break would be
+    showing the half that, measured here, fails about two-thirds of the time.
+    """
+    by_date = {b.date: b for b in breaks or []}
+
+    for opening in ranges or []:
+        brk = by_date.get(opening.date)
+        # The band spans the session the range belongs to, which ends at the
+        # break bar or, failing that, at the range itself.
+        x1 = brk.break_at if brk is not None else opening.formed_at
+        fig.add_shape(
+            type="rect",
+            x0=opening.formed_at, x1=x1,
+            y0=opening.low, y1=opening.high,
+            fillcolor=_OR_RANGE_COLOR, opacity=0.12,
+            line=dict(width=0), layer="below", row=row, col=1,
+        )
+        if brk is None:
+            continue
+
+        color = _SMC_BULLISH_COLOR if brk.direction == "long" else _SMC_BEARISH_COLOR
+        fig.add_shape(
+            type="line",
+            x0=opening.formed_at, x1=brk.break_at,
+            y0=brk.level, y1=brk.level,
+            line=dict(color=color, width=1.6,
+                      dash="solid" if brk.decisive else "dot"),
+            row=row, col=1,
+        )
+        fig.add_annotation(
+            x=brk.break_at, y=brk.level,
+            text=("ORB" if brk.decisive else "orb") + (" ✗" if brk.failed else ""),
+            showarrow=False, yanchor="bottom" if brk.direction == "long" else "top",
+            font=dict(size=9, color=color), row=row, col=1,
+        )
+
+
 def _add_wave_entries(fig: go.Figure, entries: list, x1, row: int) -> None:
     """Wave entry zones and their invalidations (Wave Analysis lesson 13).
 
@@ -1616,6 +1669,8 @@ def build_interactive_chart(
     volume_nodes: list | None = None,
     key_level_clusters: list | None = None,
     wave_entries: list | None = None,
+    opening_ranges: list | None = None,
+    opening_range_breaks: list | None = None,
     wave_count: WaveCount | None = None,
     smc_internal_structure: list[SmcEvent] | None = None,
     smc_swing_structure: list[SmcEvent] | None = None,
@@ -1859,6 +1914,9 @@ def build_interactive_chart(
 
     if wave_entries:
         _add_wave_entries(fig, wave_entries, df.index[-1], row=1)
+
+    if opening_ranges:
+        _add_opening_ranges(fig, opening_ranges, opening_range_breaks or [], row=1)
     if wave_count is not None:
         _add_wave_count(fig, wave_count, row=1)
     if smc_internal_structure:

@@ -390,6 +390,12 @@ INDICATORS: list[dict] = [
         "description": "Price and MFI disagreeing across two swing pivots. Regular (solid) argues reversal -- price made the extreme and the oscillator refused; hidden (dashed) argues continuation -- the oscillator made it and price refused. Volume-weighted RSI, so it catches an advance running on progressively less money, which RSI cannot see. Divergence is common and, here, edgeless: measured on this watchlist 38% appear on one oscillator alone, and requiring five to agree moved the hit rate 48.8% to 50.6% on a 72% smaller sample. Read agreement as rarity, not as confirmation. Confirmed late -- the second pivot needs bars either side of it before it exists.",
     },
     {
+        "id": "opening_range",
+        "label": "Opening Range (ORB)",
+        "category": CATEGORY_STRUCTURE,
+        "description": "Each session's first 30 minutes as a band, with the break of it marked (BigBeluga Market Concepts lesson 17: \"whoever wins the opening range battle often sets the tone for the rest of the session\"). A solid line is a decisive break -- the bar closed at least 0.10 ATR past the edge; a dotted one drifted through, which the lesson calls a likely fake-out. An \u2717 means the break failed, closing back inside the range. Intraday only: on daily bars a \"first 30 minutes\" is the whole session, so nothing is drawn. The band never projects to the right edge -- it bounds one day's open, not the chart. Two measured notes on this watchlist. The lesson's momentum claim is true about failure: drifting breaks fail 79.4% of the time against 65.7% for decisive ones. But it does not make the break tradeable -- filtering the break-and-retest setup by momentum moves its hit rate 49.0% to 50.4% while discarding a quarter of the trades. Both halves are in docs/opening_range.md.",
+    },
+    {
         "id": "wave_entries",
         "label": "Wave Entries",
         "category": CATEGORY_STRUCTURE,

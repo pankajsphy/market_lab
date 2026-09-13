@@ -1,4 +1,4 @@
-# Market Concepts — Lessons 1-16 (BigBeluga, TradingView)
+# Market Concepts — Lessons 1-17 (BigBeluga, TradingView)
 
 Source: BigBeluga's "Market Concepts" educational series on TradingView
 (BTCUSDT chart annotations). Summarized from the published lesson text for
@@ -6,7 +6,7 @@ use as a reference when reviewing/extending market_lab's structure &
 PD-array detectors. Educational content only, not financial advice — same
 disclaimer the original series carries.
 
-Lessons 01-16 below are all summarized from their actual text.
+Lessons 01-17 below are all summarized from their actual text.
 
 Series index:
 1. [What Order Blocks Are](https://www.tradingview.com/chart/BTCUSDT/ovh1CgYr-Market-Concepts-Lesson-01-What-Order-Blocks-Are/)
@@ -538,6 +538,49 @@ Both are right about their own object — a swing level proves itself by
 surviving tests, while a PDH is a calendar fact whose claim on attention
 expires. So decay applies to time-anchored levels only, and `sr_map`'s scoring
 is untouched.
+
+---
+
+## Lesson 17 — Opening Range Breakouts
+
+**The range:** "the price range created during the first 15 to 60 minutes of a
+major trading session — Tokyo, London, or New York", because "whoever wins the
+opening range battle often sets the tone for the rest of the session".
+
+**The workflow:** let the range form fully (first 15–30 minutes), mark its high
+and low, enter "on a decisive break in either direction", and the "stop-loss
+goes on the opposite side of the range".
+
+**Four named mistakes:** entering the break too early; "chasing weak breaks
+without momentum"; ignoring session context ("Tokyo isn't New York"); and
+"placing stops inside the range instead of beyond it".
+
+**Momentum is the discriminator:** "The cleanest breakouts have real momentum
+behind them. A slow, drifting break is often a fake-out."
+
+**Session character:** Tokyo "narrower ranges, slower moves. Less ideal for
+aggressive breakouts"; London "volatility picks up, breakouts get cleaner";
+New York "highest volume, strongest directional moves of the day".
+
+**Pro tips:** the strongest setups "align with the higher-timeframe trend";
+failed breakouts (back inside the range) become "powerful reversal signals
+themselves"; and combining ORB with prior levels, order blocks and FVGs "adds
+significant weight".
+
+**In market_lab:** `core/opening_range.py`, drawn as the "Opening Range (ORB)"
+indicator. **No new setup was registered** — the repo already had both trades
+the lesson describes: `opening_range_break_retest` (the break, on a retest of
+the edge) and `initial_balance_failure` (the failed break, faded). The one
+thing the lesson added is a momentum gate, which is now a parameter on the
+first of those.
+
+**And it measured as a split result.** The claim is true about failure —
+drifting breaks fail 79.4% of the time against 65.7% for decisive ones, over
+5,585 breaks — but filtering the setup on that same momentum does not improve
+it (49.0% to 50.4%, a quarter of the trades discarded). The retest entry is
+already selecting for the case the gate would exclude, because a drifting
+break that fails is precisely one that returns to the edge. See
+`docs/opening_range.md`.
 
 ---
 
