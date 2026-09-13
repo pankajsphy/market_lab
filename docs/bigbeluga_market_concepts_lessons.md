@@ -574,13 +574,17 @@ the edge) and `initial_balance_failure` (the failed break, faded). The one
 thing the lesson added is a momentum gate, which is now a parameter on the
 first of those.
 
-**And it measured as a split result.** The claim is true about failure —
-drifting breaks fail 79.4% of the time against 65.7% for decisive ones, over
-5,585 breaks — but filtering the setup on that same momentum does not improve
-it (49.0% to 50.4%, a quarter of the trades discarded). The retest entry is
-already selecting for the case the gate would exclude, because a drifting
-break that fails is precisely one that returns to the edge. See
-`docs/opening_range.md`.
+**And the claim measured false.** Grading a break by whether price closed
+back inside the range makes drifting breaks look far worse (87% against 62%,
+z = 5.9) — but that is nearly arithmetic, because a bar that closed just past
+the edge is nearer the range and needs a smaller move to re-enter it. Measured
+instead as a fixed adverse move from the entry, the gradient vanishes: 56–57%
+across every momentum band, and the most decisive breaks are the worst at 65%.
+They also take the larger adverse excursion (median 1.42 ATR against 1.14) and
+win the favourable-versus-adverse comparison least often (43.8%). Filtering the
+setup on momentum accordingly does nothing: 49.0% to 50.4%. See
+`docs/opening_range.md`, which records that the first reading of this in the
+repo was the artifact rather than the finding.
 
 ---
 

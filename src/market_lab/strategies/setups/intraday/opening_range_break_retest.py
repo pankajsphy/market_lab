@@ -9,13 +9,18 @@ never on the break candle that produced it.
 One level per session at most: once the range has broken one way, a later
 break the other way is a different day's story, not a second signal.
 
-**`min_momentum_atr` is Lesson 17's one addition to this setup**, and it is
-off by default. The lesson claims "the cleanest breakouts have real momentum
-behind them. A slow, drifting break is often a fake-out" -- which is a
-testable statement about how far past the edge the breaking bar closes. It
-defaults to 0.0 so every measurement already stored against this key stays
-comparable; raising it is how the claim gets tested rather than repeated.
-See `docs/opening_range.md` for what the sweep said.
+**`min_momentum_atr` is Lesson 17's one addition to this setup, and it was
+measured as worthless.** The lesson claims "a slow, drifting break is often a
+fake-out"; sweeping the gate moves this setup 49.0% to 50.4% while discarding
+a quarter of its trades, and the separate finding that drifting breaks "fail"
+more often turned out to be an artifact of defining failure as a return inside
+the range -- a bar that closed just past the edge is nearer it. Measured as a
+fixed adverse move from the entry, momentum predicts nothing.
+
+It stays, defaulted to 0.0, for the same reason `min_agreement` stays on the
+divergence setup: the parameter is what makes the claim re-measurable, and the
+default keeps every result already stored against this key comparable.
+See `docs/opening_range.md`.
 """
 
 from __future__ import annotations

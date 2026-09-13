@@ -437,14 +437,17 @@ def test_the_opening_range_block_reports_the_range_and_the_break():
     assert "broke" in lines
 
 
-def test_both_halves_of_the_momentum_result_are_stated():
-    """Momentum predicts failure but does not make the break tradeable. A
-    block giving only the first half would read as an edge.
+def test_the_momentum_grading_is_stated_as_refuted():
+    """The naive version of this claim is persuasive and wrong: drifting
+    breaks look worse only because "failed" means returning inside the range,
+    which a bar that closed just past the edge does more easily. The header
+    has to say so, or the model is handed an edge that does not exist.
     """
     header = _opening_range_lines(_intraday_session())[0]
 
-    assert "79.4%" in header and "65.7%" in header
-    assert "49.0%" in header and "50.4%" in header
+    assert "MEASURED AS WORTHLESS" in header
+    assert "nearer it" in header or "nearer the range" in header
+    assert "not treat a decisive break as an edge" in header
 
 
 def test_the_stop_is_quoted_beyond_the_range():

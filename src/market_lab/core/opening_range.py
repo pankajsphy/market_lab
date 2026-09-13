@@ -10,10 +10,18 @@ Four rules from the lesson, and each is a line of code rather than a note:
 * **Let the range form fully.** "Entering the break too early" is the first
   mistake named, so no break is reported before `formed_at`, which is the
   close of the last bar inside the range window.
-* **A drifting break is a fake-out.** "The cleanest breakouts have real
-  momentum behind them", so a close beyond the edge is necessary and not
-  sufficient -- `momentum_atr` measures how far past the edge the bar
-  actually closed, and `decisive` is what a caller should filter on.
+* **"A drifting break is a fake-out" -- measured, and it is not.**
+  `momentum_atr` is how far past the edge the bar closed and `decisive` is
+  that against a threshold, but **neither predicts anything tradeable**, and
+  the naive measurement that says otherwise is an artifact. Judge a break by
+  whether price closes back inside the range and drifting breaks look far
+  worse (87% against 62%) -- but that comparison is close to arithmetic, since
+  a bar that closed just past the edge is nearer the range and needs a smaller
+  move to re-enter it. Judge adversity as a *fixed distance from the entry*
+  instead and the gradient disappears: at 1.0 ATR against the break, every
+  momentum band sits at 56-57% and the strongest breaks are worst at 65%.
+  They are kept because they describe the break honestly, not because they
+  grade it. See `docs/opening_range.md`.
 * **The stop goes beyond the range, never inside it.** "Placing stops inside
   the range instead of beyond it" is another of the four named mistakes, so
   `stop` is the *opposite* edge and there is no parameter to tighten it.

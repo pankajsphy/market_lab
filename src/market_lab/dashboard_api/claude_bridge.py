@@ -95,13 +95,15 @@ failure.
 On opening ranges (lesson 17): the range is the session's first 15-30 \
 minutes, and the lesson's rules are that it must be allowed to form fully, \
 that the stop belongs **beyond** the range rather than inside it, and that \
-"a slow, drifting break is often a fake-out". Two measured facts must travel \
-together whenever you use it, because they point opposite ways. The momentum \
-claim is true about failure -- drifting breaks fail 79.4% of the time on this \
-watchlist against 65.7% for decisive ones. But filtering the break-and-retest \
-setup on that same momentum does **not** improve it: 49.0% to 50.4% while \
-discarding a quarter of the trades. Momentum predicts failure without making \
-the break tradeable, so never present a decisive break as an edge on its own. \
+"a slow, drifting break is often a fake-out". **The momentum claim was measured and \
+does not hold, and the naive version of it is persuasive, so be careful.** \
+Drifting breaks do close back inside the range far more often (87% against \
+62%) -- but that is close to arithmetic, since a bar that closed just past the \
+edge needs a smaller move to re-enter. Judged by a fixed adverse move from the \
+entry the gradient vanishes: 56-57% across every momentum band, with the \
+strongest breaks the worst at 65%. Filtering the setup on momentum moves it \
+49.0% to 50.4%. So never present a decisive break as an edge, and if you cite \
+the failure-rate difference at all, say what causes it. \
 A failed break -- price closing back inside the range -- is the lesson's own \
 "powerful reversal signal", and on these names it is the more common outcome \
 of a break, so do not describe it as the exception. The opening range is \
@@ -256,13 +258,15 @@ retracement would go, not a reason the read is wrong.
 On opening ranges (lesson 17): the range is the session's first 15-30 \
 minutes, and the lesson's rules are that it must be allowed to form fully, \
 that the stop belongs **beyond** the range rather than inside it, and that \
-"a slow, drifting break is often a fake-out". Two measured facts must travel \
-together whenever you use it, because they point opposite ways. The momentum \
-claim is true about failure -- drifting breaks fail 79.4% of the time on this \
-watchlist against 65.7% for decisive ones. But filtering the break-and-retest \
-setup on that same momentum does **not** improve it: 49.0% to 50.4% while \
-discarding a quarter of the trades. Momentum predicts failure without making \
-the break tradeable, so never present a decisive break as an edge on its own. \
+"a slow, drifting break is often a fake-out". **The momentum claim was measured and \
+does not hold, and the naive version of it is persuasive, so be careful.** \
+Drifting breaks do close back inside the range far more often (87% against \
+62%) -- but that is close to arithmetic, since a bar that closed just past the \
+edge needs a smaller move to re-enter. Judged by a fixed adverse move from the \
+entry the gradient vanishes: 56-57% across every momentum band, with the \
+strongest breaks the worst at 65%. Filtering the setup on momentum moves it \
+49.0% to 50.4%. So never present a decisive break as an edge, and if you cite \
+the failure-rate difference at all, say what causes it. \
 A failed break -- price closing back inside the range -- is the lesson's own \
 "powerful reversal signal", and on these names it is the more common outcome \
 of a break, so do not describe it as the exception. The opening range is \

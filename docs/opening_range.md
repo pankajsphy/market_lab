@@ -63,50 +63,89 @@ was a real bug found by a test: during a frame's warm-up every break graded as
 reason that had nothing to do with the market. An ungradeable break is now not
 excluded by a threshold it cannot be judged against.
 
-## The measurement, which splits
+## The measurement: the claim does not hold
 
-Both halves matter and they point opposite ways. 62 watchlist tickers, 15-min
-bars.
+*"The cleanest breakouts have real momentum behind them. A slow, drifting
+break is often a fake-out."* This is the one testable thing lesson 17 adds, so
+it was tested. 62 watchlist tickers, 15-min bars, 1,964 gradeable breaks.
 
-**The lesson's claim is true about failure.** *"A slow, drifting break is often
-a fake-out"*:
+**The first answer looked like a confirmation, and was wrong.** Grading a
+break by whether price closed back inside the range gives a clean monotone
+gradient, significant at z = 5.9:
 
-| break | count | failed (closed back inside) |
+| momentum (ATR past the edge) | n | closed back inside |
 |---|---|---|
-| decisive (≥0.10 ATR past the edge) | 4,607 | **65.7%** |
-| drifting (<0.10 ATR past the edge) | 978 | **79.4%** |
+| <0.05 | 130 | 86.9% |
+| 0.05–0.10 | 146 | 83.6% |
+| 0.10–0.20 | 323 | 77.7% |
+| 0.20–0.40 | 507 | 71.4% |
+| >0.40 | 858 | 61.8% |
 
-13.7 points on 5,585 breaks, in exactly the direction the lesson says.
+**But that comparison is close to arithmetic.** "Failed" means price returned
+inside the range, and a bar that closed 0.05 ATR past the edge is 0.05 ATR
+from getting back in, while one that closed 0.50 ATR past needs ten times the
+move. The definition of failure is mechanically coupled to the definition of
+momentum, so the gradient is largely measuring the same quantity twice.
 
-**But filtering on it does not make the break tradeable.** The same momentum
-gate applied to `opening_range_break_retest`:
+**Controlled — adversity as a fixed distance from the entry, identical for
+every break — the effect disappears:**
+
+| momentum | n | 0.5 ATR against entry | 1.0 ATR against entry |
+|---|---|---|---|
+| <0.05 | 130 | 79.2% | 56.9% |
+| 0.05–0.10 | 146 | 80.8% | 56.8% |
+| 0.10–0.20 | 323 | 74.6% | 57.0% |
+| 0.20–0.40 | 507 | 77.7% | 56.4% |
+| >0.40 | 858 | **83.0%** | **65.3%** |
+
+No gradient, and at the extreme it reverses: the most decisive breaks take the
+*worst* adverse excursion. And on what a trader actually collects:
+
+| momentum | median favourable | median adverse | favourable > adverse |
+|---|---|---|---|
+| <0.05 | 0.98 | 1.14 | 47.7% |
+| 0.05–0.10 | 1.07 | 1.20 | 51.4% |
+| 0.10–0.20 | 1.22 | 1.18 | 50.5% |
+| 0.20–0.40 | 1.17 | 1.21 | 48.3% |
+| >0.40 | 1.17 | 1.42 | **43.8%** |
+
+Median adverse excursion *rises* with momentum, which makes sense once stated:
+closing far beyond the edge means entering at a worse price with more room to
+give back.
+
+**So the claim is refuted on these names**, and the earlier reading of it in
+this repo — "true about failure, just not tradeable" — was the artifact, not a
+finding. It has been corrected everywhere it was asserted.
+
+This also explains the setup result more simply than the story first told
+here. Gating `opening_range_break_retest` on momentum moves it 49.0% → 50.4%
+across the whole sweep, not because the retest entry cleverly selects for the
+failure case, but because momentum was never predictive of anything to begin
+with.
 
 | min_momentum_atr | filled | win rate | avg R |
 |---|---|---|---|
 | 0.00 (default) | 2,057 | 49.0% | −0.022 |
-| 0.05 | 1,985 | 48.5% | −0.030 |
 | 0.10 | 1,909 | 48.4% | −0.033 |
-| 0.20 | 1,762 | 48.6% | −0.031 |
 | 0.35 | 1,503 | 50.4% | +0.002 |
 
-A quarter of the trades discarded for 1.4 points — inside noise.
+The parameter stays, defaulted to `0.0` so nothing already measured moves. It
+exists so the claim can be re-measured, the same reason `min_agreement`
+survives on the divergence setup.
 
-**Why both can be true.** That setup enters on the *retest* of the broken
-edge, and a drifting break that fails is precisely one that comes back to the
-edge. The retest entry is already selecting for the case the momentum gate
-would exclude. Momentum predicts failure without making the break tradeable
-through this entry, and any surface reporting the first table without the
-second would be selling an edge that is not there.
+**What does survive:** a break fails — in the plain, back-inside-the-range
+sense — around two-thirds of the time on these names regardless of how it
+broke. That is consistent with `initial_balance_failure`, the fade, being the
+better-founded of the two trades the lesson describes, and it is why the chart
+marks failures and the prompts call a failed break the common outcome rather
+than the exception.
 
-The parameter stays, defaulted to `0.0` so every measurement already stored
-against that key remains comparable. It exists so the claim can be re-measured,
-the same reason `min_agreement` survives on the divergence setup.
-
-**The wider result worth noticing:** a break fails roughly two-thirds of the
-time on these names. That is consistent with `initial_balance_failure` — the
-fade — being the better-founded of the two trades the lesson describes, and it
-is why the chart marks failures and the prompts call a failed break the common
-outcome rather than the exception.
+**A note on method, since it nearly went the other way.** The first write-up of
+this lesson reported the naive table as the lesson being true. It was caught
+by asking whether the result could be produced by the definitions alone —
+which, here, it almost entirely was. Any "X predicts failure" result where
+failure is measured as a return to a level should be checked against a
+distance-from-entry definition before it is believed.
 
 ## Reproducing it
 

@@ -34,7 +34,7 @@ detectors, then plans the work needed to close the real gaps.
 | 14 | Building A Solid S/R Map | **Implemented** | `core/sr_map.py` + two setups (see Gap 7) |
 | 15 | Reading Volume Profiles | **Implemented** | POC/VA/shape already in `core/volume_profile.py` + `scanning/profile_shapes.py`; the missing HVN/LVN ladder is `core/volume_nodes.py` |
 | 16 | Combining Key Levels & Zones | **Implemented** | levels already existed; the missing cross-type aggregator is `core/key_levels.py` + the `stacked_level_reaction` setup |
-| 17 | Opening Range Breakouts | **Already covered** | both trades existed (`opening_range_break_retest`, `initial_balance_failure`); lesson 17 added `core/opening_range.py` and a momentum gate, measured as no edge |
+| 17 | Opening Range Breakouts | **Already covered** | both trades existed (`opening_range_break_retest`, `initial_balance_failure`); lesson 17 added `core/opening_range.py` and a momentum gate whose claim measured **false** once failure was defined independently of the range |
 
 All 6 gaps (**2, 3, 8, 10, 11, 12**) are now closed. Lesson 4 remains
 judged close enough not to need new code (see below).

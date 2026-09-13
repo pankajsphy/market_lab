@@ -368,13 +368,14 @@ def _opening_range_lines(df, *, label: str = "", sessions: int = 3) -> list[str]
     opening range is an intraday object, and announcing its absence on every
     daily chart would be noise on most questions this digest serves.
 
-    **Two numbers travel with it, because they point opposite ways.** The
-    lesson's claim that "a slow, drifting break is often a fake-out" measured
-    true on this watchlist -- drifting breaks fail 79.4% of the time against
-    65.7% for decisive ones. But filtering the break-and-retest setup on that
-    same momentum does not improve it (49.0% to 50.4%, a quarter of the trades
-    discarded). Momentum predicts failure without making the break tradeable,
-    and a block reporting only the first half would read as an edge.
+    **The momentum claim is stated as refuted, because the naive version of
+    it is persuasive and wrong.** "A slow, drifting break is often a fake-out"
+    looks true if failure means closing back inside the range -- 87% against
+    62% -- but that is nearly arithmetic: a bar that closed just past the edge
+    is nearer the range. Measured as a fixed adverse move from the entry the
+    gradient disappears (56-57% across every band, and the strongest breaks
+    worst at 65%). A block quoting the first number alone would hand the model
+    an edge that does not exist.
     """
     from market_lab.core.indicators import atr as compute_atr
     from market_lab.core.opening_range import find_opening_range_breaks, find_opening_ranges
@@ -389,10 +390,12 @@ def _opening_range_lines(df, *, label: str = "", sessions: int = 3) -> list[str]
 
     breaks = {b.date: b for b in find_opening_range_breaks(df, atr=atr_series)}
     out = [
-        f"opening range{label} (lesson 17). Drifting breaks fail 79.4% of the time"
-        " here against 65.7% for decisive ones -- but filtering the setup on that"
-        " momentum does not improve it (49.0% to 50.4%). Momentum predicts failure"
-        " without making the break tradeable:"
+        f"opening range{label} (lesson 17). The 'decisive vs drifting' grading is"
+        " reported but was MEASURED AS WORTHLESS: drifting breaks look far worse"
+        " (87% vs 62%) only because 'failed' means closing back inside the range,"
+        " and a bar that closed just past the edge is nearer it. Judged by a fixed"
+        " adverse move from the entry, every momentum band sits at 56-57% and the"
+        " strongest breaks are worst. Do not treat a decisive break as an edge:"
     ]
     for opening in ranges[-sessions:]:
         width = f"{opening.width_atr:.2f} ATR wide" if opening.width_atr else "width unknown"
