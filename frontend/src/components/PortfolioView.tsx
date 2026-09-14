@@ -7,6 +7,7 @@ import PortfolioPerformanceChart from "./PortfolioPerformanceChart";
 import BrokerImport from "./BrokerImport";
 import CashPanel from "./CashPanel";
 import SymbolInput from "./SymbolInput";
+import { useDocumentTitle } from "../useDocumentTitle";
 
 function fmt(value: number, digits = 2): string {
   return value.toFixed(digits);
@@ -51,6 +52,7 @@ const EMPTY_TRANSACTION_DRAFT: NewTransactionDraft = {
 // child CRUD action) -- everything below is derived state, no local
 // running totals kept in this component.
 export default function PortfolioView() {
+  useDocumentTitle("Portfolio");
   const [holdings, setHoldings] = useState<Holding[]>([]);
   const [summary, setSummary] = useState<PortfolioSummary | null>(null);
   const [cash, setCash] = useState<CashEntry[]>([]);

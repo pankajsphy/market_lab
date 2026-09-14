@@ -11,6 +11,7 @@ import {
   reorderCards, updateCard, updateTab,
 } from "../api";
 import type { ChartCardConfig, DashboardTab } from "../types";
+import { useDocumentTitle } from "../useDocumentTitle";
 
 const newId = () => crypto.randomUUID();
 
@@ -35,6 +36,14 @@ export default function DashboardPage() {
   const { clipboard, copy } = useCardClipboard();
 
   const activeTab = tabs.find((t) => t.id === tabId) ?? null;
+
+  // The dashboard tab's own name is what the user called this workspace, so
+  // it leads; the ticker follows because two tabs can share a name.
+  useDocumentTitle(
+    activeTab
+      ? [activeTab.name, activeTab.symbol].filter(Boolean).join(" · ")
+      : "Dashboard",
+  );
   const selectedCard = cards.find((c) => c.id === selectedCardId) ?? null;
   const { tokens, lastRefreshed, refreshAll } = useAutoRefresh(
     cards, activeTab?.symbol ?? "", live,

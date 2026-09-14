@@ -4,6 +4,7 @@ import CardSettingsBar from "../components/CardSettingsBar";
 import ChartView from "../components/ChartView";
 import ClaudeChat from "../components/ClaudeChat";
 import { fetchCard, fetchTabs, updateCard } from "../api";
+import { useDocumentTitle } from "../useDocumentTitle";
 import type { ChartCardConfig } from "../types";
 
 // One card's chart, filling the window.
@@ -49,6 +50,11 @@ export default function FullChartPage() {
     setCard((prev) => (prev ? { ...prev, ...fields } : prev));
     if (card) updateCard(card.id, fields).catch((err) => setError(err.message));
   };
+
+  // Two full charts of the same ticker are usually two intervals, so the
+  // interval is what tells those tabs apart.
+  const titleSymbol = card?.symbol ?? tabSymbol;
+  useDocumentTitle(titleSymbol ? `${titleSymbol} · ${card?.ktype ?? ""}`.trim() : null);
 
   if (error) return <p className="error">{error}</p>;
   if (!card) return <p>Loading chart…</p>;

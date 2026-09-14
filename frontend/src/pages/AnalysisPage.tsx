@@ -24,6 +24,7 @@ import type {
   Snapshot,
   TickerAnalysisResult,
 } from "../types";
+import { useDocumentTitle } from "../useDocumentTitle";
 
 // The two halves of this page answer different questions and fail
 // independently: "what does the model say about a ticker" (skills, computed
@@ -58,6 +59,11 @@ export default function AnalysisPage() {
   const [skillId, setSkillId] = useState("ticker-analysis");
   const [ticker, setTicker] = useState("");
   const [setup, setSetup] = useState("fair_value_gap");
+
+  // The page name, plus the ticker it is about. Not a chart, so the page name
+  // leads -- but two Analysis tabs on different names are otherwise identical,
+  // which is the problem this is here to solve.
+  useDocumentTitle(ticker.trim() ? `Analysis · ${ticker.trim().toUpperCase()}` : "Analysis");
   const [horizon, setHorizon] = useState("swing");
   const [exitRule, setExitRule] = useState("fixed");
   const [stopAtr, setStopAtr] = useState(1);

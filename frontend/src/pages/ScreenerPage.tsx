@@ -6,6 +6,7 @@ import {
 } from "../api";
 import { useSort } from "../useSort";
 import type { ScreenerJob, ScreenerRow } from "../types";
+import { useDocumentTitle } from "../useDocumentTitle";
 
 // Ported from the Streamlit viewer's own sidebar bands.
 const MARKET_CAP_BANDS: { label: string; min: number; max: number }[] = [
@@ -54,6 +55,7 @@ function fmtCap(value: number | null): string {
 // this page polls for the result; `scripts/run_screener.py` still writes the
 // same table the same way, for cron or a terminal.
 export default function ScreenerPage() {
+  useDocumentTitle("Screener");
   const navigate = useNavigate();
   const [runDates, setRunDates] = useState<string[]>([]);
   const [runDate, setRunDate] = useState("");
