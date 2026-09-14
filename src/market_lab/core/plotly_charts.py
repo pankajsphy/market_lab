@@ -1631,12 +1631,71 @@ def _add_divergences(fig: go.Figure, divergences: list, row: int, *, osc_row: in
 # price leg only -- which is the majority of the information anyway.
 _DIVERGENCE_PANELS = {"rsi": "rsi", "macd": "macd", "cvd": "cvd"}
 
+def _add_nwo(fig: go.Figure, df: pd.DataFrame, row: int, *, stepped: bool = False) -> None:
+    """The Neural Weight Oscillator panel (Zeiierman, ported in core).
+
+    The signal dots are drawn on the panel rather than the price chart because
+    that is where their condition lives -- the dot means "the line crossed its
+    signal inside an extreme zone", and putting it on price would invite
+    reading it as a price level.
+
+    The zone lines at 30 and 70 are drawn solid rather than dotted, unlike the
+    20/80 extremes: 30 and 70 are not decoration here, they are a *gate* the
+    signal actually requires, and a reader should be able to see why a dot did
+    or did not fire.
+    """
+    shape = "hv" if stepped else "linear"
+
+    xs, ys = _line_xy_with_session_breaks(df, "nwo")
+    fig.add_trace(
+        go.Scatter(x=xs, y=ys, mode="lines", name="NWO",
+                   line=dict(color="#00e5ff", width=2, shape=shape)),
+        row=row, col=1,
+    )
+    xs, ys = _line_xy_with_session_breaks(df, "nwo_signal")
+    fig.add_trace(
+        go.Scatter(x=xs, y=ys, mode="lines", name="NWO signal",
+                   line=dict(color="#c8c8c8", width=1, shape=shape)),
+        row=row, col=1,
+    )
+
+    if "nwo_hist" in df.columns:
+        hist = df["nwo_hist"]
+        # Bars need no session-break treatment -- a gap is simply a missing bar.
+        fig.add_trace(
+            go.Bar(x=df.index, y=hist + 50.0, base=50.0, name="NWO histogram",
+                   marker_color=["#00e5ff" if v >= 0 else "#ff2d75" for v in hist.fillna(0)],
+                   opacity=0.45),
+            row=row, col=1,
+        )
+
+    for level, dash in ((80, "dot"), (70, "solid"), (50, "dash"), (30, "solid"), (20, "dot")):
+        colour = "#7c8ea3" if level == 50 else ("#00ffcc" if level > 50 else "#ed3a58")
+        fig.add_hline(y=level, line=dict(color=colour, dash=dash, width=1), row=row, col=1)
+
+    for col, colour, name in (("nwo_bull", "#00e5ff", "NWO bull"), ("nwo_bear", "#ff2d75", "NWO bear")):
+        if col not in df.columns:
+            continue
+        hits = df.index[df[col].fillna(False).astype(bool)]
+        if len(hits) == 0:
+            continue
+        fig.add_trace(
+            go.Scatter(x=hits, y=df.loc[hits, "nwo"], mode="markers", name=name,
+                       marker=dict(color=colour, size=9, symbol="circle",
+                                   line=dict(color="#ffffff", width=1))),
+            row=row, col=1,
+        )
+
+    fig.update_yaxes(range=[0, 100], row=row, col=1)
+
+
 _SUBCHART_RENDERERS = {
     "volume": _add_volume,
     "rsi": _add_rsi,
     "macd": _add_macd,
     "volume_delta": _add_volume_delta_panel,
     "cvd": _add_cvd_panel,
+    "nwo": _add_nwo,
 }
 
 

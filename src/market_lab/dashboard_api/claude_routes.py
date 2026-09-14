@@ -175,6 +175,11 @@ def _measured(symbol: str, ktype: str, lookback_days: int) -> list[str]:
     except Exception:
         logger.exception("claude digest: opening range failed for %s", symbol)
 
+    try:
+        out.extend(_nwo_lines(df))
+    except Exception:
+        logger.exception("claude digest: nwo failed for %s", symbol)
+
     _digest_cache[key] = (time.monotonic(), out)
     if len(_digest_cache) > 32:
         oldest = min(_digest_cache, key=lambda k: _digest_cache[k][0])
@@ -358,6 +363,70 @@ def _divergence_lines(df, swings=None, *, label: str = "", recent_bars: int = 30
         )
     if len(clusters) > 4:
         out.append(f"  ...and {len(clusters) - 4} more in the window")
+    return out
+
+
+def _nwo_lines(df, *, label: str = "", recent_bars: int = 40) -> list[str]:
+    """The Neural Weight Oscillator's reading, with what it is qualified by.
+
+    Reported with the adaptive layer **off**, because with it on the
+    oscillator's value on a date depends on how much history was loaded --
+    measured, the same dates from a shorter frame differ by a median of 3.4
+    points. A number that moves when you change the lookback cannot be quoted.
+
+    **The block states the ablation, because the indicator's own description
+    invites the opposite reading.** Measured across 63 tickers on daily bars,
+    every configuration is a coin flip (44.5%-50.0%, all at or below zero
+    expectancy), and the shipped one -- all three conditions -- does *worse*
+    than the bare crossover. The oscillator is also two-thirds trend at its
+    default weights, so it is not the reversal tool its name suggests.
+    """
+    from market_lab.core.neural_weight_oscillator import compute_nwo
+
+    if df is None or df.empty:
+        return []
+
+    try:
+        result = compute_nwo(df, use_training=False)
+    except Exception:
+        logger.exception("nwo failed")
+        return []
+    if result is None:
+        return [f"neural weight oscillator{label}: not computable on this frame"]
+
+    osc = result.oscillator.dropna()
+    if osc.empty:
+        return []
+
+    last = float(osc.iloc[-1])
+    where = (
+        "overbought extreme" if last >= 80 else
+        "overbought" if last >= 70 else
+        "oversold extreme" if last <= 20 else
+        "oversold" if last <= 30 else
+        "mid-range"
+    )
+    w = result.weights
+    recent = result.bull_signal.tail(recent_bars).sum() + result.bear_signal.tail(recent_bars).sum()
+
+    out = [
+        f"neural weight oscillator{label} (Zeiierman, ported): {last:.1f} -- {where}."
+        f" Weighted trend {w.trend:.0%} / mean-reversion {w.mean_reversion:.0%} /"
+        f" momentum {w.momentum:.0%}, so this is mostly a TREND oscillator despite"
+        " the name; its reversal character is only the 30/70 gate on the dots.",
+        f"  MEASURED AS NO EDGE: across 63 tickers every configuration is a coin flip"
+        f" (44.5%-50.0% win, expectancy at or below zero), and the shipped three-condition"
+        f" signal does worse than the bare crossover. Do not present a dot as an edge.",
+        f"  {int(recent)} signal dots in the last {recent_bars} bars"
+        f"; signal line {float(result.signal_line.iloc[-1]):.1f},"
+        f" histogram {float(result.histogram.iloc[-1]):+.2f}",
+    ]
+    if w.consistency_error > 1.0:
+        out.append(
+            f"  note: the BWM inputs are internally inconsistent (error"
+            f" {w.consistency_error:.2f}); the weights above are a best fit to"
+            " contradictory ratios"
+        )
     return out
 
 

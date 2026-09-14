@@ -469,3 +469,60 @@ def test_a_daily_frame_gets_no_opening_range_block():
     )
 
     assert _opening_range_lines(daily) == []
+
+
+# ---------------------------------------------------------------------------
+# _nwo_lines -- the ported oscillator, and what must travel with it
+# ---------------------------------------------------------------------------
+
+from market_lab.dashboard_api.claude_routes import _nwo_lines  # noqa: E402
+
+
+def _nwo_frame(n: int = 400) -> pd.DataFrame:
+    rng = np.random.default_rng(5)
+    rows, price = [], 100.0
+    for _ in range(n):
+        price += 0.12 + rng.normal(0, 0.5)
+        rows.append((price - 0.1, price + 0.7, price - 0.7, price))
+    o, h, low, c = zip(*rows)
+    return pd.DataFrame(
+        {"open": o, "high": h, "low": low, "close": c, "volume": 1e6},
+        index=pd.date_range("2025-01-01", periods=n, freq="D"),
+    )
+
+
+def test_the_block_states_the_null_result():
+    """Every configuration measured 44.5-50.0% with expectancy at or below
+    zero. A block reporting the reading without that invites the model to
+    treat a dot as a signal.
+    """
+    body = "\n".join(_nwo_lines(_nwo_frame()))
+
+    assert "MEASURED AS NO EDGE" in body
+    assert "coin flip" in body
+    assert "not present a dot as an edge" in body
+
+
+def test_the_block_says_it_is_mostly_a_trend_oscillator():
+    """0.635 / 0.259 / 0.106 at the shipped weights -- the reversal character
+    is only the 30/70 gate, and the name says otherwise.
+    """
+    body = "\n".join(_nwo_lines(_nwo_frame()))
+
+    assert "mostly a TREND oscillator" in body
+    assert "63%" in body
+
+
+def test_the_reading_is_placed_on_the_zone_scale():
+    lines = _nwo_lines(_nwo_frame())
+
+    assert any(
+        z in lines[0]
+        for z in ("overbought", "oversold", "mid-range")
+    )
+
+
+def test_an_empty_or_short_frame_is_handled():
+    assert _nwo_lines(pd.DataFrame()) == []
+    short = _nwo_frame(30)
+    assert _nwo_lines(short) == [] or "not computable" in _nwo_lines(short)[0]

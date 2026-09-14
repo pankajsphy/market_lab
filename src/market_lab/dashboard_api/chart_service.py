@@ -385,14 +385,14 @@ _NEEDS_ATR = _SETUP_LEVEL_IDS | {"swing_strength", "key_level_stacks", "opening_
 # stack visually consistent across requests. "volume" sits first (directly
 # under Price, the traditional convention) but -- like the others -- is now
 # a real, independent toggle rather than an always-on panel.
-_SUBCHART_ORDER = ["volume", "rsi", "macd", "volume_delta", "cvd"]
+_SUBCHART_ORDER = ["volume", "rsi", "macd", "volume_delta", "cvd", "nwo"]
 
 # The subset of _SUBCHART_ORDER that can be computed on a *different*
 # timeframe than the main chart (indicator_ktype) -- "volume" is
 # deliberately excluded: it always reflects the main chart's own bars,
 # since a Volume panel bar-aligned to a different candle interval than the
 # price panel above it would look mismatched, not merely "higher-timeframe".
-_CROSS_TIMEFRAME_SUBCHART_IDS = {"rsi", "macd", "volume_delta", "cvd"}
+_CROSS_TIMEFRAME_SUBCHART_IDS = {"rsi", "macd", "volume_delta", "cvd", "nwo"}
 
 # Floor for the *separately fetched* indicator-timeframe OHLCV window (see
 # `indicator_ktype`), regardless of the main chart's own `lookback_days`.
@@ -965,6 +965,25 @@ def build_chart(
                 subcharts.append("cvd")
             except Exception:
                 logger.exception("cvd failed for %s", symbol)
+
+    if "nwo" in wanted:
+        try:
+            from market_lab.core.neural_weight_oscillator import compute_nwo
+
+            # Training OFF for the chart. With it on, the oscillator's value on
+            # a given date depends on how much history was fetched, so the same
+            # bar would move whenever the lookback changed. See the module
+            # docstring in core/neural_weight_oscillator.py.
+            nwo = compute_nwo(indicator_df, use_training=False)
+            if nwo is not None:
+                df["nwo"] = _onto_main_chart(nwo.oscillator)
+                df["nwo_signal"] = _onto_main_chart(nwo.signal_line)
+                df["nwo_hist"] = _onto_main_chart(nwo.histogram)
+                df["nwo_bull"] = _onto_main_chart(nwo.bull_signal.astype(float)).fillna(0).astype(bool)
+                df["nwo_bear"] = _onto_main_chart(nwo.bear_signal.astype(float)).fillna(0).astype(bool)
+                subcharts.append("nwo")
+        except Exception:
+            logger.exception("nwo failed for %s", symbol)
 
     subcharts.sort(key=_SUBCHART_ORDER.index)
 

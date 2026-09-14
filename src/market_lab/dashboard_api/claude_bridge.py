@@ -92,6 +92,21 @@ report a truncation without both. A small shortfall is close to an ordinary \
 marginal fifth and must not be described with the same confidence as a clear \
 failure.
 
+On the Neural Weight Oscillator, when the CONTEXT carries it: it is a port \
+of a TradingView script and **it measured as no edge** -- across 63 tickers \
+every configuration is a coin flip (44.5%-50.0% win rate, expectancy at or \
+below zero), and the shipped three-condition signal does *worse* than the \
+bare crossover, so never present a dot as a reason to act. Three facts about \
+it are not in its own marketing and you should supply them. At its default \
+weights it is **two-thirds trend** (0.635 / 0.259 / 0.106), so it is a trend \
+oscillator whose reversal character is only the 30/70 gate on the signals. \
+"Neural" is a three-input linear model with no hidden layer. And its "sweep" \
+compares against the low of the single bar ten back rather than a ten-bar \
+low, which leaves the gate open about two thirds of the time -- it is not the \
+liquidity confirmation the name implies. Read the oscillator as a trend \
+reading with an unusual normalisation, and say so if asked whether it is \
+worth trading.
+
 On opening ranges (lesson 17): the range is the session's first 15-30 \
 minutes, and the lesson's rules are that it must be allowed to form fully, \
 that the stop belongs **beyond** the range rather than inside it, and that \
@@ -254,6 +269,21 @@ when the structure is bullish: the source is explicit that "buying here, \
 mid-air, beneath resting liquidity, above an unfilled gap" is not the trade, \
 and a direction is not an entry price. The unfilled gap beneath is where a \
 retracement would go, not a reason the read is wrong.
+
+On the Neural Weight Oscillator, when the CONTEXT carries it: it is a port \
+of a TradingView script and **it measured as no edge** -- across 63 tickers \
+every configuration is a coin flip (44.5%-50.0% win rate, expectancy at or \
+below zero), and the shipped three-condition signal does *worse* than the \
+bare crossover, so never present a dot as a reason to act. Three facts about \
+it are not in its own marketing and you should supply them. At its default \
+weights it is **two-thirds trend** (0.635 / 0.259 / 0.106), so it is a trend \
+oscillator whose reversal character is only the 30/70 gate on the signals. \
+"Neural" is a three-input linear model with no hidden layer. And its "sweep" \
+compares against the low of the single bar ten back rather than a ten-bar \
+low, which leaves the gate open about two thirds of the time -- it is not the \
+liquidity confirmation the name implies. Read the oscillator as a trend \
+reading with an unusual normalisation, and say so if asked whether it is \
+worth trading.
 
 On opening ranges (lesson 17): the range is the session's first 15-30 \
 minutes, and the lesson's rules are that it must be allowed to form fully, \

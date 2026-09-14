@@ -462,6 +462,12 @@ INDICATORS: list[dict] = [
         "description": "Per-bar buy/sell volume imbalance (approximated from candle direction), as a sub-chart panel.",
     },
     {
+        "id": "nwo",
+        "label": "Neural Weight Oscillator",
+        "category": CATEGORY_SUBCHART,
+        "description": "A port of Zeiierman's Neural Weight Oscillator: three normalised components (Trend, Mean Reversion, Momentum) combined by a Best-Worst Method weighting, on a 0-100 scale with a signal line, a histogram and reversal dots. Read it knowing three things the published description does not say. At the shipped weights it is two-thirds trend (0.635 / 0.259 / 0.106), so it is a trend oscillator whose reversal character comes entirely from the 30/70 gate on the dots -- which is why those two lines are drawn solid and the 20/80 extremes dotted. A dot needs a crossover AND that zone AND a \"sweep\" of the low ten bars back; the author's description mentions only the crossover. And \"neural\" is a three-input linear model with no hidden layer. Drawn with the adaptive layer OFF, because with it on the oscillator's value on a given date depends on how much history was loaded. docs/neural_weight_oscillator.md has the measurements.",
+    },
+    {
         "id": "cvd",
         "label": "Cumulative Volume Delta (CVD)",
         "category": CATEGORY_SUBCHART,

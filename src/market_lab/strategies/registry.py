@@ -46,6 +46,7 @@ from market_lab.strategies.setups.intraday import (
 from market_lab.strategies.setups.swing import (
     breaker_block_retest,
     liquidity_sweep_reversal,
+    nwo_reversal,
     order_block_retest,
     rsi_divergence_reversal,
     sfp_liquidity_combo,
@@ -379,6 +380,22 @@ SETUP_REGISTRY: dict[str, SetupDefinition] = {
             "`style` measures the lesson's own open question: aggressive takes the "
             "zone as a resting order, confirmed waits for the lower-degree change "
             "of character. No wave-5 entry: the lesson refuses late fifth waves."
+        ),
+        horizons=("intraday", "swing"),
+    ),
+    "nwo_reversal": SetupDefinition(
+        name="Neural Weight Oscillator Reversal",
+        detect_fn=nwo_reversal.detect,
+        family="library",
+        notes=(
+            "The signal dots from Zeiierman's Neural Weight Oscillator (core."
+            "neural_weight_oscillator), a Pine port. The dot is three conditions "
+            "ANDed -- crossover, an extreme zone, and a sweep of the low ten bars "
+            "back -- and the author's published description mentions only the "
+            "first. require_zone, sweep_mode and use_training exist so the sweep "
+            "can attribute any edge to a condition rather than to the indicator. "
+            "Note the oscillator is two-thirds trend at the shipped weights, so "
+            "bull and bear dot counts are asymmetric by construction."
         ),
         horizons=("intraday", "swing"),
     ),
