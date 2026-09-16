@@ -900,6 +900,47 @@ _WAVE_ENTRY_LABELS = {"wave_two": "W2", "wave_four": "W4", "correction_c": "C"}
 _OR_RANGE_COLOR = "#8d8d8d"
 
 
+# Channels take a neutral colour: the pattern is terrain. Only a *wedge* gets a
+# directional tint, and only because the lesson gives wedges a stated bias --
+# which the measurement then showed is really about slope, not convergence.
+_CHANNEL_COLOR = "#8c7ae6"
+_CHANNEL_BIAS_COLORS = {"bullish": _SMC_BULLISH_COLOR, "bearish": _SMC_BEARISH_COLOR}
+
+
+def _add_channel(fig: go.Figure, channel, df: pd.DataFrame, row: int) -> None:
+    """The two bounding lines of a channel or wedge (lesson 18).
+
+    Drawn from `knowable_at`, not from the pattern's first touch. The lines
+    rest on pivots including the most recent one, so a line drawn back across
+    its own span shows a pattern nobody could have seen forming -- the same
+    reason wave entry zones start where they became computable.
+    """
+    colour = _CHANNEL_BIAS_COLORS.get(channel.bias or "", _CHANNEL_COLOR)
+    positions = {stamp: i for i, stamp in enumerate(df.index)}
+    start_i = positions.get(channel.knowable_at, 0)
+    end_i = len(df) - 1
+    x0, x1 = df.index[start_i], df.index[end_i]
+
+    for line in (channel.support, channel.resistance):
+        fig.add_shape(
+            type="line",
+            x0=x0, x1=x1,
+            y0=line.price_at(start_i), y1=line.price_at(end_i),
+            line=dict(color=colour, width=1.6),
+            row=row, col=1,
+        )
+
+    label = channel.kind.replace("_", " ")
+    if channel.bias:
+        label += f" ({channel.bias})"
+    fig.add_annotation(
+        x=x1, y=channel.resistance.price_at(end_i),
+        text=f"{label} · {channel.touches} touches",
+        showarrow=False, xanchor="left", yanchor="bottom", xshift=6,
+        font=dict(size=9, color=colour), row=row, col=1,
+    )
+
+
 def _add_opening_ranges(fig: go.Figure, ranges: list, breaks: list, row: int) -> None:
     """Each session's opening range, and the break of it (lesson 17).
 
@@ -1730,6 +1771,7 @@ def build_interactive_chart(
     wave_entries: list | None = None,
     opening_ranges: list | None = None,
     opening_range_breaks: list | None = None,
+    channel=None,
     wave_count: WaveCount | None = None,
     smc_internal_structure: list[SmcEvent] | None = None,
     smc_swing_structure: list[SmcEvent] | None = None,
@@ -1976,6 +2018,9 @@ def build_interactive_chart(
 
     if opening_ranges:
         _add_opening_ranges(fig, opening_ranges, opening_range_breaks or [], row=1)
+
+    if channel is not None:
+        _add_channel(fig, channel, df, row=1)
     if wave_count is not None:
         _add_wave_count(fig, wave_count, row=1)
     if smc_internal_structure:

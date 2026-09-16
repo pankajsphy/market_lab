@@ -1,4 +1,4 @@
-# Market Concepts — Lessons 1-17 (BigBeluga, TradingView)
+# Market Concepts — Lessons 1-18 (BigBeluga, TradingView)
 
 Source: BigBeluga's "Market Concepts" educational series on TradingView
 (BTCUSDT chart annotations). Summarized from the published lesson text for
@@ -6,7 +6,7 @@ use as a reference when reviewing/extending market_lab's structure &
 PD-array detectors. Educational content only, not financial advice — same
 disclaimer the original series carries.
 
-Lessons 01-17 below are all summarized from their actual text.
+Lessons 01-18 below are all summarized from their actual text.
 
 Series index:
 1. [What Order Blocks Are](https://www.tradingview.com/chart/BTCUSDT/ovh1CgYr-Market-Concepts-Lesson-01-What-Order-Blocks-Are/)
@@ -585,6 +585,54 @@ win the favourable-versus-adverse comparison least often (43.8%). Filtering the
 setup on momentum accordingly does nothing: 49.0% to 50.4%. See
 `docs/opening_range.md`, which records that the first reading of this in the
 repo was the artifact rather than the finding.
+
+---
+
+## Lesson 18 — Channels, Wedges & Trendlines
+
+**Trendlines:** a line "connects two or more swing points moving in the same
+direction". Three hallmarks of strength — "three or more clean touches",
+"reactions that are decisive, not slow drifts", and visibility across
+timeframes. "A decisive close through a well-tested trendline usually marks a
+real shift in direction."
+
+**Channels:** two parallel lines, one on the lows and one on the highs —
+ascending, descending or horizontal. "Buy near the lower line, sell near the
+upper line, until one side breaks." Breakouts "typically produce a full
+'measured move' equal to the channel's height."
+
+**Wedges:** the same pair converging. A **rising wedge** has its "upper line
+rising slower than lower" and is "often bearish (usually breaks down)"; a
+**falling wedge** has its "lower line falling slower than upper" and is "often
+bullish". "The tighter the pattern gets, the more explosive the resolution
+usually is."
+
+**Rules:** "Wait for at least 3 touches before treating a line as reliable";
+"Trade the break, not the pattern itself"; project targets from the pattern's
+height; and combine with confluence — "a channel break that aligns with an
+order block, FVG, or key reference level is much stronger".
+
+**Mistakes:** lines that require force to fit; "trading inside a channel
+without watching for the eventual break"; "fading a wedge before it breaks";
+ignoring higher-timeframe context.
+
+**In market_lab:** `core/channels.py`, drawn as the "Channel / Wedge" overlay,
+with `channel_break` as the measured setup. Deliberately not built on
+`core/trendlines.py`: that module constrains support to never slope down and
+resistance to never slope up, so it can only express a *converging* pair — two
+of the lesson's three channel types cannot be drawn there at all.
+
+**The measurement splits three ways**, and the headline is a misattribution.
+The wedge direction claim **holds**: walk-forward over 63 tickers, rising
+wedges broke down 65.9% of 179 (z = 4.25) and falling wedges broke up 74.1% of
+112 (z = 5.10). But the patterns the lesson gives *no* bias do it harder —
+ascending channels broke down 69.5%, descending broke up 83.8% — and a
+symmetrical triangle, converging without slope, shows nothing at 53%. **The
+slope predicts the break, not the convergence the lesson credits.** Meanwhile
+"tighter is more explosive" is flat (3.20 vs 3.29 ATR), the three-touch rule is
+no better than two, and only 40.5% of breaks reach the measured move while
+48.2% close back inside within ten bars. And through the sweep the break does
+not trade: 46.7% on 261 filled, −0.07R. See `docs/channels.md`.
 
 ---
 

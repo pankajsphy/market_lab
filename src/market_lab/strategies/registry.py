@@ -45,6 +45,7 @@ from market_lab.strategies.setups.intraday import (
 )
 from market_lab.strategies.setups.swing import (
     breaker_block_retest,
+    channel_break,
     liquidity_sweep_reversal,
     nwo_reversal,
     order_block_retest,
@@ -398,6 +399,21 @@ SETUP_REGISTRY: dict[str, SetupDefinition] = {
             "bull and bear dot counts are asymmetric by construction."
         ),
         horizons=("intraday", "swing"),
+    ),
+    "channel_break": SetupDefinition(
+        name="Channel / Wedge Break",
+        detect_fn=channel_break.detect,
+        family="library",
+        notes=(
+            "The break of a channel or wedge (core.channels) -- BigBeluga Market "
+            "Concepts lesson 18's 'trade the break, not the pattern'. The lesson's "
+            "wedge claim holds walk-forward (rising wedges broke down 65.9% of 179, "
+            "falling broke up 74.1% of 112) but is misattributed: plain ascending "
+            "and descending channels do it harder (69.5% and 83.8%), and a "
+            "symmetrical triangle -- converging without slope -- is 53%. The slope "
+            "predicts, not the convergence. `kinds` is how that gets re-measured."
+        ),
+        horizons=("swing",),
     ),
     "sr_map_flip_retest": SetupDefinition(
         name="S/R Map Flip Retest",

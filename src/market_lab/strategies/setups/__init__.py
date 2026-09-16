@@ -29,6 +29,7 @@ from market_lab.strategies.setups.intraday import (
 )
 from market_lab.strategies.setups.swing import (
     breaker_block_retest,
+    channel_break,
     liquidity_sweep_reversal,
     nwo_reversal,
     order_block_retest,
@@ -47,6 +48,7 @@ __all__ = [
     "breaker_block_retest",
     "initial_balance_failure",
     "intraday_fvg_retest",
+    "channel_break",
     "liquidity_sweep_reversal",
     "opening_range_break_retest",
     "nwo_reversal",

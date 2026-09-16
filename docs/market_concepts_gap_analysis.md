@@ -1,4 +1,4 @@
-# Market Concepts (Lessons 1-17) — Gap Analysis & Implementation Plan for market_lab
+# Market Concepts (Lessons 1-18) — Gap Analysis & Implementation Plan for market_lab
 
 **Status: all 6 gaps below are now implemented** (`core/structure.py`,
 `core/pd_array.py`, `core/plotly_charts.py`, `dashboard_api/`) and covered
@@ -35,6 +35,7 @@ detectors, then plans the work needed to close the real gaps.
 | 15 | Reading Volume Profiles | **Implemented** | POC/VA/shape already in `core/volume_profile.py` + `scanning/profile_shapes.py`; the missing HVN/LVN ladder is `core/volume_nodes.py` |
 | 16 | Combining Key Levels & Zones | **Implemented** | levels already existed; the missing cross-type aggregator is `core/key_levels.py` + the `stacked_level_reaction` setup |
 | 17 | Opening Range Breakouts | **Already covered** | both trades existed (`opening_range_break_retest`, `initial_balance_failure`); lesson 17 added `core/opening_range.py` and a momentum gate whose claim measured **false** once failure was defined independently of the range |
+| 18 | Channels, Wedges & Trendlines | **Implemented** | `core/channels.py` + the `channel_break` setup; `core/trendlines.py` could not express a non-converging pair. The wedge bias is real but the **slope** produces it, not the convergence |
 
 All 6 gaps (**2, 3, 8, 10, 11, 12**) are now closed. Lesson 4 remains
 judged close enough not to need new code (see below).

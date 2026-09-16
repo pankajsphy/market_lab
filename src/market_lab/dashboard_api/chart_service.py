@@ -369,6 +369,7 @@ _NEEDS_STRUCTURE = {
     "dealing_range", "swing_strength", "structural_swing_quality", "swing_failure_pattern",
     "ob_fvg_confluence", "entry_zones", "resting_liquidity", "wave_count",
     "sfp_liquidity_combo", "key_level_stacks", "wave_entries", "opening_range",
+    "channel",
     *(f"{osc}_divergence" for osc in _DIVERGENCE_OSCILLATORS),
 }
 _NEEDS_FVGS = {"fair_value_gap", "unicorn", "ob_fvg_confluence", "sfp_liquidity_combo",
@@ -705,6 +706,15 @@ def build_chart(
         except Exception:
             logger.exception("opening_range failed for %s", symbol)
 
+    channel = None
+    if "channel" in wanted:
+        try:
+            from market_lab.core.channels import find_channel
+
+            channel = find_channel(df, swings=swings)
+        except Exception:
+            logger.exception("channel failed for %s", symbol)
+
     liquidity_levels = []
     if "resting_liquidity" in wanted:
         try:
@@ -1021,6 +1031,7 @@ def build_chart(
         wave_entries=wave_entry_zones or None,
         opening_ranges=opening_ranges or None,
         opening_range_breaks=opening_range_breaks or None,
+        channel=channel,
         wave_count=wave_count,
         smc_internal_structure=smc_internal_events if "smc_internal_structure" in wanted else None,
         smc_swing_structure=smc_swing_events if "smc_swing_structure" in wanted else None,

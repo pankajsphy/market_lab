@@ -176,6 +176,12 @@ def _measured(symbol: str, ktype: str, lookback_days: int) -> list[str]:
         logger.exception("claude digest: opening range failed for %s", symbol)
 
     try:
+        if swings:
+            out.extend(_channel_lines(df, swings))
+    except Exception:
+        logger.exception("claude digest: channel failed for %s", symbol)
+
+    try:
         out.extend(_nwo_lines(df))
     except Exception:
         logger.exception("claude digest: nwo failed for %s", symbol)
@@ -363,6 +369,70 @@ def _divergence_lines(df, swings=None, *, label: str = "", recent_bars: int = 30
         )
     if len(clusters) > 4:
         out.append(f"  ...and {len(clusters) - 4} more in the window")
+    return out
+
+
+def _channel_lines(df, swings=None, *, label: str = "") -> list[str]:
+    """The channel or wedge on this frame, with the measured read of it.
+
+    Returns `[]` when no pattern qualifies -- a chart with no clean channel is
+    the ordinary case, and the lesson's own advice is that "the cleanest
+    patterns are the ones you can spot in three seconds".
+
+    **The lesson's bias is reported with its correction.** Walk-forward over
+    63 tickers the wedge claim holds -- rising wedges broke down 65.9% of 179,
+    falling broke up 74.1% of 112 -- but plain ascending and descending
+    channels did it harder (69.5%, 83.8%) and a symmetrical triangle not at
+    all (53%). The slope predicts the break, not the convergence the lesson
+    credits, and a block quoting the bias alone would pass on the
+    misattribution.
+    """
+    from market_lab.core.channels import find_channel, find_channel_break
+
+    if df is None or df.empty:
+        return []
+
+    try:
+        channel = find_channel(df, swings=swings)
+    except Exception:
+        logger.exception("channel failed")
+        return []
+    if channel is None:
+        return [f"channel/wedge{label} (lesson 18): none -- no pattern with three clean touches a side"]
+
+    out = [
+        f"channel/wedge{label} (lesson 18): {channel.kind.replace('_', ' ')},"
+        f" {channel.touches} touches, height {channel.height_atr:.1f} ATR,"
+        f" convergence {channel.convergence:+.0%}; drawable from {channel.knowable_at}"
+    ]
+    if channel.bias:
+        out.append(
+            f"  the lesson calls this {channel.bias} -- MEASURED: it breaks that way"
+            " 66-74% of the time, but plain ascending/descending channels do it"
+            " harder (70%/84%) and symmetrical triangles not at all. The SLOPE"
+            " predicts the break, not the wedge's convergence."
+        )
+    else:
+        out.append(
+            "  the lesson gives channels no bias, but measured they have the"
+            " stronger one: ascending broke down 69.5%, descending broke up 83.8%."
+        )
+
+    try:
+        brk = find_channel_break(df, channel)
+    except Exception:
+        brk = None
+    if brk is not None:
+        out.append(
+            f"  broke {brk.direction} on {brk.date} at {brk.price:.4f};"
+            f" measured-move target {brk.target:.4f}"
+            f" ({'reached' if brk.target_hit else 'not reached'} --"
+            " only 40.5% of breaks reach a full channel height, so it is not"
+            " the typical outcome the lesson implies)"
+            + ("; closed back inside within 10 bars" if brk.failed else "")
+        )
+    else:
+        out.append("  unbroken so far -- the lesson's rule is to trade the break, not the pattern")
     return out
 
 

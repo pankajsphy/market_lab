@@ -390,6 +390,12 @@ INDICATORS: list[dict] = [
         "description": "Price and MFI disagreeing across two swing pivots. Regular (solid) argues reversal -- price made the extreme and the oscillator refused; hidden (dashed) argues continuation -- the oscillator made it and price refused. Volume-weighted RSI, so it catches an advance running on progressively less money, which RSI cannot see. Divergence is common and, here, edgeless: measured on this watchlist 38% appear on one oscillator alone, and requiring five to agree moved the hit rate 48.8% to 50.6% on a 72% smaller sample. Read agreement as rarity, not as confirmation. Confirmed late -- the second pivot needs bars either side of it before it exists.",
     },
     {
+        "id": "channel",
+        "label": "Channel / Wedge",
+        "category": CATEGORY_STRUCTURE,
+        "description": "The channel or wedge the recent swing pivots describe, drawn as its two bounding trendlines (BigBeluga Market Concepts lesson 18). Lines are fitted through pivots and labelled with their touch count, and are drawn only from the bar the pattern became drawable -- a line drawn back across its own span shows a pattern nobody could have seen forming. Distinct from Swing Trendlines, which takes the convex hull and constrains support to never slope down, so it can only ever draw a converging pair; an ascending or descending channel cannot be expressed there at all. A wedge is tinted by the lesson's stated bias, but read that with the measurement: walk-forward over 63 tickers, rising wedges broke down 65.9% of the time and falling wedges broke up 74.1% -- yet plain ascending and descending channels did it harder (69.5% and 83.8%), and a symmetrical triangle, which converges without sloping, is 53%. The slope predicts the break, not the convergence the lesson credits. docs/channels.md has the rest.",
+    },
+    {
         "id": "opening_range",
         "label": "Opening Range (ORB)",
         "category": CATEGORY_STRUCTURE,

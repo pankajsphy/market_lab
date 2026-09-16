@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from . import (
     breaker_block_retest,
+    channel_break,
     liquidity_sweep_reversal,
     nwo_reversal,
     order_block_retest,
@@ -20,6 +21,7 @@ from . import (
 
 __all__ = [
     "breaker_block_retest",
+    "channel_break",
     "liquidity_sweep_reversal",
     "nwo_reversal",
     "order_block_retest",

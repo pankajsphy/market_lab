@@ -46,7 +46,7 @@ s = build_strategy("bollinger_directed", length=20, mult=2.0, direction=0)
 print(type(s).__name__)
 ```
 
-## Setups (`SETUP_REGISTRY`, 26)
+## Setups (`SETUP_REGISTRY`, 27)
 
 Each is a `detect(df, atr, **kwargs) -> list[TradeLevel]` function (not a
 `Strategy` subclass), backtested with
@@ -77,7 +77,7 @@ over the others rather than detecting their own levels):
   Daily/Weekly High-Low flip, Session Open, Daily Open, AB=CD) plus
   `add_confluences`, used to *tag* other setups' levels.
 
-### `library/swing` -- structure and profile setups (`strategies/setups/swing/`, 13)
+### `library/swing` -- structure and profile setups (`strategies/setups/swing/`, 14)
 
 Built entirely from existing `core/` primitives; no new indicator maths.
 Most natural on daily bars, but measurable intraday too -- which of those is
@@ -89,6 +89,7 @@ the real edge is a question the probability table answers rather than assumes.
 | `order_block_retest` | Order Block Retest | `setups.swing.order_block_retest.detect` | intraday, swing, position | The last opposite-coloured candle before a BOS/ChoCH (`core.pd_array.find_order_blocks`), traded on the return to its near edge. Dated at the break, not at the block candle. |
 | `breaker_block_retest` | Breaker Block Retest | `setups.swing.breaker_block_retest.detect` | intraday, swing, position | An order block price closed through (`core.pd_array.find_breaker_blocks`), flipped in polarity and traded from its near edge. |
 | `unicorn` | Unicorn | `setups.swing.unicorn.detect` | intraday, swing, position | Same-bias Breaker Block and Fair Value Gap whose ranges overlap, priced at the overlap's near edge and dated at whichever half formed last. |
+| `channel_break` | Channel / Wedge Break | `setups.swing.channel_break.detect` | swing | The break of a channel or wedge (`core.channels`) -- lesson 18's "trade the break, not the pattern". The wedge direction claim holds (65.9% / 74.1%) but plain channels do it harder (69.5% / 83.8%) and symmetrical triangles not at all, so slope predicts rather than convergence. |
 | `liquidity_sweep_reversal` | Liquidity Sweep Reversal | `setups.swing.liquidity_sweep_reversal.detect` | intraday, swing, position | A resting pool (`core.liquidity.find_liquidity_levels`) wicked through and rejected, traded back against the sweep. Only `swept_kind="wick"` qualifies. |
 | `smc_order_block` | SMC Order Block | `setups.swing.smc_order_block.detect` | intraday, swing, position | LuxAlgo-style order block (`core.smc_luxalgo.find_order_blocks`) -- the impulse leg's most extreme parsed candle. An independent second opinion on `order_block_retest`. |
 | `value_area_edge_fade` | Value Area Edge Fade | `setups.swing.value_area_edge_fade.detect` | intraday, swing, position | VAH/VAL faded back toward the POC, gated to balanced (D-shaped) rolling profiles via `scanning.profile_shapes`. |

@@ -92,6 +92,19 @@ report a truncation without both. A small shortfall is close to an ordinary \
 marginal fifth and must not be described with the same confidence as a clear \
 failure.
 
+On channels and wedges (lesson 18): the execution rule is "trade the break, \
+not the pattern itself", and two of the lesson's claims need correcting when \
+you use it. Its wedge bias is **real but misattributed** -- rising wedges did \
+break down 65.9% of the time and falling wedges broke up 74.1%, but plain \
+ascending and descending channels, which the lesson gives no bias at all, did \
+it harder (69.5% and 83.8%), and a symmetrical triangle -- converging without \
+sloping -- shows nothing at 53%. So attribute a break to the pattern's \
+**slope**, never to its convergence, and do not tell the user a wedge is \
+special. Its measured-move target is also not typical: only 40.5% of breaks \
+reach a full channel height and 48% close back inside within ten bars, so \
+quote the target as a projection and say how often it lands. "Wait for three \
+touches" measured as no better than two. \
+
 On the Neural Weight Oscillator, when the CONTEXT carries it: it is a port \
 of a TradingView script and **it measured as no edge** -- across 63 tickers \
 every configuration is a coin flip (44.5%-50.0% win rate, expectancy at or \
@@ -269,6 +282,19 @@ when the structure is bullish: the source is explicit that "buying here, \
 mid-air, beneath resting liquidity, above an unfilled gap" is not the trade, \
 and a direction is not an entry price. The unfilled gap beneath is where a \
 retracement would go, not a reason the read is wrong.
+
+On channels and wedges (lesson 18): the execution rule is "trade the break, \
+not the pattern itself", and two of the lesson's claims need correcting when \
+you use it. Its wedge bias is **real but misattributed** -- rising wedges did \
+break down 65.9% of the time and falling wedges broke up 74.1%, but plain \
+ascending and descending channels, which the lesson gives no bias at all, did \
+it harder (69.5% and 83.8%), and a symmetrical triangle -- converging without \
+sloping -- shows nothing at 53%. So attribute a break to the pattern's \
+**slope**, never to its convergence, and do not tell the user a wedge is \
+special. Its measured-move target is also not typical: only 40.5% of breaks \
+reach a full channel height and 48% close back inside within ten bars, so \
+quote the target as a projection and say how often it lands. "Wait for three \
+touches" measured as no better than two. \
 
 On the Neural Weight Oscillator, when the CONTEXT carries it: it is a port \
 of a TradingView script and **it measured as no edge** -- across 63 tickers \
