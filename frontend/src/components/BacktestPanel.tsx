@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { fetchBacktestCatalog, fetchBacktestJob, startBacktestRun } from "../api";
+import Term from "./Term";
 import type { BacktestCatalog, BacktestJob, BacktestRow } from "../types";
 
 interface Props {
@@ -146,7 +147,7 @@ export default function BacktestPanel({ ticker, onTickerChange }: Props) {
 
         <fieldset>
           <legend>
-            Stop
+            <Term>Stop</Term>
             <span className="hint"> planned R:R {plannedRr}</span>
           </legend>
           <div className="inline-form">
@@ -162,7 +163,7 @@ export default function BacktestPanel({ ticker, onTickerChange }: Props) {
         </fieldset>
 
         <fieldset>
-          <legend>Target</legend>
+          <legend><Term>Target</Term></legend>
           <div className="inline-form">
             <input
               type="number" min={0.1} step={0.1} value={targetValue}
@@ -177,14 +178,14 @@ export default function BacktestPanel({ ticker, onTickerChange }: Props) {
         </fieldset>
 
         <fieldset>
-          <legend>Exit rule</legend>
+          <legend><Term>Exit rule</Term></legend>
           <select value={exitRule} onChange={(e) => setExitRule(e.target.value)}>
             {(catalog?.exit_rules ?? []).map((k) => <option key={k} value={k}>{k}</option>)}
           </select>
         </fieldset>
 
         <fieldset>
-          <legend>Cost</legend>
+          <legend><Term>Cost</Term></legend>
           <div className="inline-form">
             <input
               type="number" min={0} step={1} value={costBps}
@@ -250,9 +251,19 @@ export default function BacktestPanel({ ticker, onTickerChange }: Props) {
           <table className="data-table">
             <thead>
               <tr>
-                <th>Setup</th><th>Timeframe</th><th>Levels</th><th>Filled</th>
-                <th>Win</th><th>Wilson LB</th><th>Avg R</th>
-                {showNet && <><th>Net win</th><th>Net avg R</th></>}
+                <th>Setup</th>
+                <th><Term>Timeframe</Term></th>
+                <th><Term>Levels</Term></th>
+                <th><Term>Filled</Term></th>
+                <th><Term>Win rate</Term></th>
+                <th><Term>Wilson LB</Term></th>
+                <th><Term>Avg R</Term></th>
+                {showNet && (
+                  <>
+                    <th><Term>Net win</Term></th>
+                    <th><Term>Net avg R</Term></th>
+                  </>
+                )}
                 <th>Note</th>
               </tr>
             </thead>
