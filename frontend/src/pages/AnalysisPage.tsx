@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import BacktestPanel from "../components/BacktestPanel";
+import Term from "../components/Term";
 import ClaudeChat from "../components/ClaudeChat";
 import ResearchNotes from "../components/ResearchNotes";
 import ShortInterest from "../components/ShortInterest";
@@ -589,7 +590,7 @@ function BacktestView({ data }: { data: BacktestResult }) {
         <Metric label="Filled" value={String(m.entered)} />
         <Metric label="Never filled" value={String(m.no_entry)} />
         <Metric label="Win rate" value={pct(m.win_rate, 1)} />
-        <Metric label="Wilson LB" value={pct(m.win_rate_lb, 1)} hint="honest floor for this sample" />
+        <Metric label="Wilson LB" value={pct(m.win_rate_lb, 1)} />
         <Metric label="Avg R" value={num(m.avg_r)} tone={m.avg_r} />
         <Metric label="Total R" value={num(m.total_r)} tone={m.total_r} />
         <Metric label="Max DD (R)" value={num(m.max_dd_r)} />
@@ -653,8 +654,10 @@ function Metric({ label, value, hint, tone }: {
   label: string; value: string; hint?: string; tone?: number | null;
 }) {
   return (
-    <div className="metric" title={hint}>
-      <span className="metric-label">{label}</span>
+    <div className="metric">
+      {/* `Term` falls back to plain text when the glossary has no entry, so a
+          tile without a definition shows no affordance rather than a dead one. */}
+      <span className="metric-label"><Term hint={hint}>{label}</Term></span>
       <span className={`metric-value ${signClass(tone)}`}>{value}</span>
     </div>
   );

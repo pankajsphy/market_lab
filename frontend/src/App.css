@@ -939,7 +939,12 @@
 
 .data-table th {
   font-weight: 600;
-  opacity: 0.75;
+  /* Muted via color rather than `opacity: 0.75`, which was the original here.
+     Opacity below 1 composites the element's whole subtree -- including the
+     `.term` tooltip's ::after -- so the definition panel rendered 25%
+     transparent and the table row showed straight through it. Mixing toward
+     the canvas gives the identical muting without that. */
+  color: color-mix(in srgb, CanvasText 75%, Canvas);
   border-bottom-width: 2px;
 }
 
@@ -964,7 +969,7 @@
   border-radius: 5px;
 }
 
-.metric-label { font-size: 11px; opacity: 0.65; }
+.metric-label { font-size: 11px; color: color-mix(in srgb, CanvasText 65%, Canvas); }
 .metric-value { font-size: 17px; font-variant-numeric: tabular-nums; }
 
 .live-header {
@@ -1671,7 +1676,7 @@
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  opacity: 0.75;
+  color: color-mix(in srgb, CanvasText 75%, Canvas);
   padding: 0 0.3rem;
 }
 
@@ -1714,4 +1719,66 @@
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
+}
+
+/* ----------------------------------------------------------------- Glossary */
+.term {
+  position: relative;
+  border-bottom: 1px dotted currentColor;
+  cursor: help;
+  outline-offset: 2px;
+}
+
+/* Shown on hover and on keyboard focus. `title` stays as the fallback, so a
+   context that ignores this stylesheet still explains the term. */
+.term::after {
+  content: attr(data-definition);
+  position: absolute;
+  left: 0;
+  top: calc(100% + 6px);
+  z-index: 60;
+  width: max-content;
+  max-width: 30rem;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid rgba(128, 128, 128, 0.35);
+  border-radius: 6px;
+  /* This file defines no custom properties -- it leans on `color-scheme:
+     light dark` from index.css and neutral rgbas that read on either ground.
+     Canvas/CanvasText follow that same color-scheme, so the tooltip stays a
+     solid, readable panel in both themes without a token system. A literal
+     #fff here would be a white box with invisible text in dark mode. */
+  background: Canvas;
+  color: CanvasText;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.45;
+  text-transform: none;
+  letter-spacing: normal;
+  white-space: normal;
+  text-align: left;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 120ms ease;
+}
+
+.term:hover::after,
+.term:focus-visible::after {
+  opacity: 1;
+  visibility: visible;
+}
+
+/* Near the right edge a left-anchored tooltip would run off the page. */
+/* Right-anchored for the right-hand half of a table, so a wide definition
+   grows inwards instead of off the edge. The backtest grid is 8 columns, or
+   10 once the net ones appear, and `Avg R` -- the term most likely to be
+   looked up -- sits 7th of 10. */
+.data-table th:nth-last-child(-n + 5) .term::after,
+.backtest-panel th:nth-last-child(-n + 5) .term::after {
+  left: auto;
+  right: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .term::after { transition: none; }
 }
