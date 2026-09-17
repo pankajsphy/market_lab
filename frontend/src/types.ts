@@ -622,3 +622,74 @@ export interface ChartTemplate {
    *  renderer already ignores unknown ids. */
   unknown_ids: string[];
 }
+
+// ---------------------------------------------------------- Backtest grid
+
+export interface BacktestCatalogSetup {
+  key: string;
+  name: string;
+  family: string;
+  /** Which timeframes this setup declares. The grid skips the others. */
+  horizons: string[];
+  notes: string;
+}
+
+export interface BacktestCatalog {
+  setups: BacktestCatalogSetup[];
+  horizons: { key: string; ktype: string; lookback_days: number; note: string }[];
+  exit_rules: string[];
+  stop_modes: string[];
+  target_modes: string[];
+  max_cells: number;
+}
+
+export interface BacktestRunRequest {
+  ticker: string;
+  setups: string[];
+  horizons: string[];
+  exit_rule: string;
+  stop_mode: string;
+  stop_value: number;
+  target_mode: string;
+  target_value: number;
+  /** Round-trip cost in basis points per side. 0 reproduces the stored
+   *  probability-sweep figures exactly; anything above reports net too. */
+  cost_bps: number;
+}
+
+/** One cell: a setup measured on one timeframe. Mirrors SetupMeasurement plus
+ *  the ktype and display name, or a short row when the fetch failed. */
+export interface BacktestRow {
+  setup: string;
+  name?: string;
+  horizon?: string;
+  ktype?: string;
+  levels: number;
+  entered: number;
+  no_entry?: number;
+  wins?: number;
+  losses?: number;
+  win_rate?: number | null;
+  win_rate_lb?: number | null;
+  avg_r?: number | null;
+  total_r?: number;
+  max_dd_r?: number | null;
+  planned_rrr?: number | null;
+  cost_bps?: number;
+  /** Null unless cost_bps > 0 -- an absent net figure is not the same claim
+   *  as one that happened to equal its gross. */
+  win_rate_net?: number | null;
+  avg_r_net?: number | null;
+  note?: string;
+}
+
+export interface BacktestJob {
+  status: "idle" | "running" | "done" | "failed";
+  ticker?: string;
+  total?: number;
+  done?: number;
+  rows?: BacktestRow[];
+  elapsed?: number;
+  error?: string;
+  params?: BacktestRunRequest;
+}

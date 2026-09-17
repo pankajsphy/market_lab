@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import BacktestPanel from "../components/BacktestPanel";
 import ClaudeChat from "../components/ClaudeChat";
 import ResearchNotes from "../components/ResearchNotes";
 import ShortInterest from "../components/ShortInterest";
@@ -31,7 +32,7 @@ import { useDocumentTitle } from "../useDocumentTitle";
 // locally from yfinance/broker bars) and "what does my broker say right now"
 // (OpenD). Either can be broken while the other works, so neither shares an
 // error slot with the other.
-type Panel = "skills" | "live" | "claude";
+type Panel = "skills" | "live" | "claude" | "backtest";
 
 function num(value: number | null | undefined, digits = 2): string {
   return value === null || value === undefined || Number.isNaN(value)
@@ -190,6 +191,9 @@ export default function AnalysisPage() {
         <button className={panel === "live" ? "active" : ""} onClick={() => setPanel("live")}>
           Live broker
         </button>
+        <button className={panel === "backtest" ? "active" : ""} onClick={() => setPanel("backtest")}>
+          Backtesting
+        </button>
         <button className={panel === "claude" ? "active" : ""} onClick={() => setPanel("claude")}>
           Ask Claude
         </button>
@@ -300,6 +304,10 @@ export default function AnalysisPage() {
           {analysis && <TickerAnalysisView data={analysis} />}
           {backtest && <BacktestView data={backtest} />}
         </>
+      )}
+
+      {panel === "backtest" && (
+        <BacktestPanel ticker={ticker} onTickerChange={setTicker} />
       )}
 
       {panel === "claude" && (

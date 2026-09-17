@@ -137,12 +137,27 @@ And the recent lesson results, for completeness: `stacked_level_reaction` swing
 lb 51.7% is *exactly* the 10bp breakeven — borderline; intraday lb 46.0% fails
 at every cost level and was already marginal gross.
 
-**Recommendation.** Add a cost parameter to `simulate_trades` (bps per side,
-defaulted to 0.0 so nothing already stored moves), carry it into
-`SetupMeasurement` and the `setup_stats` unique key, and report gross and net
-side by side. The point is not to guess your broker's fees — it is that the
-intraday column of the probability matrix currently cannot be read at face
-value and there is no way to see that from inside the app.
+**Done** (2026-09-17). `simulate_trades` takes `cost_bps`, charged per side;
+`Trade` carries `cost` and `r_multiple_net`; `SetupMeasurement` carries
+`cost_bps`, `win_rate_net` and `avg_r_net`, the last two `None` at zero cost so
+an absent net figure can never be mistaken for one that equalled its gross. The
+default is 0.0 and that was *proved* rather than assumed — every stored
+measurement was recomputed and compared field by field before and after.
+
+Visible in the Analysis page's **Backtesting** tab, which defaults to 5bp. The
+first real run showed exactly what this section predicted: `order_block_retest`
+on 15-minute bars goes **+0.131 R gross to −0.166 R net**, while its swing row
+barely moves.
+
+**Not carried into `setup_stats`.** That table's unique key has no cost column,
+so a cost-aware sweep would silently overwrite gross rows — Gap 2 below.
+`run_probability_sweep.py` therefore still has no cost flag, and the DB still
+stores gross only.
+
+**What it still does not fix**, because bps-per-side is commission and spread:
+fills are assumed at the exact level price, and a stop fills at exactly the
+stop even when the bar gaps through it. A net figure is optimistic too — just
+less so than a gross one.
 
 ## Gap 2 — parameter sweeps are unsupported, and the schema silently loses results
 
@@ -226,7 +241,7 @@ thin, but most of the difference is a data-source limit rather than a choice.
 
 | # | Gap | Effort | What it changes |
 |---|---|---|---|
-| 1 | **Cost model** | Medium | Makes the intraday column readable. Roughly half the intraday setups flip sign at a plausible 5bp. |
+| ~~1~~ | ~~**Cost model**~~ | **done** | Shipped 2026-09-17 with the Backtesting tab. `order_block_retest` intraday measured +0.131R gross, −0.166R net at 5bp. |
 | 2 | **Parameter sweeps + the unique-key bug** | Small–Medium | Stops results being silently overwritten; retires four throwaway scripts. |
 | 3 | **Strategy page + `/api/setups`** | Medium | Surfaces 4,662 rows nobody can see, including decay across runs and the pooling artifact. |
 | 4 | **R-native metrics** | Small | Profit factor and hold time, cheaply. Lower value than it looks — `avg_r` already carries expectancy. |

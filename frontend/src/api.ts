@@ -25,6 +25,9 @@ import type {
   SkillRunResponse,
   Snapshot,
   ResearchNotes,
+  BacktestCatalog,
+  BacktestJob,
+  BacktestRunRequest,
   ChartTemplate,
   ShortInterest,
   WaveEntries,
@@ -535,4 +538,20 @@ export function deleteTemplate(id: string): Promise<unknown> {
   return fetch(`/api/templates/${id}`, { method: "DELETE" }).then((res) =>
     unwrap<unknown>(res, "Delete template"),
   );
+}
+
+// --------------------------------------------------------- Backtest grid
+
+export function fetchBacktestCatalog(): Promise<BacktestCatalog> {
+  return fetch("/api/backtest/catalog").then((res) =>
+    unwrap<BacktestCatalog>(res, "Backtest catalog"),
+  );
+}
+
+export function startBacktestRun(body: BacktestRunRequest): Promise<BacktestJob> {
+  return sendJson<BacktestJob>("/api/backtest/runs", "POST", body);
+}
+
+export function fetchBacktestJob(): Promise<BacktestJob> {
+  return fetch("/api/backtest/job").then((res) => unwrap<BacktestJob>(res, "Backtest job"));
 }

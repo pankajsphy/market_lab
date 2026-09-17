@@ -52,7 +52,12 @@ class Trade:
     exit_date: object | None
     exit_price: float | None
     exit_reason: str | None  # "target" | "stop" | "timeout" | "session_close" | "no_entry"
-    r_multiple: float | None
+    r_multiple: float | None  # gross -- what this has always meant
+    # Round-trip cost in price units, and the R after paying it. Both are 0.0
+    # and equal-to-gross when `cost_bps` is 0, which is the default, so every
+    # measurement taken before costs existed still reads the same.
+    cost: float = 0.0
+    r_multiple_net: float | None = None
 
 
 def _find_entry_index(df: pd.DataFrame, level: TradeLevel, positions: dict, max_wait_bars: int | None) -> int | None:
@@ -82,6 +87,49 @@ def _session_end_indices(df: pd.DataFrame) -> list[int]:
     return ends
 
 
+def percent_stop_fn(
+    df: pd.DataFrame, atr: pd.Series, level: TradeLevel, entry_price: float, *, pct: float = 1.0
+) -> float:
+    """Stop `pct` percent of the entry price away, against the direction.
+
+    The alternative to `default_stop_fn`'s ATR multiple. A percent stop is what
+    a broker order actually looks like and is comparable across tickers; an ATR
+    stop adapts to each name's own volatility. Neither is better, so both ship
+    and the caller says which.
+    """
+    distance = entry_price * pct / 100.0
+    return entry_price - distance if level.direction == "long" else entry_price + distance
+
+
+def percent_target_fn(
+    df: pd.DataFrame, atr: pd.Series, level: TradeLevel, entry_price: float, *, pct: float = 1.0
+) -> float:
+    """Target `pct` percent of the entry price away, with the direction."""
+    distance = entry_price * pct / 100.0
+    return entry_price + distance if level.direction == "long" else entry_price - distance
+
+
+def rr_target_fn(
+    df: pd.DataFrame,
+    atr: pd.Series,
+    level: TradeLevel,
+    entry_price: float,
+    *,
+    stop_fn: StopFn,
+    reward: float = 1.0,
+) -> float:
+    """Target `reward` times the stop distance away -- a planned R:R.
+
+    `TargetFn`'s signature does not carry the stop price, and widening it would
+    change a contract several callers depend on. So this takes the *stop
+    function* instead and recomputes the stop from the same four arguments the
+    engine passes both of them. Deterministic, so the two can never disagree.
+    """
+    stop_price = stop_fn(df, atr, level, entry_price)
+    distance = abs(entry_price - stop_price) * reward
+    return entry_price + distance if level.direction == "long" else entry_price - distance
+
+
 def simulate_trades(
     df: pd.DataFrame,
     levels: list[TradeLevel],
@@ -93,6 +141,7 @@ def simulate_trades(
     max_wait_bars: int | None = None,
     max_hold_bars: int | None = None,
     flat_at_session_close: bool = False,
+    cost_bps: float = 0.0,
 ) -> list[Trade]:
     """Simulate every level in `levels` independently (trades don't share
     capital/exposure in this simulator -- see `report.py` for aggregate
@@ -177,6 +226,12 @@ def simulate_trades(
         signed_pnl = (exit_price - entry_price) if level.direction == "long" else (entry_price - exit_price)
         r_multiple = signed_pnl / risk_amount if risk_amount else None
 
+        # `cost_bps` is charged per side, so a round trip pays it on the entry
+        # notional and again on the exit notional. It stands in for commission
+        # and the half-spread crossed at each end.
+        cost = (entry_price + exit_price) * cost_bps / 10_000.0
+        r_multiple_net = (signed_pnl - cost) / risk_amount if risk_amount else None
+
         trades.append(
             Trade(
                 level=level,
@@ -188,6 +243,8 @@ def simulate_trades(
                 exit_price=exit_price,
                 exit_reason=exit_reason,
                 r_multiple=r_multiple,
+                cost=cost,
+                r_multiple_net=r_multiple_net,
             )
         )
 

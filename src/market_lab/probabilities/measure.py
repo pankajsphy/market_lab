@@ -77,6 +77,14 @@ class SetupMeasurement:
     stop_atr_mult: float
     target_atr_mult: float
     note: str
+    # Round-trip cost assumed, in basis points per side. Zero means the row is
+    # gross, which is what every figure measured before costs existed is.
+    cost_bps: float = 0.0
+    # Win rate and expectancy after paying that cost. **None when `cost_bps`
+    # is 0**, deliberately: an absent net figure cannot be mistaken for one
+    # that happened to equal its gross, and every stored row predates costs.
+    win_rate_net: float | None = None
+    avg_r_net: float | None = None
 
 
 @dataclass(frozen=True)
@@ -135,6 +143,24 @@ def _note(report, levels: int, horizon: Horizon) -> str:
     return "; ".join(parts)
 
 
+def _net_stats(trades: list[Trade], cost_bps: float) -> dict:
+    """Win rate and expectancy after costs, or nothing when there are none.
+
+    Returns empty at `cost_bps == 0` so the fields stay `None` -- a net figure
+    that merely equalled its gross would be indistinguishable from a row taken
+    before costs existed, and every stored row is one of those.
+    """
+    if cost_bps <= 0:
+        return {}
+    net = [t.r_multiple_net for t in trades if t.r_multiple_net is not None]
+    if not net:
+        return {"win_rate_net": None, "avg_r_net": None}
+    return {
+        "win_rate_net": sum(1 for r in net if r > 0) / len(net),
+        "avg_r_net": sum(net) / len(net),
+    }
+
+
 def measure_setup(
     df: pd.DataFrame,
     atr: pd.Series,
@@ -148,6 +174,9 @@ def measure_setup(
     exit_rule: str = "fixed",
     stop_atr_mult: float = 1.0,
     target_atr_mult: float = 1.0,
+    stop_fn=None,
+    target_fn=None,
+    cost_bps: float = 0.0,
 ) -> tuple[SetupMeasurement, list[Trade], list[TradeLevel]]:
     """Backtest one setup on one frame and summarise what it did.
 
@@ -180,6 +209,7 @@ def measure_setup(
         win_rate=None, win_rate_lb=None, avg_r=None, total_r=0.0, max_dd_r=0.0,
         planned_rrr=None, bars=len(df), sessions=sessions, exit_rule=exit_rule,
         stop_atr_mult=stop_atr_mult, target_atr_mult=target_atr_mult,
+        cost_bps=cost_bps,
     )
 
     if df.empty:
@@ -203,11 +233,16 @@ def measure_setup(
         trades = simulate_trades(
             df, levels, atr,
             exit_rule=EXIT_RULES[exit_rule](),
-            stop_fn=partial(default_stop_fn, atr_mult=stop_atr_mult),
-            target_fn=partial(default_target_fn, atr_mult=target_atr_mult),
+            # `stop_fn`/`target_fn` let a caller express a stop in percent or a
+            # target as a multiple of the stop. Omitted, the ATR multiples
+            # below are used -- which is what every stored measurement was
+            # taken with.
+            stop_fn=stop_fn or partial(default_stop_fn, atr_mult=stop_atr_mult),
+            target_fn=target_fn or partial(default_target_fn, atr_mult=target_atr_mult),
             max_wait_bars=horizon.max_wait_bars,
             max_hold_bars=horizon.max_hold_bars,
             flat_at_session_close=horizon.flat_at_session_close,
+            cost_bps=cost_bps,
         )
         report = summarize(trades)
     except Exception as exc:
@@ -236,6 +271,8 @@ def measure_setup(
         stop_atr_mult=stop_atr_mult,
         target_atr_mult=target_atr_mult,
         note=_note(report, len(levels), horizon),
+        cost_bps=cost_bps,
+        **_net_stats(trades, cost_bps),
     )
     return measurement, trades, levels
 
