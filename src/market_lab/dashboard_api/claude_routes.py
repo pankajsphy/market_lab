@@ -1392,6 +1392,38 @@ def _shorts_block(symbol: str) -> list[str]:
     return lines + [""] if lines else []
 
 
+def _channel(symbol: str) -> list[str]:
+    """The channel or wedge on the daily frame."""
+    from market_lab.core.structure import find_swings
+
+    from .chart_service import _fetch_ohlcv_with_timeout
+
+    try:
+        df = _fetch_ohlcv_with_timeout(symbol, "daily", 730)
+        if df is None or df.empty:
+            return []
+        df.columns = [str(c).lower() for c in df.columns]
+        return _channel_lines(df, find_swings(df, lookback=3), label=" (daily)")
+    except Exception:
+        logger.exception("research: channel failed for %s", symbol)
+        return []
+
+
+def _nwo(symbol: str) -> list[str]:
+    """The Neural Weight Oscillator's reading on the daily frame."""
+    from .chart_service import _fetch_ohlcv_with_timeout
+
+    try:
+        df = _fetch_ohlcv_with_timeout(symbol, "daily", 730)
+        if df is None or df.empty:
+            return []
+        df.columns = [str(c).lower() for c in df.columns]
+        return _nwo_lines(df, label=" (daily)")
+    except Exception:
+        logger.exception("research: nwo failed for %s", symbol)
+        return []
+
+
 def _opening_range(symbol: str) -> list[str]:
     """Opening ranges on the 15-minute frame.
 
@@ -1448,8 +1480,8 @@ def _key_levels(symbol: str) -> list[str]:
 
 def _research(symbol: str) -> list[str]:
     """The Analysis page's wider context: ladder, structural read, waves,
-    combos, divergences, profile, edges, short interest, news, cloud, and
-    prior research.
+    combos, divergences, profile, key levels, channel/wedge, the ported
+    oscillator, edges, short interest, news, cloud, and prior research.
 
     Short interest sits between the edges and the news because that is what it
     is -- positioning, not price and not narrative. It is also the only block
@@ -1465,6 +1497,8 @@ def _research(symbol: str) -> list[str]:
         + _divergences(symbol) + [""]
         + _daily_profile(symbol) + [""]
         + _key_levels(symbol) + [""]
+        + _channel(symbol) + [""]
+        + _nwo(symbol) + [""]
         + _edges(symbol) + [""]
         + _shorts_block(symbol)
         + _news(symbol) + [""]
