@@ -189,3 +189,36 @@ def evaluate(req: EvaluateRequest) -> dict:
             ),
         },
     }
+
+
+@router.get("/marks/status")
+def marks_status() -> dict:
+    """What the chain archive holds, and whether it has stopped being fed.
+
+    Reported rather than left to be noticed. A silent stop is this archive's
+    worst failure: nothing breaks, no error appears, and the gap is only
+    discovered when someone goes looking for a history that was never
+    recorded -- by which time it cannot be recovered.
+    """
+    from market_lab.options.marks_db import OptionMarksDB
+
+    try:
+        status = OptionMarksDB().status()
+    except Exception as exc:
+        logger.exception("option marks status failed")
+        raise HTTPException(status_code=502, detail=f"archive unreadable: {exc}") from exc
+
+    return {
+        "rows": status.rows,
+        "symbols": status.symbols,
+        "first_day": status.first_day,
+        "last_day": status.last_day,
+        "days_since_last": status.days_since_last,
+        "stale": status.stale,
+        "detail": (
+            "no marks recorded yet -- run scripts/refresh_option_marks.py"
+            if status.rows == 0 else
+            f"last archived {status.last_day}"
+            + (f", {status.days_since_last} days ago" if status.days_since_last else "")
+        ),
+    }

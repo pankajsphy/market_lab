@@ -1,0 +1,11 @@
+# Symbols whose option chains are archived daily, and how many expiries
+# forward to keep. One chain call plus one snapshot call per (symbol, expiry),
+# so the cost is roughly 2 x symbols x expiries gateway calls per run.
+#
+# Held positions belong here first -- an archive that does not cover what you
+# own cannot tell you later what it was worth.
+symbol,expiries
+NFLX,3
+AAPL,3
+NVDA,3
+TSLA,2
