@@ -163,6 +163,66 @@ class OptionMarksDB:
                 conn, params=(symbol.upper(), as_of),
             )
 
+    def days(self) -> dict[str, set[str]]:
+        """Which symbols were recorded on each archived day."""
+        with self._get_conn() as conn:
+            rows = conn.execute(
+                "SELECT as_of, symbol FROM option_marks GROUP BY as_of, symbol"
+            ).fetchall()
+        out: dict[str, set[str]] = {}
+        for row in rows:
+            out.setdefault(row["as_of"], set()).add(row["symbol"])
+        return out
+
+    def gaps(self, *, today: dt.date | None = None) -> list[Gap]:
+        """Stretches the archive does not cover, most recent first.
+
+        **Two kinds, and the distinction is the whole point.** A weekday on
+        which *nothing* was recorded is ambiguous: this repo has no trading
+        calendar (it tolerates holidays everywhere rather than enumerating
+        them), so a missed run and Thanksgiving look identical. Those are
+        reported with `definite=False`.
+
+        A symbol missing on a day when other symbols *were* recorded is not
+        ambiguous -- the run happened and that one ticker fell out of it.
+        That is the failure this is really for, because it is otherwise
+        completely silent: the status line stays green, the row count keeps
+        rising, and one name quietly stops having a history.
+
+        The trailing gap to today counts too. An archive that stopped three
+        weeks ago is the case worth shouting about.
+        """
+        by_day = self.days()
+        if not by_day:
+            return []
+
+        recorded = sorted(dt.date.fromisoformat(d) for d in by_day)
+        now = today or dt.date.today()
+        out: list[Gap] = []
+
+        # Days where the run did not happen at all.
+        missing: list[dt.date] = []
+        for earlier, later in zip(recorded, recorded[1:]):
+            missing.extend(_weekdays_between(earlier, later))
+        missing.extend(_weekdays_between(recorded[-1], now + dt.timedelta(days=1)))
+        for first, last in _runs(missing):
+            out.append(Gap(first=first.isoformat(), last=last.isoformat(),
+                           weekdays=len(_weekdays_between(
+                               first - dt.timedelta(days=1), last + dt.timedelta(days=1))),
+                           definite=False))
+
+        # Days where the run happened but a symbol was not in it.
+        everyone = {s for symbols in by_day.values() for s in symbols}
+        for symbol in sorted(everyone):
+            absent = [day for day in recorded
+                      if symbol not in by_day[day.isoformat()]]
+            for first, last in _runs(absent):
+                out.append(Gap(first=first.isoformat(), last=last.isoformat(),
+                               weekdays=len([d for d in absent if first <= d <= last]),
+                               definite=True, symbol=symbol))
+
+        return sorted(out, key=lambda g: g.last, reverse=True)
+
     def status(self, *, today: dt.date | None = None) -> ArchiveStatus:
         with self._get_conn() as conn:
             row = conn.execute(
@@ -184,6 +244,40 @@ class OptionMarksDB:
             last_day=last,
             days_since_last=gap,
         )
+
+
+@dataclass(frozen=True)
+class Gap:
+    """One stretch the archive does not cover, and how sure we are it matters."""
+
+    first: str
+    last: str
+    weekdays: int
+    # True when other symbols *were* recorded on those days, which rules out
+    # a market holiday and means this symbol alone stopped being fetched.
+    definite: bool
+    symbol: str | None = None
+
+
+def _weekdays_between(start: dt.date, end: dt.date) -> list[dt.date]:
+    """Every Monday-to-Friday strictly between two dates."""
+    out, day = [], start + dt.timedelta(days=1)
+    while day < end:
+        if day.weekday() < 5:
+            out.append(day)
+        day += dt.timedelta(days=1)
+    return out
+
+
+def _runs(days: list[dt.date]) -> list[tuple[dt.date, dt.date]]:
+    """Consecutive days collapsed into (first, last) stretches."""
+    out: list[tuple[dt.date, dt.date]] = []
+    for day in days:
+        if out and (day - out[-1][1]).days <= 3:   # Friday to Monday is 3
+            out[-1] = (out[-1][0], day)
+        else:
+            out.append((day, day))
+    return out
 
 
 def rows_from_chain(frame: pd.DataFrame, *, symbol: str, spot: float | None) -> list[dict]:
@@ -219,3 +313,68 @@ def rows_from_chain(frame: pd.DataFrame, *, symbol: str, spot: float | None) -> 
             "underlying_spot": spot,
         })
     return out
+
+
+DEFAULT_EXPORT_DIR = DEFAULT_DB_PATH.parent / "export"
+
+
+def export_parquet(db: "OptionMarksDB", *, out_dir: Path | str | None = None) -> list[Path]:
+    """Write the archive out as parquet, one file per calendar month.
+
+    **Not a backup of the database -- a copy of the data in a format that
+    outlives it.** The sqlite file is the working store and already has a
+    backup ring. This exists so the archive can be read by anything that
+    speaks parquet, without locking the database a daily writer needs, and so
+    the history survives a schema change or a corrupt page.
+
+    **By month, because the archive is append-only in time.** A finished
+    month never changes again, so its file can be copied off, checksummed, or
+    archived independently and will still match. The current month is the
+    only one a re-run can alter. Files are rewritten rather than appended --
+    parquet has no cheap append, and at a few thousand rows a day rewriting
+    the current month costs milliseconds.
+
+    Returns the files written. Months already on disk and unchanged in row
+    count are skipped, so a daily call does one month's work, not the
+    archive's.
+    """
+    import pandas as pd
+
+    directory = Path(out_dir) if out_dir else DEFAULT_EXPORT_DIR
+    directory.mkdir(parents=True, exist_ok=True)
+
+    with db._get_conn() as conn:
+        counts = conn.execute(
+            "SELECT substr(as_of, 1, 7) AS month, COUNT(*) AS rows"
+            " FROM option_marks GROUP BY month ORDER BY month"
+        ).fetchall()
+
+        written: list[Path] = []
+        for row in counts:
+            month, rows = row["month"], int(row["rows"])
+            path = directory / f"option_marks_{month}.parquet"
+            # A finished month whose row count already matches is identical by
+            # construction: (code, as_of) is the primary key, so the only way
+            # to change a month without changing its count is to overwrite a
+            # row in place -- which `record` does, but only for today.
+            if path.exists() and _parquet_rows(path) == rows:
+                continue
+            frame = pd.read_sql_query(
+                "SELECT * FROM option_marks WHERE substr(as_of, 1, 7) = ?"
+                " ORDER BY as_of, symbol, expiry, right, strike",
+                conn, params=(month,),
+            )
+            frame.to_parquet(path, index=False)
+            written.append(path)
+
+    return written
+
+
+def _parquet_rows(path: Path) -> int:
+    """Row count from the file's footer -- no need to read the data."""
+    try:
+        import pyarrow.parquet as pq
+
+        return pq.ParquetFile(path).metadata.num_rows
+    except Exception:
+        return -1

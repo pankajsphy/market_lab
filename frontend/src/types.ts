@@ -949,3 +949,42 @@ export interface PaperBook {
    *  the page would say so. */
   archive: { last_day: string | null; days_since_last: number | null; stale: boolean };
 }
+
+/** One stretch the chain archive does not cover.
+ *
+ * `definite` is the distinction that matters. A day nobody ran is
+ * indistinguishable from a market holiday without a trading calendar, which
+ * the backend does not have. A symbol missing on a day other symbols *were*
+ * recorded is unambiguous — and is the quieter failure, because the row count
+ * keeps rising while one ticker stops having a history. */
+export interface ArchiveGap {
+  first: string;
+  last: string;
+  weekdays: number;
+  definite: boolean;
+  symbol: string | null;
+}
+
+export interface ArchiveStatus {
+  rows: number;
+  symbols: number;
+  first_day: string | null;
+  last_day: string | null;
+  days_since_last: number | null;
+  stale: boolean;
+  gaps: ArchiveGap[];
+  dropped_symbols: string[];
+  detail: string;
+}
+
+export interface ArchiveJob {
+  status: "idle" | "running" | "done" | "failed";
+  as_of?: string;
+  rows?: number;
+  by_symbol?: Record<string, number>;
+  notes?: string[];
+  first_run?: boolean;
+  exported?: string[];
+  elapsed?: number;
+  error?: string;
+}

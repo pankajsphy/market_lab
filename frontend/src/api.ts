@@ -1,4 +1,6 @@
 import type {
+  ArchiveJob,
+  ArchiveStatus,
   BacktestCatalog,
   BacktestJob,
   BacktestRunRequest,
@@ -643,4 +645,22 @@ export function openPaperPosition(body: {
 export function deletePaperPosition(id: number): Promise<{ deleted: boolean }> {
   return fetch(`/api/options/sim/paper/${id}`, { method: "DELETE" }).then((res) =>
     unwrap<{ deleted: boolean }>(res, "Delete paper position"));
+}
+
+export function fetchArchiveStatus(): Promise<ArchiveStatus> {
+  return fetch("/api/options/sim/marks/status").then((res) =>
+    unwrap<ArchiveStatus>(res, "Chain archive status"));
+}
+
+export function startArchiveRefresh(): Promise<ArchiveJob> {
+  return fetch("/api/options/sim/marks/refresh", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{}",
+  }).then((res) => unwrap<ArchiveJob>(res, "Archive refresh"));
+}
+
+export function fetchArchiveJob(): Promise<ArchiveJob> {
+  return fetch("/api/options/sim/marks/refresh").then((res) =>
+    unwrap<ArchiveJob>(res, "Archive refresh"));
 }

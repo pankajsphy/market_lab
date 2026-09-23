@@ -244,3 +244,105 @@ def test_an_asx_symbol_cannot_be_paper_traded_either(paper):
 
     assert resp.status_code == 200
     assert resp.json()["covered"] is False
+
+
+# ------------------------------------------------------- the archive refresh
+def _finish(timeout: float = 60.0) -> None:
+    """Wait for the refresh thread rather than poll against a clock.
+
+    A two-second poll budget passed on its own and failed once inside the full
+    suite; the overrun was never explained, most likely thread scheduling
+    under load. Rather than widen the budget -- which would equally hide a
+    real hang -- the wait is made deterministic. The timeout here is a
+    backstop, not a schedule.
+    """
+    thread = sim._refresh_thread
+    assert thread is not None, "no refresh was started"
+    thread.join(timeout)
+    assert not thread.is_alive(), f"refresh did not finish within {timeout}s"
+
+
+@pytest.fixture
+def archive(tmp_path, monkeypatch):
+    """An empty archive the refresh route will write into."""
+    from market_lab.options.marks_db import OptionMarksDB
+
+    db = OptionMarksDB(db_path=str(tmp_path / "marks.db"))
+    monkeypatch.setattr("market_lab.options.marks_db.OptionMarksDB",
+                        lambda *a, **k: db)
+    monkeypatch.setattr("market_lab.options.marks_db.DEFAULT_EXPORT_DIR",
+                        tmp_path / "export")
+    sim._refresh.clear()
+    sim._refresh.update(status="idle")
+    return db
+
+
+def test_the_refresh_job_reports_what_it_archived(archive, monkeypatch):
+    """The route and `scripts/refresh_option_marks.py` are two doors onto one
+    engine, so this checks the envelope, not the download."""
+    from market_lab.options.archive import RefreshResult
+
+    monkeypatch.setattr(
+        "market_lab.options.archive.refresh",
+        lambda *a, **k: RefreshResult(as_of="2026-09-23", rows=42,
+                                      by_symbol={"NFLX": 42}, notes=["a note"]),
+    )
+
+    assert client.post("/api/options/sim/marks/refresh", json={}).json()["status"] == "running"
+
+    _finish()
+    job = client.get("/api/options/sim/marks/refresh").json()
+
+    assert job["status"] == "done"
+    assert job["rows"] == 42 and job["by_symbol"] == {"NFLX": 42}
+    assert job["notes"] == ["a note"]
+
+
+def test_a_failed_download_does_not_take_the_api_process_with_it(archive, monkeypatch):
+    def explode(*a, **k):
+        raise RuntimeError("gateway is not running")
+
+    monkeypatch.setattr("market_lab.options.archive.refresh", explode)
+    client.post("/api/options/sim/marks/refresh", json={})
+
+    _finish()
+    job = client.get("/api/options/sim/marks/refresh").json()
+
+    assert job["status"] == "failed"
+    assert "gateway is not running" in job["error"]
+    # And the API is still answering.
+    assert client.get("/api/options/sim/marks/status").status_code == 200
+
+
+def test_two_refreshes_at_once_are_refused(archive, monkeypatch):
+    """A few dozen paced gateway calls against a shared limit; a second run
+    would only make both slower and risk the limiter refusing for the charts."""
+    monkeypatch.setitem(sim._refresh, "status", "running")
+
+    assert client.post("/api/options/sim/marks/refresh", json={}).status_code == 409
+
+
+def test_the_status_route_names_a_symbol_that_dropped_out(archive):
+    """The quiet failure: the run kept happening, the row count kept rising,
+    and one ticker stopped having a history."""
+    import datetime as dt
+
+    for day, symbols in (("2026-09-21", ("NFLX", "AAPL")), ("2026-09-22", ("NFLX",))):
+        for symbol in symbols:
+            archive.record([{
+                "code": f"US.{symbol}261002C100000", "symbol": symbol,
+                "expiry": "2026-10-02", "right": "C", "strike": 100.0,
+                "last_price": 1.1, "underlying_spot": 100.0,
+            }], as_of=dt.date.fromisoformat(day))
+
+    body = client.get("/api/options/sim/marks/status").json()
+
+    assert body["dropped_symbols"] == ["AAPL"]
+    assert any(g["definite"] and g["symbol"] == "AAPL" for g in body["gaps"])
+
+
+def test_an_empty_archive_says_what_to_run(archive):
+    body = client.get("/api/options/sim/marks/status").json()
+
+    assert body["rows"] == 0 and body["gaps"] == []
+    assert "refresh_option_marks.py" in body["detail"]

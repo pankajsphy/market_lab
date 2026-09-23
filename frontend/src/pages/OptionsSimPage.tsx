@@ -7,6 +7,7 @@ import {
   fetchOptionExpirations,
   fetchSimCatalog,
 } from "../api";
+import ArchiveHealth from "../components/ArchiveHealth";
 import PaperPositions from "../components/PaperPositions";
 import SymbolInput from "../components/SymbolInput";
 import Term from "../components/Term";
@@ -298,6 +299,8 @@ export default function OptionsSimPage() {
       )}
 
       <PaperPositions refreshKey={paperKey} />
+
+      <ArchiveHealth onRefreshed={() => setPaperKey((k) => k + 1)} />
 
       {rows.length > 0 && (
         <section className="options-section">

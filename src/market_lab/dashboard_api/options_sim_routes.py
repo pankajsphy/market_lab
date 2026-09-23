@@ -16,6 +16,9 @@ exists.
 from __future__ import annotations
 
 import logging
+import threading
+import time
+from typing import Any
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
@@ -288,15 +291,23 @@ def marks_status() -> dict:
     worst failure: nothing breaks, no error appears, and the gap is only
     discovered when someone goes looking for a history that was never
     recorded -- by which time it cannot be recovered.
+
+    The gap list distinguishes the two ways that happens. A day nobody ran is
+    indistinguishable from a market holiday without a trading calendar, which
+    this repo does not have. A symbol missing on a day other symbols *were*
+    recorded is unambiguous, and is the quieter failure -- the row count keeps
+    rising and one ticker stops having a history.
     """
     from market_lab.options.marks_db import OptionMarksDB
 
     try:
-        status = OptionMarksDB().status()
+        db = OptionMarksDB()
+        status, gaps = db.status(), db.gaps()
     except Exception as exc:
         logger.exception("option marks status failed")
         raise HTTPException(status_code=502, detail=f"archive unreadable: {exc}") from exc
 
+    dropped = [g for g in gaps if g.definite]
     return {
         "rows": status.rows,
         "symbols": status.symbols,
@@ -304,6 +315,12 @@ def marks_status() -> dict:
         "last_day": status.last_day,
         "days_since_last": status.days_since_last,
         "stale": status.stale,
+        "gaps": [
+            {"first": g.first, "last": g.last, "weekdays": g.weekdays,
+             "definite": g.definite, "symbol": g.symbol}
+            for g in gaps
+        ],
+        "dropped_symbols": sorted({g.symbol for g in dropped if g.symbol}),
         "detail": (
             "no marks recorded yet -- run scripts/refresh_option_marks.py"
             if status.rows == 0 else
@@ -311,6 +328,84 @@ def marks_status() -> dict:
             + (f", {status.days_since_last} days ago" if status.days_since_last else "")
         ),
     }
+
+
+# --------------------------------------------------------- the refresh job
+# One at a time, process-wide. The run is a few dozen paced gateway calls
+# against a shared rate limit; a second concurrent run would only make both
+# slower and risk the limiter refusing on behalf of the charts too. Same
+# daemon-thread shape as `screener_routes` -- FastAPI's BackgroundTasks runs
+# inside the worker after the response, which would hold a request worker for
+# the whole download.
+_refresh_lock = threading.Lock()
+_refresh: dict[str, Any] = {"status": "idle"}
+# Kept so a caller can wait for the run deterministically instead of polling
+# against a clock. The tests need that: a two-second poll budget passed alone
+# and failed once inside the full suite, and the cause was never pinned down
+# -- most likely just thread scheduling under load. Any budget picked to
+# survive that is also wide enough to hide a real hang, so the timing
+# dependence is removed rather than tuned.
+_refresh_thread: threading.Thread | None = None
+
+
+class RefreshRequest(BaseModel):
+    """Mirrors the flags on `scripts/refresh_option_marks.py`."""
+
+    symbols: list[str] | None = Field(None, max_length=25)
+    expiries: int | None = Field(None, ge=1, le=12)
+
+
+def _run_refresh(body: RefreshRequest) -> None:
+    from market_lab.options.archive import refresh
+    from market_lab.options.marks_db import OptionMarksDB, export_parquet
+
+    started = time.time()
+    try:
+        db = OptionMarksDB()
+        result = refresh(body.symbols, body.expiries, db=db)
+        # Exported in the same breath as the fetch, deliberately. The whole
+        # failure mode of this archive is someone forgetting to run something;
+        # a separate export step to remember would recreate it exactly. It
+        # rewrites only the current month, so it costs milliseconds.
+        exported = [p.name for p in export_parquet(db)]
+        _refresh.update(
+            status="done", elapsed=round(time.time() - started, 1),
+            exported=exported, **result.as_dict(),
+        )
+    except Exception as exc:   # a failed download must not kill the API process
+        logger.exception("option marks refresh failed")
+        _refresh.update(
+            status="failed", error=f"{type(exc).__name__}: {exc}"[:400],
+            elapsed=round(time.time() - started, 1),
+        )
+
+
+@router.post("/marks/refresh")
+def start_refresh(body: RefreshRequest) -> dict:
+    """Download today's chains and archive them. 409 if one is already going.
+
+    **The one write path in this package that touches the gateway**, and the
+    only reason it is exposed to a browser at all: the archive's value is a
+    function of calendar time, so the cost of a missed day is permanent and
+    the cost of a redundant click is nil -- the day's rows are keyed
+    `(code, as_of)` and simply overwrite.
+    """
+    with _refresh_lock:
+        if _refresh.get("status") == "running":
+            raise HTTPException(status_code=409, detail="An archive refresh is already running.")
+        global _refresh_thread
+        _refresh.clear()
+        _refresh.update(status="running", params=body.model_dump())
+        _refresh_thread = threading.Thread(target=_run_refresh, args=(body,), daemon=True)
+        _refresh_thread.start()
+    return dict(_refresh)
+
+
+@router.get("/marks/refresh")
+def refresh_job() -> dict:
+    """Current or most recent refresh. `status` is idle, running, done or
+    failed; `notes` carries whatever half-worked."""
+    return dict(_refresh)
 
 
 # ------------------------------------------------------------ paper trading
