@@ -17,6 +17,8 @@ from dataclasses import dataclass
 
 import pandas as pd
 
+from market_lab.portfolio.contracts import contract_multiplier
+
 # Below this many shares, a position is treated as fully closed -- guards
 # against float accumulation noise (e.g. selling "all" shares across a few
 # partial sells) leaving a position open with a dust amount of shares.
@@ -100,6 +102,10 @@ def replay_ticker(trades: list[Trade]) -> tuple[list[ReplayedTrade], PositionSta
         OversellError: a SELL's shares exceed what's held at that point.
     """
     ordered = _chronological(trades)
+    # 100 for an option, 1 for a share. Quantity x price is exposure only
+    # after this is applied; see `portfolio.contracts`. Constant per ticker,
+    # and `replay_ticker` is per ticker, so it is resolved once here.
+    multiplier = contract_multiplier(ordered[0].ticker) if ordered else 1
     shares = 0.0
     total_cost = 0.0
     avg_cost = 0.0
@@ -108,12 +114,16 @@ def replay_ticker(trades: list[Trade]) -> tuple[list[ReplayedTrade], PositionSta
 
     for t in ordered:
         if t.side == "BUY":
-            total_cost += t.shares * t.price + t.commission
+            total_cost += t.shares * t.price * multiplier + t.commission
             shares += t.shares
-            avg_cost = total_cost / shares if shares > _SHARE_EPSILON else 0.0
+            # Divided by the contract-adjusted quantity, so `avg_cost` stays
+            # in quote units -- the premium per underlying share, directly
+            # comparable to the `last_price` shown beside it. Commission is
+            # already money and is not multiplied.
+            avg_cost = total_cost / (shares * multiplier) if shares > _SHARE_EPSILON else 0.0
             replayed.append(ReplayedTrade(
                 trade=t, shares_after=shares, avg_cost_after=avg_cost,
-                total_value=t.shares * t.price + t.commission,
+                total_value=t.shares * t.price * multiplier + t.commission,
                 realized_gain=None, realized_gain_pct=None,
             ))
         else:
@@ -122,8 +132,8 @@ def replay_ticker(trades: list[Trade]) -> tuple[list[ReplayedTrade], PositionSta
                     f"Cannot sell {t.shares} shares of {t.ticker} on {t.trade_date}; "
                     f"only {shares} held at that point in the trade history"
                 )
-            cost_basis = avg_cost * t.shares
-            proceeds = t.shares * t.price - t.commission
+            cost_basis = avg_cost * t.shares * multiplier
+            proceeds = t.shares * t.price * multiplier - t.commission
             realized = proceeds - cost_basis
             realized_pct = (realized / cost_basis * 100) if cost_basis > _SHARE_EPSILON else 0.0
 
@@ -204,6 +214,6 @@ def compute_portfolio_value_series(
             price = series.asof(pd.Timestamp(as_of))
             if pd.isna(price):
                 continue
-            total += position.shares * float(price)
+            total += position.shares * float(price) * contract_multiplier(ticker)
         values.append(total)
     return pd.Series(values, index=pd.to_datetime(list(as_of_dates)))

@@ -1782,3 +1782,25 @@
 @media (prefers-reduced-motion: reduce) {
   .term::after { transition: none; }
 }
+
+/* Marks a holdings row as an option contract, where `shares` counts
+   contracts and the money columns carry a 100x the price columns do not. */
+.contract-tag {
+  margin-left: 6px;
+  padding: 1px 4px;
+  border: 1px solid rgba(128, 128, 128, 0.45);
+  border-radius: 3px;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  vertical-align: middle;
+  color: color-mix(in srgb, CanvasText 70%, Canvas);
+}
+
+/* The currency a row of summary cards belongs to. Leads the row rather than
+   sitting in a card so the reader knows which dollar before reading any
+   figure -- the page shows two. */
+.summary-card.summary-currency .summary-value {
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}

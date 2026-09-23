@@ -185,9 +185,18 @@ export default function HoldingsTable({ holdings, onChanged }: Props) {
           <Fragment key={`${h.owner}-${h.ticker}`}>
             <tr className="holdings-row" onClick={() => toggle(h.ticker)}>
               <td>{expanded === h.ticker ? "▾" : "▸"}</td>
-              <td>{h.ticker}</td>
+              <td>
+                {h.ticker}
+                {h.contract && <span className="contract-tag" title={h.contract}>OPT</span>}
+              </td>
               <td>{h.status}</td>
-              <td>{h.shares}</td>
+              <td>
+                {h.shares}
+                {/* The price columns are per underlying share, the money
+                    columns are per contract; without this the row looks
+                    like an arithmetic error. */}
+                {h.multiplier > 1 && <span className="hint"> x{h.multiplier}</span>}
+              </td>
               <td>{fmt(h.last_price)}</td>
               <td>{fmt(h.avg_cost)}</td>
               <td>{fmt(h.total_cost)}</td>

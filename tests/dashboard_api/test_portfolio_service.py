@@ -80,10 +80,48 @@ def test_get_summary_aggregates_across_holdings(db, monkeypatch):
     )
 
     summary = service.get_summary(db)
-    assert summary["cash"] == 5000.0
-    assert summary["market_value"] == pytest.approx(1100.0)
-    assert summary["realized_gl_dollar"] == pytest.approx(50.0)  # MSFT sell
-    assert summary["unrealized_gl_dollar"] == pytest.approx(100.0)  # 1100 - 1000
+    # Both tickers are US, so one block -- and cash deposited before the
+    # currency column existed is AUD, so it lands in its own.
+    usd = next(b for b in summary["by_currency"] if b["currency"] == "USD")
+    assert usd["market_value"] == pytest.approx(1100.0)
+    assert usd["realized_gl_dollar"] == pytest.approx(50.0)  # MSFT sell
+    assert usd["unrealized_gl_dollar"] == pytest.approx(100.0)  # 1100 - 1000
+
+    aud = next(b for b in summary["by_currency"] if b["currency"] == "AUD")
+    assert aud["cash"] == 5000.0
+
+
+def test_the_summary_never_adds_two_currencies_together(db, monkeypatch):
+    """The bug this replaced: an ASX holding and a US one were summed into
+    one "$" figure -- A$49,554 plus US$88 reported as $49,643, which is a
+    balance in no currency at all.
+    """
+    db.insert_trade(ticker="CBA.AX", side="BUY", trade_date="2026-01-01", shares=10, price=100.0)
+    db.insert_trade(ticker="AAPL", side="BUY", trade_date="2026-01-01", shares=10, price=10.0)
+    monkeypatch.setattr(
+        service, "fetch_last_and_prev_close",
+        lambda tickers: {
+            "CBA.AX": LastAndPrevClose(last=100.0, prev_close=100.0),
+            "AAPL": LastAndPrevClose(last=10.0, prev_close=10.0),
+        },
+    )
+
+    blocks = {b["currency"]: b for b in service.get_summary(db)["by_currency"]}
+
+    assert blocks["AUD"]["market_value"] == pytest.approx(1000.0)
+    assert blocks["USD"]["market_value"] == pytest.approx(100.0)
+    # And nothing anywhere reports the 1100 those would make if added.
+    assert "market_value" not in service.get_summary(db)
+
+
+def test_a_holding_carries_the_currency_its_prices_are_in(db, monkeypatch):
+    db.insert_trade(ticker="CBA.AX", side="BUY", trade_date="2026-01-01", shares=10, price=100.0)
+    db.insert_trade(ticker="AAPL", side="BUY", trade_date="2026-01-01", shares=10, price=10.0)
+    monkeypatch.setattr(service, "fetch_last_and_prev_close", lambda tickers: {})
+
+    by_ticker = {h["ticker"]: h["currency"] for h in service.list_holdings(db)}
+
+    assert by_ticker == {"CBA.AX": "AUD", "AAPL": "USD"}
 
 
 def test_add_transaction_persists_and_returns_id(db):

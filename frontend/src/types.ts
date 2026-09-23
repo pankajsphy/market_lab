@@ -38,6 +38,16 @@ export interface Holding {
   ticker: string;
   status: HoldingStatus;
   shares: number;
+  // Underlying shares per unit of `shares`: 100 for an option contract, 1
+  // for equity. What makes 2 at 0.53 cost $106 rather than $1.06 -- the
+  // money columns already have it applied; this is here so the row can say
+  // so. `contract` is a readable expiry/strike/right, null for equity.
+  multiplier: number;
+  contract: string | null;
+  // Derived from the ticker: ".AX" is AUD, everything else USD. Every money
+  // field on this row is in it, and rows of different currencies are never
+  // added together.
+  currency: string;
   last_price: number | null;
   avg_cost: number | null;
   total_cost: number | null;
@@ -50,7 +60,11 @@ export interface Holding {
   realized_gain: number;
 }
 
-export interface PortfolioSummary {
+// Totals for one currency. There is deliberately no combined figure: an
+// ASX holding and a US one are different money, and the old single "$"
+// total added A$49,554 to US$88 and reported $49,643.
+export interface CurrencySummary {
+  currency: string;
   market_value: number;
   cash: number;
   day_change_dollar: number;
@@ -59,6 +73,10 @@ export interface PortfolioSummary {
   unrealized_gl_pct: number;
   realized_gl_dollar: number;
   div_income: number;
+}
+
+export interface PortfolioSummary {
+  by_currency: CurrencySummary[];
 }
 
 export type TradeSide = "BUY" | "SELL";

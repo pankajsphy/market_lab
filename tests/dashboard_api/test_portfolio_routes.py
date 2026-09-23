@@ -33,9 +33,10 @@ def test_holdings_empty(client):
 def test_summary_empty(client):
     resp = client.get("/api/portfolio/summary")
     assert resp.status_code == 200
-    body = resp.json()
-    assert body["market_value"] == 0
-    assert body["cash"] == 0.0
+    # Nothing held and no cash means no currency has anything to report,
+    # so there are no blocks -- rather than a zero in a currency that was
+    # never chosen.
+    assert resp.json() == {"by_currency": []}
 
 
 def test_performance_returns_plotly_figure(client):
@@ -132,15 +133,23 @@ def test_cash_full_crud_roundtrip(client):
     cash_id = post_resp.json()["id"]
 
     summary = client.get("/api/portfolio/summary").json()
-    assert summary["cash"] == 1000.0
+    # Cash with no currency recorded is AUD -- see the db migration.
+    aud = next(b for b in summary["by_currency"] if b["currency"] == "AUD")
+    assert aud["cash"] == 1000.0
 
     put_resp = client.put(f"/api/portfolio/cash/{cash_id}", json={"amount": 2000.0})
     assert put_resp.status_code == 200
-    assert client.get("/api/portfolio/summary").json()["cash"] == 2000.0
+    def _aud_cash() -> float:
+        # Absent once the last row is deleted: a currency with nothing in it
+        # gets no block at all, which reads the same as a zero balance.
+        blocks = client.get("/api/portfolio/summary").json()["by_currency"]
+        return next((b["cash"] for b in blocks if b["currency"] == "AUD"), 0.0)
+
+    assert _aud_cash() == 2000.0
 
     delete_resp = client.delete(f"/api/portfolio/cash/{cash_id}")
     assert delete_resp.status_code == 200
-    assert client.get("/api/portfolio/summary").json()["cash"] == 0.0
+    assert _aud_cash() == 0.0
 
 
 def test_cash_post_bad_type_returns_400(client):
@@ -200,7 +209,9 @@ def test_summary_cash_stays_the_household_total(client):
         json={"owner": "Shivani", "type": "DEPOSIT", "txn_date": "2026-01-02", "amount": 250.0},
     )
 
-    assert client.get("/api/portfolio/summary").json()["cash"] == 350.0
+    blocks = client.get("/api/portfolio/summary").json()["by_currency"]
+    aud = next(b for b in blocks if b["currency"] == "AUD")
+    assert aud["cash"] == 350.0
 
 
 # ---------------------------------------------------------------------------
