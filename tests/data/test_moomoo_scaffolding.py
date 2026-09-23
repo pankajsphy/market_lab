@@ -242,3 +242,85 @@ def test_a_snapshot_of_many_contracts_is_batched():
 
     assert len(seen) > 1
     assert max(seen) <= 200
+
+
+# ---------------------------------------------------------------- calendars
+class _CalCtx:
+    """Counts calls so the window cache can be asserted on."""
+
+    def __init__(self, rows):
+        self.rows = rows
+        self.calls = []
+
+    def get_earnings_calendar(self, market, begin_date, end_date):
+        self.calls.append(begin_date)
+        return 0, pd.DataFrame([r for r in self.rows if begin_date <= r["earnings_date"] <= end_date])
+
+
+def _row(security, date, pub="AFTER"):
+    return {"security": security, "name": security, "earnings_date": date,
+            "pub_type": pub, "period_text": "2026Q3", "eps_predict": 0.82}
+
+
+def test_one_window_fetch_serves_every_symbol_in_it():
+    """The inversion this module exists for: the calendar is capped at seven
+    days but returns every company in them, so asking per window once beats
+    asking per symbol many times."""
+    import datetime as dt
+
+    from market_lab.data import moomoo_calendars as cal
+
+    cal.clear_cache()
+    start = dt.date(2026, 1, 5)          # a past window, so it caches
+    ctx = _CalCtx([_row("US.AAA", "2026-01-06"), _row("US.BBB", "2026-01-07")])
+
+    a = cal.next_earnings(ctx, "US", "US.AAA", from_date=start)
+    b = cal.next_earnings(ctx, "US", "US.BBB", from_date=start)
+
+    assert a["date"] == "2026-01-06" and b["date"] == "2026-01-07"
+    assert len(ctx.calls) == 1, "the second symbol must come from the cached window"
+
+
+def test_pub_type_is_carried_because_it_decides_which_bar_reacts():
+    """BEFORE the open moves that morning's candle, AFTER the close the next
+    one -- one session of exposure versus two."""
+    import datetime as dt
+
+    from market_lab.data import moomoo_calendars as cal
+
+    cal.clear_cache()
+    ctx = _CalCtx([_row("US.AAA", "2026-01-06", pub="BEFORE")])
+
+    found = cal.next_earnings(ctx, "US", "US.AAA", from_date=dt.date(2026, 1, 5))
+
+    assert found["pub_type"] == "BEFORE"
+    assert found["days_away"] == 1
+
+
+def test_a_symbol_with_no_scheduled_report_returns_none():
+    """Absent is an ordinary answer -- most names have no date set beyond the
+    current quarter."""
+    import datetime as dt
+
+    from market_lab.data import moomoo_calendars as cal
+
+    cal.clear_cache()
+    ctx = _CalCtx([_row("US.AAA", "2026-01-06")])
+
+    assert cal.next_earnings(ctx, "US", "US.ZZZ", from_date=dt.date(2026, 1, 5)) is None
+
+
+def test_the_search_walks_forward_a_window_at_a_time():
+    """A report six weeks out should still be found, and cost one call per
+    window it crossed rather than one per day."""
+    import datetime as dt
+
+    from market_lab.data import moomoo_calendars as cal
+
+    cal.clear_cache()
+    ctx = _CalCtx([_row("US.AAA", "2026-02-10")])
+
+    found = cal.next_earnings(ctx, "US", "US.AAA", from_date=dt.date(2026, 1, 5))
+
+    assert found["date"] == "2026-02-10"
+    assert 4 <= len(ctx.calls) <= 6

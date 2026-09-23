@@ -108,6 +108,7 @@ function Positions() {
               <th><Term hint="How fast delta itself changes as the underlying moves. High gamma means the position's direction flips quickly near the strike.">Gamma</Term></th>
               <th><Term hint="Dollars lost per day to time decay for this position, at the current rate.">Theta/day</Term></th>
               <th><Term hint="Calendar days until expiry.">DTE</Term></th>
+              <th><Term hint="Whether the next earnings report lands before this contract expires. An option that expires first never sees the move it is partly priced in anticipation of.">Earnings</Term></th>
             </tr>
           </thead>
           <tbody>
@@ -126,6 +127,20 @@ function Positions() {
                 <td>{num(r.option_gamma, 4)}</td>
                 <td className={tone(r.theta_per_day)}>{signed(r.theta_per_day, 2)}</td>
                 <td>{r.option_expiry_date_distance ?? "--"}</td>
+                <td>
+                  {r.earnings ? (
+                    <>
+                      {r.earnings.date}
+                      <span className={r.earnings_before_expiry ? "" : "hint"}>
+                        {r.earnings_before_expiry
+                          ? ` · before expiry${r.earnings.pub_type === "AFTER" ? " (after close)" : ""}`
+                          : " · after this expires"}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="hint">none scheduled</span>
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -159,6 +174,19 @@ function Volatility({ symbol }: { symbol: string }) {
   return (
     <section className="options-section">
       <span className="panel-title">{symbol} volatility</span>
+      {data.earnings && (
+        <p className="hint">
+          Next report {data.earnings.date}
+          {data.earnings.days_away !== null && ` — ${data.earnings.days_away} days away`}
+          {data.earnings.pub_type === "AFTER"
+            ? ", after the close (the following session reacts)"
+            : data.earnings.pub_type === "BEFORE"
+              ? ", before the open (that morning reacts)"
+              : ""}
+          . Implied volatility is usually bid into a report and falls after it,
+          so a high IV rank this close to one is often the event, not a view.
+        </p>
+      )}
       <div className="metric-grid">
         <Metric label="IV" value={`${num(data.iv, 1)}%`}
                 hint="Implied volatility: the annualised move the option market is charging for." />
