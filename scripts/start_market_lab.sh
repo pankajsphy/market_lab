@@ -156,6 +156,25 @@ else
   echo "  mcp       not found at $MCP_DIR -- skipping"
 fi
 
+# The option chain archive. Topped up in the background and only when it has
+# fallen behind: eight rate-limited chain calls is too slow to block a launch
+# on, and pointless to repeat several times a day.
+#
+# An option price not recorded on the day cannot be fetched later at any
+# price, so a gap here is permanent. That is why the state is printed on every
+# start even when nothing needs doing -- a silent stop is the failure mode.
+if port_open $OPEND_PORT; then
+  marks_summary=$(cd "$ROOT" && uv run python scripts/refresh_option_marks.py --status 2>/dev/null)
+  if [[ $? -ne 0 ]]; then
+    echo "  marks     ${marks_summary:-archive unreadable} -- topping up in the background"
+    ( cd "$ROOT" && detach uv run python scripts/refresh_option_marks.py
+    ) > "$LOG_DIR/option_marks.log" 2>&1 < /dev/null &
+    disown
+  else
+    echo "  marks     $marks_summary"
+  fi
+fi
+
 echo
 echo "market_lab:  http://localhost:$WEB_PORT"
 echo "api docs:    http://localhost:$API_PORT/docs"
