@@ -14,6 +14,7 @@ import type {
   OptionVolatility,
   UnusualOptionEvent,
 } from "../types";
+import { useDebounced } from "../useDebounced";
 import { useDocumentTitle } from "../useDocumentTitle";
 
 // Options, in four views ordered by how often each decides anything.
@@ -393,7 +394,10 @@ function Unusual() {
 
 export default function OptionsPage() {
   const [ticker, setTicker] = useState("");
-  const symbol = ticker.trim().toUpperCase();
+  // Debounced, so typing "NFLX" asks about NFLX rather than about N, NF, NFL
+  // and NFLX in turn -- three of those are not symbols, and each one costs a
+  // round trip and flashes an error banner as the next letter lands.
+  const symbol = useDebounced(ticker.trim().toUpperCase(), 400);
   useDocumentTitle(symbol ? `${symbol} options` : "Options");
 
   return (
