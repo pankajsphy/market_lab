@@ -285,7 +285,7 @@ def value_at(position: Position, prices, *, t: float, r: float = 0.04,
     `iv_shift` moves every leg's vol by that many points, so the assumption
     can be poked rather than merely disclosed.
     """
-    from market_lab.options.pricing import price as bs_price
+    from market_lab.options.binomial import option_price
 
     grid = np.asarray(prices, dtype=float)
     value = np.zeros_like(grid)
@@ -298,9 +298,12 @@ def value_at(position: Position, prices, *, t: float, r: float = 0.04,
         sigma = (leg.iv or 0.0) + iv_shift
         if sigma <= 0:
             return None
-        value += size * np.array([
-            bs_price(float(s), leg.contract.strike, t, r, q, sigma, leg.contract.right)
-            for s in grid
-        ])
+        # Black-Scholes for calls; for puts, plus the early-exercise premium
+        # these contracts are American and carry. Against the vendor's own
+        # quotes the uncorrected price was 45 cents light on a deep in-the-
+        # money put and exact on every call, which is what that correction is.
+        value += size * option_price(
+            grid, leg.contract.strike, t, r, q, sigma, leg.contract.right
+        )
 
     return [float(v) for v in value - position.net_cost]

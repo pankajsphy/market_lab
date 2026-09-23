@@ -5,13 +5,16 @@
 because scipy is importable in this project only as a transitive dependency
 of scikit-learn and is not declared, making any use of it a latent break.
 
-**European, and that is a real limitation rather than a footnote.** US equity
-options are American. The difference is nil for calls on non-dividend payers
-(early exercise is never optimal), small for out-of-the-money puts, and
-material for deep in-the-money puts, where the early-exercise premium is
-essentially interest on the strike. Callers state the model on screen; the
-size of the error is measured against the vendor's own Greeks rather than
-assumed.
+**European -- which is the whole answer for calls and only part of it for
+puts.** US equity options are American. Early exercise is never optimal for a
+call on a non-dividend payer, so what is here is exact for those and is what
+the vendor comparison found. For puts it is short by the early-exercise
+premium, essentially interest on the strike: 45 cents on a deep in-the-money
+NFLX contract, measured, not assumed. `binomial.option_price` is the pricer
+callers should reach for -- it is this function plus that premium where one is
+owed. This one stays European deliberately, because the premium is computed by
+differencing a tree against *itself* and the closed form is the reference the
+tree is held to.
 
 **Conventions, matching what the chain table already renders** (see the
 package docstring, which fixes them once):

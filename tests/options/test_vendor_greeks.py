@@ -20,7 +20,8 @@ from pathlib import Path
 
 import pytest
 
-from market_lab.options.pricing import greeks, implied_vol, years_to
+from market_lab.options.binomial import option_price
+from market_lab.options.pricing import greeks, implied_vol, price, years_to
 from market_lab.portfolio.contracts import parse_option_symbol
 
 FIXTURES = sorted((Path(__file__).resolve().parents[1] / "fixtures" / "options").glob("chain_*.json"))
@@ -127,3 +128,73 @@ def test_the_volatility_that_made_the_mid_is_recoverable(snapshot):
     total = recovered + unreachable
     assert total > 10, "fixture should carry enough quoted contracts to be meaningful"
     assert recovered / total > 0.8
+
+
+# ------------------------------------------- the American correction, measured
+def _quoted_puts(snapshot: dict, *, deep: bool):
+    """Put rows with a real two-sided quote, optionally only the deep ITM ones."""
+    for row in snapshot["contracts"]:
+        contract = parse_option_symbol(str(row["code"]).split(".", 1)[-1])
+        iv = float(row.get("option_implied_volatility") or 0.0) / 100.0
+        bid, ask = row.get("bid_price"), row.get("ask_price")
+        if contract.right != "P" or iv <= 0 or not (bid and ask):
+            continue
+        if deep and (contract.strike - snapshot["spot"]) / snapshot["spot"] <= 0.10:
+            continue
+        yield contract, iv, (bid + ask) / 2.0
+
+
+def test_the_american_correction_shrinks_the_gap_on_the_vendors_own_puts(snapshot):
+    """The acceptance test for `binomial`, against recorded quotes.
+
+    The fixture is nine days from expiry, where the early-exercise premium is
+    at its smallest -- so this is the *weakest* case for the correction, which
+    is what makes it a fair test rather than a flattering one. Even here it
+    cuts the deep in-the-money put error several-fold. The live book that
+    motivated the module was a month further out and showed 45 cents; the
+    premium grows with time to expiry, so a short-dated fixture cannot
+    reproduce that figure and is not expected to.
+    """
+    as_of = dt.date.fromisoformat(snapshot["as_of"])
+    european_err, corrected_err = [], []
+
+    for contract, iv, mid in _quoted_puts(snapshot, deep=True):
+        args = (snapshot["spot"], contract.strike,
+                years_to(contract.expiry, as_of=as_of), VENDOR_RATE, 0.0, iv, "P")
+        european_err.append(abs(price(*args) - mid))
+        corrected_err.append(abs(option_price(*args) - mid))
+
+    if not european_err:
+        pytest.skip("this fixture has no deep in-the-money puts")
+    assert statistics.median(corrected_err) < statistics.median(european_err) / 2
+
+
+def test_the_correction_only_ever_moves_a_put_price_up(snapshot):
+    """It is a premium for a right the holder gains, so it cannot be
+    negative. A sign error here would show as the correction making the fit
+    worse rather than better, which is easy to miss in a median."""
+    as_of = dt.date.fromisoformat(snapshot["as_of"])
+
+    for contract, iv, _ in _quoted_puts(snapshot, deep=False):
+        args = (snapshot["spot"], contract.strike,
+                years_to(contract.expiry, as_of=as_of), VENDOR_RATE, 0.0, iv, "P")
+        assert option_price(*args) >= price(*args)
+
+
+def test_the_correction_leaves_every_call_bit_identical(snapshot):
+    """Not merely close: calls take the closed-form branch and never reach the
+    tree, so any difference at all would mean the gate had drifted."""
+    as_of = dt.date.fromisoformat(snapshot["as_of"])
+    checked = 0
+
+    for row in snapshot["contracts"]:
+        contract = parse_option_symbol(str(row["code"]).split(".", 1)[-1])
+        iv = float(row.get("option_implied_volatility") or 0.0) / 100.0
+        if contract.right != "C" or iv <= 0:
+            continue
+        args = (snapshot["spot"], contract.strike,
+                years_to(contract.expiry, as_of=as_of), VENDOR_RATE, 0.0, iv, "C")
+        assert option_price(*args) == price(*args)
+        checked += 1
+
+    assert checked > 10
