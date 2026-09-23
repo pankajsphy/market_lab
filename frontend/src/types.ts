@@ -846,3 +846,50 @@ export interface UnusualOptionEvent {
   sentiment: string | null;
   underlying_price: number | null;
 }
+
+// ---------------------------------------------------------- options simulator
+export interface SimLeg {
+  code: string;
+  describes: string;
+  quantity: number;
+  price: number;
+  /** Which of bid/ask/last/mid the price came from. `mid` values a position;
+   *  `ask`/`bid` is what opening it would actually cost. */
+  price_basis: string;
+  cost: number;
+  bid: number | null;
+  ask: number | null;
+  iv: number | null;
+  delta: number | null;
+}
+
+export interface SimEvaluation {
+  symbol: string;
+  covered: boolean;
+  listed?: boolean;
+  detail?: string;
+  spot?: number | null;
+  expiry?: string | null;
+  /** Negative for a credit -- you were paid to open it. */
+  net_cost?: number;
+  prices?: number[];
+  expiry_pnl?: number[];
+  breakevens?: number[];
+  /** null means unbounded, not zero -- a long call has no maximum gain, and
+   *  quoting one would be an artefact of where the chart stopped. */
+  max_gain?: number | null;
+  max_loss?: number | null;
+  unbounded_up?: boolean;
+  unbounded_down?: boolean;
+  greeks?: Record<string, number | string[]>;
+  legs?: SimLeg[];
+  warnings?: string[];
+  assumptions?: Record<string, string>;
+}
+
+export interface SimCatalog {
+  strategies: { id: string; name: string; legs: Record<string, unknown>[] }[];
+  price_bases: string[];
+  max_legs: number;
+  notes: Record<string, string>;
+}

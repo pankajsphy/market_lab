@@ -406,6 +406,7 @@ export default function OptionsPage() {
 
       <div className="options-head">
         <SymbolInput value={ticker} onChange={setTicker} placeholder="Symbol (e.g. NFLX)" />
+        <a className="hint" href="/options/sim">Position simulator →</a>
         {!symbol && (
           <span className="hint">
             US and HK only — this account’s gateway has no AU options feed
