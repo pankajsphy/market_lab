@@ -66,6 +66,13 @@ class EvaluateRequest(BaseModel):
     expiry: str
     legs: list[LegRequest] = Field(..., min_length=1, max_length=_MAX_LEGS)
     price_basis: str = "mid"
+    # Days from now for the "what is it worth before expiry" curve. Defaults
+    # to halfway to expiry, which is where the difference between the two
+    # curves is most visible.
+    target_days: int | None = None
+    # Move every leg's implied vol by this many points, so the assumption can
+    # be poked rather than merely disclosed.
+    iv_shift: float = 0.0
 
 
 def _quote():
@@ -156,10 +163,67 @@ def evaluate(req: EvaluateRequest) -> dict:
         # A refusal with a reason -- e.g. a position spanning two expiries.
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    # Value before expiry, and what the market's pricing implies about the
+    # outcome. Both need a model, unlike everything above them.
+    import datetime as dt
+
+    from market_lab.options.market import default_assumptions
+    from market_lab.options.payoff import value_at
+    from market_lab.options.probability import outlook
+    from market_lab.options.pricing import years_to
+
+    expiry_date = dt.date.fromisoformat(req.expiry)
+    days_left = max((expiry_date - dt.date.today()).days, 0)
+    target_days = req.target_days if req.target_days is not None else days_left // 2
+    target_days = min(max(target_days, 0), days_left)
+
+    assumptions = default_assumptions(iv_shift=req.iv_shift / 100.0)
+    t_to_expiry = years_to(expiry_date)
+    t_remaining = max(days_left - target_days, 0) / 365.0
+
+    target_curve = value_at(
+        position, result.prices, t=t_remaining,
+        r=assumptions.rate, q=assumptions.dividend_yield,
+        iv_shift=assumptions.iv_shift,
+    ) if t_remaining > 0 else None
+
+    warnings = list(result.warnings)
+    if target_curve is None and t_remaining > 0:
+        warnings.append(
+            "no value-before-expiry curve: a leg has no usable implied "
+            "volatility, and borrowing the chain's average for the one "
+            "contract nobody will quote would invent a price. The expiry "
+            "curve above is unaffected -- it needs no volatility at all"
+        )
+
+    chances = None
+    scenario_vol = next((leg.iv for leg in position.legs if leg.iv), None)
+    if scenario_vol and spot and t_to_expiry > 0:
+        alternatives = _alternative_vols(symbol)
+        view = outlook(
+            position, spot=spot, sigma=scenario_vol + assumptions.iv_shift,
+            t=t_to_expiry, r=assumptions.rate, q=assumptions.dividend_yield,
+            sigma_source="the nearest leg's own implied vol",
+            alternatives=alternatives,
+        )
+        chances = {
+            "chance_of_profit": view.chance_of_profit,
+            "expected_pnl": view.expected_pnl,
+            "sigma": view.sigma,
+            "sigma_source": view.sigma_source,
+            "measure": view.measure,
+            # Reported with the spread, because the answer moves a lot with
+            # the vol chosen and one figure to two decimals hides that.
+            "alternatives": view.alternatives,
+        }
+
     return {
         "symbol": symbol,
         "covered": True,
         "listed": True,
+        "target_days": target_days,
+        "target_pnl": target_curve,
+        "outlook": chances,
         "spot": result.spot,
         "expiry": result.expiry,
         "net_cost": result.net_cost,
@@ -177,18 +241,43 @@ def evaluate(req: EvaluateRequest) -> dict:
              "bid": leg.bid, "ask": leg.ask, "iv": leg.iv, "delta": leg.delta}
             for leg in position.legs
         ],
-        "warnings": result.warnings,
-        # Stated on every response, because the absence of a model is the most
-        # important thing about this number.
+        "warnings": warnings,
+        # Stated on every response and rendered as a strip, not a tooltip:
+        # the expiry curve is exact arithmetic, and everything else here
+        # rests on choices that move the answer.
         "assumptions": {
-            "model": "none -- payoff at expiry is exact arithmetic",
             "price_basis": req.price_basis,
-            "note": (
-                "this is value at expiry only; what the position is worth "
-                "before then needs a pricing model and is not shown yet"
-            ),
+            "expiry_curve": "exact arithmetic -- no model, no volatility",
+            **assumptions.as_dict(),
         },
     }
+
+
+def _alternative_vols(symbol: str) -> dict[str, float]:
+    """Other defensible volatilities for the same underlying.
+
+    Implied, 30-day realised and one-year realised routinely disagree by ten
+    points on the same name, which can move a chance of profit by fifteen.
+    All three already arrive in one call, so showing the spread costs
+    nothing and quoting a single number would hide it.
+    """
+    from market_lab.data.moomoo_options import underlying_overview
+
+    from .shorts_routes import _gateway_code
+
+    try:
+        overview = underlying_overview(_quote(), _gateway_code(symbol))
+    except Exception:
+        logger.exception("alternative vols unavailable for %s", symbol)
+        return {}
+
+    out = {}
+    for label, key in (("chain implied", "iv"), ("realised 30d", "hv_30d"),
+                       ("realised 1y", "hv_365d")):
+        value = overview.get(key)
+        if value:
+            out[label] = float(value) / 100.0
+    return out
 
 
 @router.get("/marks/status")

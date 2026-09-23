@@ -264,3 +264,43 @@ def profile(position: Position) -> PayoffProfile:
         expiry=expiry.isoformat() if expiry else None,
         warnings=warnings,
     )
+
+
+def value_at(position: Position, prices, *, t: float, r: float = 0.04,
+             q: float = 0.0, iv_shift: float = 0.0) -> list[float] | None:
+    """Profit or loss at a date *before* expiry, at each price.
+
+    Unlike `expiry_payoff` this needs a model, and it needs a volatility per
+    leg. **Per-leg implied vol, held constant** -- the skew across strikes is
+    what gives a spread its character, and flattening it to one chain-level
+    number would make a vertical disagree with the market's own valuation of
+    the same vertical.
+
+    Returns **None** when any option leg has no usable volatility. An
+    untraded strike reports a vendor IV of zero, and inheriting the chain's
+    average for it would silently invent a price for the one contract nobody
+    is willing to quote. The expiry curve is still exact in that case, which
+    is why the caller keeps it and drops only this.
+
+    `iv_shift` moves every leg's vol by that many points, so the assumption
+    can be poked rather than merely disclosed.
+    """
+    from market_lab.options.pricing import price as bs_price
+
+    grid = np.asarray(prices, dtype=float)
+    value = np.zeros_like(grid)
+
+    for leg in position.legs:
+        size = leg.quantity * leg.multiplier
+        if leg.contract is None:
+            value += size * grid
+            continue
+        sigma = (leg.iv or 0.0) + iv_shift
+        if sigma <= 0:
+            return None
+        value += size * np.array([
+            bs_price(float(s), leg.contract.strike, t, r, q, sigma, leg.contract.right)
+            for s in grid
+        ])
+
+    return [float(v) for v in value - position.net_cost]

@@ -116,11 +116,20 @@ export default function OptionsSimPage() {
 
   const traces = useMemo(() => {
     if (!result?.prices || !result.expiry_pnl) return [];
-    return [{
+    const out = [{
       x: result.prices, y: result.expiry_pnl, type: "scatter" as const,
-      mode: "lines" as const, name: "P&L at expiry",
+      mode: "lines" as const, name: "at expiry",
       line: { color: "#2962ff", width: 2 },
     }];
+    // The before-expiry curve is absent, not zero, when a leg has no vol.
+    if (result.target_pnl) {
+      out.push({
+        x: result.prices, y: result.target_pnl, type: "scatter" as const,
+        mode: "lines" as const, name: `in ${result.target_days}d`,
+        line: { color: "#b8860b", width: 1.5, dash: "dot" } as never,
+      });
+    }
+    return out;
   }, [result]);
 
   const shapes = useMemo(() => {
@@ -214,15 +223,55 @@ export default function OptionsSimPage() {
               autosize: true, height: 420, margin: { l: 56, r: 24, t: 16, b: 40 },
               xaxis: { title: { text: `${symbol} at expiry ${result.expiry}` } },
               yaxis: { title: { text: "profit / loss" } },
-              shapes: shapes as never, showlegend: false,
+              shapes: shapes as never, showlegend: true,
+              legend: { orientation: "h", y: -0.18 },
               paper_bgcolor: "transparent", plot_bgcolor: "transparent",
             }}
             config={{ displayModeBar: false, responsive: true }}
             style={{ width: "100%" }}
           />
           <p className="hint">
-            Gold line is spot, dashed green the breakeven. {result.assumptions?.note}
+            Solid line is P&amp;L at expiry; dotted is what it would be worth
+            {result.target_days ? ` in ${result.target_days} days` : " earlier"}.
+            Vertical gold is spot, dashed green the breakeven.
           </p>
+
+          {result.outlook && (
+            <div className="sim-outlook">
+              <div>
+                <Term hint="Under the risk-neutral measure — what the market's own pricing implies about the outcome. This is NOT a forecast: under this measure a stock's expected return is the risk-free rate, which nobody believes as a prediction. It is the measure options are priced under, which makes it right for asking what a price implies and wrong for asking what will happen.">
+                  Market-implied chance of profit
+                </Term>
+                <strong> {(result.outlook.chance_of_profit * 100).toFixed(1)}%</strong>
+                <span className="hint"> at {(result.outlook.sigma * 100).toFixed(1)}% vol ({result.outlook.sigma_source})</span>
+              </div>
+              <div className="hint">
+                {/* The spread, not just the number: implied and realised vol
+                    disagree by enough to move this several points, and one
+                    figure to two decimals hides that. */}
+                Under other defensible volatilities:{" "}
+                {Object.entries(result.outlook.alternatives)
+                  .map(([k, v]) => `${k} ${(v * 100).toFixed(1)}%`)
+                  .join(" · ")}
+                . The spread is the honest answer — pick a different vol and
+                the number moves.
+              </div>
+              <div className="hint">
+                Expected P&amp;L {money(result.outlook.expected_pnl)} under the same measure.
+              </div>
+            </div>
+          )}
+
+          {result.assumptions && (
+            <div className="sim-assumptions">
+              <strong>Assumptions</strong>
+              <span>rate {((result.assumptions.rate as number) * 100).toFixed(2)}% — {result.assumptions.rate_source}</span>
+              <span>dividends — {result.assumptions.dividend_source}</span>
+              <span>volatility — {result.assumptions.volatility}</span>
+              <span>{result.assumptions.model}</span>
+              <span>Payoff at expiry itself is {result.assumptions.expiry_curve}.</span>
+            </div>
+          )}
           {(result.warnings ?? []).map((w) => (
             <p className="hint" key={w}>⚠ {w}</p>
           ))}
