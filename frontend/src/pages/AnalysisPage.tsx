@@ -330,7 +330,8 @@ export default function AnalysisPage() {
             )}
           </div>
           <WordCloud symbol={ticker.trim().toUpperCase() || null} />
-          {/* Renders nothing for a US ticker -- ASIC covers the ASX only. */}
+          {/* ASIC for ASX names, moomoo for US; renders nothing where
+              neither feed reaches. */}
           <ShortInterest symbol={ticker.trim().toUpperCase() || null} />
           {/* Renders nothing when no zone is live -- an invalidated count is
               not worth a panel. */}

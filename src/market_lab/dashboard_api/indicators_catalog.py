@@ -438,6 +438,24 @@ INDICATORS: list[dict] = [
         "description": "The high/low of the most recent fully completed calendar week.",
     },
     {
+        "id": "vwap_band_profile",
+        "label": "VWAP Band Profile & Candle Delta [BigBeluga]",
+        "category": CATEGORY_VOLUME_PROFILE,
+        "description": (
+            "Faithful port of BigBeluga's Session VWAP Profile & Candle Delta. An anchored VWAP "
+            "with +/-2 standard-deviation bands, plus a volume profile per anchor period whose "
+            "bins span the bands rather than the price range -- a bar closing outside them "
+            "contributes nothing. Each bin is labelled with how many bullish and bearish candles "
+            "closed in it. The anchor is the script's own auto timeframe, which targets ~200 "
+            "candles: seven months on daily bars, so a year of data draws two profiles. The "
+            "newest period's bins and POC still move as it fills. The triangle signals mark a "
+            "bar trading beyond a band and closing back inside; measured over 6,952 intraday "
+            "trades that reading is indistinguishable from the plain close-outside one "
+            "(49.0% vs 48.9% Wilson lower bound) and neither clears the 54.5% needed at 5bp -- "
+            "see docs/vwap_band_profile.md."
+        ),
+    },
+    {
         "id": "volume_profile",
         "label": "Volume Profile",
         "category": CATEGORY_VOLUME_PROFILE,

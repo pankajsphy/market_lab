@@ -38,6 +38,16 @@ export interface Holding {
   ticker: string;
   status: HoldingStatus;
   shares: number;
+  // Underlying shares per unit of `shares`: 100 for an option contract, 1
+  // for equity. What makes 2 at 0.53 cost $106 rather than $1.06 -- the
+  // money columns already have it applied; this is here so the row can say
+  // so. `contract` is a readable expiry/strike/right, null for equity.
+  multiplier: number;
+  contract: string | null;
+  // Derived from the ticker: ".AX" is AUD, everything else USD. Every money
+  // field on this row is in it, and rows of different currencies are never
+  // added together.
+  currency: string;
   last_price: number | null;
   avg_cost: number | null;
   total_cost: number | null;
@@ -50,7 +60,11 @@ export interface Holding {
   realized_gain: number;
 }
 
-export interface PortfolioSummary {
+// Totals for one currency. There is deliberately no combined figure: an
+// ASX holding and a US one are different money, and the old single "$"
+// total added A$49,554 to US$88 and reported $49,643.
+export interface CurrencySummary {
+  currency: string;
   market_value: number;
   cash: number;
   day_change_dollar: number;
@@ -59,6 +73,10 @@ export interface PortfolioSummary {
   unrealized_gl_pct: number;
   realized_gl_dollar: number;
   div_income: number;
+}
+
+export interface PortfolioSummary {
+  by_currency: CurrencySummary[];
 }
 
 export type TradeSide = "BUY" | "SELL";
@@ -482,6 +500,12 @@ export interface ReconcileEntry {
   // share -- a position with no purchase behind it -- so importing the sale
   // alone strands it and the import is refused.
   uncovered_shares?: number | null;
+  // The part of a partly-imported day still missing, and what it cost.
+  // Non-null only on a `differing` row where the broker holds more than the
+  // ledger; null when the ledger is the heavier side, since importing
+  // cannot fix a double entry.
+  remainder_shares: number | null;
+  remainder_price: number | null;
 }
 
 export interface Reconciliation {
@@ -507,9 +531,14 @@ export interface Reconciliation {
 
 export interface ShortInterest {
   symbol: string;
-  /** False for a US ticker: ASIC's feed is ASX-only. Not the same claim as
+  /** False when neither feed covers this market -- ASX goes to ASIC, US and
+   *  HK to moomoo, and nothing covers the rest. Not the same claim as
    *  "nobody is short". */
   covered: boolean;
+  /** Which regime produced this. The two are different instruments with
+   *  different lags and denominators, so the panel says which it is showing
+   *  rather than presenting one number as if there were only one kind. */
+  source?: "ASIC" | "moomoo";
   /** False when the product is absent from the latest report. Only products
    *  with a reported position appear, so this is "nothing reported", never
    *  "zero shorted". */
@@ -526,8 +555,21 @@ export interface ShortInterest {
   shares_on_issue?: number;
   /** 1 = most shorted product in that day's report. A level means nothing
    *  without it: 3% is top-15% on the ASX. */
+  /** ASIC only -- 1 = most shorted product in that day's report. A level
+   *  means nothing without it: 3% is top-15% on the ASX. The US feed has no
+   *  cross-market ranking, so this is absent there rather than faked. */
   rank?: number;
   reported_products?: number;
+  /** moomoo only. Short interest divided by average daily volume: how many
+   *  days of normal trading it would take the short side to buy back. */
+  days_to_cover?: number;
+  avg_daily_share_volume?: number;
+  /** moomoo only, and a *different measurement* from `percent` -- the share
+   *  of one day's exchange volume that printed short, typically 10-15%,
+   *  against `percent` which is the share of float held short. Never compare
+   *  or average the two. */
+  daily_short_percent?: number;
+  daily_short_date?: string;
   /** Percentage points, signed so that positive means shorts adding. */
   change_1w?: number | null;
   change_1m?: number | null;

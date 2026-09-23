@@ -58,9 +58,23 @@ export default function BrokerImport({ owner, onChanged }: Props) {
     });
   };
 
-  const missing = report?.broker_only ?? [];
+  // Two kinds of importable row, and leaving the second out was a real bug:
+  // a day the ledger has *nothing* for, and a day it has only *part* of.
+  // An import run mid-session records the fills that existed then, so a
+  // later order on the same date lands in `differing` rather than
+  // `broker_only`. That used to be a number on screen with no way to act on
+  // it -- Shivani's 4DX.AX sat 635 shares short of the broker that way.
+  const partial = (report?.differing ?? []).filter((e) => e.remainder_shares);
+  const missing = [...(report?.broker_only ?? []), ...partial];
   const uncovered = missing.filter((e) => e.uncovered_shares);
   const selected = missing.filter((e) => chosen.has(key(e)));
+
+  // What a given row would actually write: the whole broker side for a day
+  // the ledger never saw, only the shortfall for one it half saw.
+  const importable = (e: ReconcileEntry) => ({
+    shares: e.remainder_shares ?? e.broker_shares ?? 0,
+    price: e.remainder_shares ? (e.remainder_price ?? 0) : (e.broker_avg_price ?? 0),
+  });
 
   const doImport = async () => {
     setBusy(true);
@@ -70,12 +84,13 @@ export default function BrokerImport({ owner, onChanged }: Props) {
         ticker: e.ticker,
         trade_date: e.date,
         side: e.side,
-        shares: e.broker_shares ?? 0,
-        price: e.broker_avg_price ?? 0,
+        ...importable(e),
         // Left at zero on purpose -- the broker's deal rows carry no fee, and
         // a plausible commission nobody checks is worse than a visible zero.
         commission: 0,
-        note: `imported from ${e.broker_fills} broker fill(s)`,
+        note: e.remainder_shares
+          ? `the ${e.remainder_shares} shares of ${e.date} the earlier import missed`
+          : `imported from ${e.broker_fills} broker fill(s)`,
       }));
       const result = await importFromBroker(owner, rows);
       setDone(`Imported ${result.imported} trade(s). Commission is 0 on each — edit if there was brokerage.`);
@@ -94,7 +109,7 @@ export default function BrokerImport({ owner, onChanged }: Props) {
       <summary>
         <span className="panel-title">Import from broker</span>
         <span className="panel-count">
-          {report ? `${missing.length} not in the ledger` : "not checked"}
+          {report ? `${missing.length} to import` : "not checked"}
         </span>
       </summary>
 
@@ -169,8 +184,10 @@ export default function BrokerImport({ owner, onChanged }: Props) {
                     <td>{entry.ticker}</td>
                     <td>{entry.date}</td>
                     <td>{entry.side}</td>
-                    <td>{fmt(entry.broker_shares, 0)}</td>
-                    <td>{fmt(entry.broker_avg_price, 4)}</td>
+                    {/* What this row would write, which for a partly-imported
+                        day is the shortfall -- not the broker's whole day. */}
+                    <td>{fmt(importable(entry).shares, 0)}</td>
+                    <td>{fmt(importable(entry).price, 4)}</td>
                     {/* One ledger line per order, so several fills collapse
                         into one row -- worth showing, since the average price
                         is exactly that. */}
@@ -179,7 +196,9 @@ export default function BrokerImport({ owner, onChanged }: Props) {
                         for certain, and a row it is wrong about must still be
                         importable. Flagged loudly instead. */}
                     <td className="dup-warning">
-                      {entry.possible_duplicate_of
+                      {entry.remainder_shares
+                        ? `tops up ${fmt(entry.ledger_shares, 0)} already recorded of the broker's ${fmt(entry.broker_shares, 0)}`
+                        : entry.possible_duplicate_of
                         ? `already in the ledger? dated ${entry.possible_duplicate_of}`
                         : entry.uncovered_shares
                           ? `nothing to sell — ${entry.uncovered_shares} not held`

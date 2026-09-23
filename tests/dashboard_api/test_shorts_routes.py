@@ -40,20 +40,27 @@ def test_an_asx_symbol_returns_level_rank_and_staleness(monkeypatch):
     assert body["report_lag_days"] == 4
 
 
-def test_a_us_symbol_is_not_covered_rather_than_empty(monkeypatch):
+def test_a_us_symbol_never_reaches_the_asic_feed(monkeypatch):
     """"The feed doesn't cover this market" and "nobody is short" are
     different claims, and the UI branches on which one it got.
+
+    US names now route to moomoo instead of returning `covered: false`, but
+    the thing this test was written to protect still holds: an American
+    ticker must never be looked up in ASIC's register, whose codes are ASX
+    products and whose rank is meaningless outside that market.
     """
     def _never(*a, **k):
-        raise AssertionError("a US symbol must not reach the feed")
+        raise AssertionError("a US symbol must not reach the ASIC feed")
 
     monkeypatch.setattr(shorts_routes, "short_trend", _never)
+    monkeypatch.setattr(
+        shorts_routes, "_us_short_interest",
+        lambda symbol: {"symbol": symbol, "covered": True, "reported": False, "source": "moomoo"},
+    )
 
     body = client.get("/api/shorts", params={"symbol": "AAPL"}).json()
 
-    assert body["covered"] is False
-    assert body["reported"] is False
-    assert "ASX" in body["detail"]
+    assert body["source"] == "moomoo"
 
 
 def test_an_unreported_asx_product_is_covered_but_not_reported(monkeypatch):

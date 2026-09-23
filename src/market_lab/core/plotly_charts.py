@@ -1373,6 +1373,155 @@ def _add_trade_levels(fig: go.Figure, levels: list, row: int) -> None:
         )
 
 
+# BigBeluga's Session VWAP Profile & Candle Delta -- see
+# `core.vwap_band_profile`. Blue when the VWAP is rising, red when falling,
+# matching the script's default palette.
+_VWAP_BAND_RISING = "#2962ff"
+_VWAP_BAND_FALLING = "#e91e63"
+_VWAP_BAND_EDGE = "#8a8f98"
+
+
+def _vwap_band_segments(dates, values, groups) -> tuple[list, list]:
+    """(x, y) for a per-anchor-period line, with a NaN between periods.
+
+    Same mechanism as `_xy_with_session_breaks`, but keyed on the anchor
+    period changing rather than on the calendar day. The two are not
+    interchangeable here: this indicator's anchor is seven months on daily
+    bars and 2-4 days on intraday ones, so breaking on the day would carve
+    an intraday line into fragments and would miss every real boundary on a
+    daily chart. That is also why these columns are deliberately *not*
+    registered in `_OVERLAY_RESETS_EACH_SESSION`.
+    """
+    xs: list = []
+    ys: list = []
+    previous = None
+    for date, value, group in zip(dates, values, groups):
+        if previous is not None and group != previous:
+            xs.append(date)
+            ys.append(float("nan"))
+        xs.append(date)
+        ys.append(value)
+        previous = group
+    return xs, ys
+
+
+def _add_vwap_band_profile(
+    fig: go.Figure, result, row: int, *,
+    max_profile_periods: int = 4, label_periods: int = 2, label_top_bins: int = 12,
+) -> None:
+    """VWAP bands, the per-period band-bounded profile, POC and signals.
+
+    **Only the most recent `max_profile_periods` periods get a profile.**
+    This is Pine's `maxSessions` input (default 3) and it is not merely
+    object-limit bookkeeping: on 15-minute bars the script's own anchor is
+    two days, so 55 days of data is 158 periods and drawing every one would
+    emit ~7,900 rectangles. Each is a `fig.add_shape` call that revalidates
+    the layout, which took the chart request past ten minutes before this cap
+    existed. The bands and signals still span the whole chart -- they are two
+    line traces and cost nothing.
+
+    The bin labels are capped for the same reason and one more: with
+    `auto_bin_count` the script allows 250 bins, so even four periods would
+    put 1,000 annotations into a figure serialised to JSON on every request.
+    Only the most recent `label_periods` periods get labels, and only their
+    `label_top_bins` heaviest bins -- which is where a reader looks anyway.
+    """
+    dates = list(result.vwap.index)
+    groups = list(result.group)
+
+    # Bands first, so the profile and markers sit over them.
+    for column, colour in ((result.upper, _VWAP_BAND_EDGE), (result.lower, _VWAP_BAND_EDGE)):
+        xs, ys = _vwap_band_segments(dates, list(column), groups)
+        fig.add_trace(
+            go.Scatter(
+                x=xs, y=ys, mode="lines", name="VWAP band",
+                line=dict(color=colour, width=1, dash="dot"),
+                showlegend=False, hoverinfo="skip",
+            ),
+            row=row, col=1,
+        )
+
+    # The VWAP itself, split into rising and falling runs so the slope shows.
+    # No fill between the bands: `_OVERLAY_DASH`'s comment above records that
+    # Plotly draws a spurious diagonal once `_apply_rangebreaks` is applied.
+    rising = list(result.rising)
+    for is_rising, colour, name in (
+        (True, _VWAP_BAND_RISING, "VWAP (rising)"),
+        (False, _VWAP_BAND_FALLING, "VWAP (falling)"),
+    ):
+        masked = [
+            value if up == is_rising else float("nan")
+            for value, up in zip(result.vwap, rising)
+        ]
+        xs, ys = _vwap_band_segments(dates, masked, groups)
+        fig.add_trace(
+            go.Scatter(
+                x=xs, y=ys, mode="lines", name=name,
+                line=dict(color=colour, width=2), connectgaps=False,
+            ),
+            row=row, col=1,
+        )
+
+    labelled = {p.start for p in result.periods[-label_periods:]} if label_periods else set()
+    drawn = result.periods[-max_profile_periods:] if max_profile_periods else result.periods
+    for period in drawn:
+        if not period.bins:
+            continue
+        _add_embedded_volume_profile(fig, period, period.start, period.end, row=row)
+
+        if period.poc_price is not None:
+            # A shape bounded by the period, never `add_hline`: this POC was
+            # computed from these bars and applies to no others, and an hline
+            # would run it across every period on the chart.
+            fig.add_shape(
+                type="line", x0=period.start, x1=period.end,
+                y0=period.poc_price, y1=period.poc_price,
+                line=dict(color="#b8860b", width=2, dash="dash" if period.complete else "dot"),
+                row=row, col=1,
+            )
+
+        if period.start not in labelled:
+            continue
+        # Heaviest first, but skip any bin too close to one already labelled.
+        # A 50-bin profile over a 60-point range puts bins ~1.2 points apart,
+        # which at any normal zoom is a few pixels -- without this the labels
+        # stack into an illegible column instead of annotating anything.
+        min_gap = (period.upper - period.lower) / 18.0
+        placed: list[float] = []
+        for b in sorted(period.bins, key=lambda x: x.volume, reverse=True):
+            if len(placed) >= label_top_bins:
+                break
+            if b.bull_count == 0 and b.bear_count == 0:
+                continue
+            mid = (b.low + b.high) / 2.0
+            if any(abs(mid - y) < min_gap for y in placed):
+                continue
+            placed.append(mid)
+            fig.add_annotation(
+                x=period.end, y=mid,
+                text=f"[+{b.bull_count} | -{b.bear_count}]",
+                showarrow=False, xanchor="left", xshift=6,
+                font=dict(size=8, color="#99a1bd"), row=row, col=1,
+            )
+
+    for side, symbol, colour, anchor_col in (
+        ("upper", "triangle-down", _SMC_BEARISH_COLOR, "high"),
+        ("lower", "triangle-up", _SMC_BULLISH_COLOR, "low"),
+    ):
+        picked = [s for s in result.signals if s.side == side]
+        if not picked:
+            continue
+        fig.add_trace(
+            go.Scatter(
+                x=[s.date for s in picked], y=[s.price for s in picked],
+                mode="markers", name=f"{side} reversal",
+                marker=dict(symbol=symbol, size=9, color=colour),
+                hovertext=[f"failed probe of the {side} band" for _ in picked],
+            ),
+            row=row, col=1,
+        )
+
+
 def _add_volume_profile(fig: go.Figure, profile, df_index, row: int, max_width_frac: float = 0.15) -> None:
     """Render a `core.volume_profile.VolumeProfile` as a horizontal bin
     histogram hugging the right edge of the visible date range (bar width
@@ -1771,6 +1920,7 @@ def build_interactive_chart(
     wave_entries: list | None = None,
     opening_ranges: list | None = None,
     opening_range_breaks: list | None = None,
+    vwap_band_profile=None,
     channel=None,
     wave_count: WaveCount | None = None,
     smc_internal_structure: list[SmcEvent] | None = None,
@@ -1960,6 +2110,8 @@ def build_interactive_chart(
         _add_entry_markers(fig, entry_markers, row=1)
     if volume_profile is not None:
         _add_volume_profile(fig, volume_profile, df.index, row=1)
+    if vwap_band_profile is not None:
+        _add_vwap_band_profile(fig, vwap_band_profile, row=1)
     if embedded_volume_profiles:
         for profile, x0, x1 in embedded_volume_profiles:
             _add_embedded_volume_profile(fig, profile, x0, x1, row=1)

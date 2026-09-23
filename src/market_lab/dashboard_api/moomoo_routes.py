@@ -57,6 +57,7 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException, Query
 
+from market_lab.data.moomoo_limits import SubscriptionLedger
 from market_lab.portfolio.db import DEFAULT_OWNER
 
 router = APIRouter(prefix="/api/moomoo")
@@ -111,6 +112,18 @@ def _endpoint(owner: Optional[str]) -> dict:
 _lock = threading.Lock()
 _trade_ctxs: dict[str, Any] = {}
 _quote_ctx: Any = None
+
+# Subscriptions outlive the request that made them; see `/orderbook`.
+_subscriptions = SubscriptionLedger()
+
+
+def _release_subscription(code: str, subtype: str) -> None:
+    """Hand a subscription slot back to the gateway."""
+    from moomoo import SubType
+
+    if _quote_ctx is None:
+        return
+    _quote_ctx.unsubscribe([code], [getattr(SubType, subtype)])
 
 
 def _clean(value: Any) -> Any:
@@ -434,6 +447,14 @@ def orderbook(code: str, num: int = Query(10, ge=1, le=40)) -> dict[str, Any]:
     ret, msg = ctx.subscribe([code], [SubType.ORDER_BOOK])
     if ret != RET_OK:
         raise HTTPException(status_code=501, detail=f"subscribe failed for {code}: {msg}")
+
+    # Depth needs a live subscription, and a subscription persists until it is
+    # dropped -- `sub_quota` is 300 on this account and this route is polled.
+    # Left unreleased, a session of flicking between symbols silently spends
+    # the whole budget and later subscriptions start failing for no visible
+    # reason. The ledger evicts the oldest once past its own budget.
+    _subscriptions.note(code, "ORDER_BOOK", _release_subscription)
+
     ret, data = ctx.get_order_book(code, num=num)
     if ret != RET_OK:
         raise HTTPException(status_code=502, detail=f"get_order_book failed: {data}")
@@ -471,9 +492,21 @@ def snapshot(codes: str = Query(..., description="Comma-separated, e.g. US.AAPL,
         "bid_price", "ask_price", "bid_vol", "ask_vol", "pe_ratio", "pb_ratio",
         "highest52weeks_price", "lowest52weeks_price", "update_time", "sec_status",
     ]
+
+    # US extended hours. These arrive on every snapshot already and were being
+    # filtered out -- which mattered most exactly when it was least visible,
+    # because a US name that moved overnight looked unchanged until the open.
+    # Absent for non-US codes, and `keep` skips what a row does not carry.
+    extended = [
+        f"{session}_{field}"
+        for session in ("pre", "after", "overnight")
+        for field in ("price", "high_price", "low_price", "volume", "turnover",
+                      "change_val", "change_rate", "amplitude")
+    ]
+
     out = []
     for row in _rows(data):
-        item = {k: row.get(k) for k in keep if k in row}
+        item = {k: row.get(k) for k in keep + extended if k in row}
         prev, last = item.get("prev_close_price"), item.get("last_price")
         if isinstance(prev, (int, float)) and isinstance(last, (int, float)) and prev:
             item["change_pct"] = round((last - prev) / prev * 100, 3)

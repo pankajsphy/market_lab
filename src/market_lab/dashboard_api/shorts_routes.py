@@ -1,4 +1,4 @@
-"""FastAPI routes over the ASIC short-position feed.
+"""FastAPI routes over the short-position feeds -- ASIC for ASX, moomoo for US.
 
 Thin, like `wordcloud_routes`: `data.asic_shorts` owns the fetching, the cache
 and the arithmetic. What is decided here is only request-shaped -- serve from
@@ -8,6 +8,19 @@ The split matters. Reading is cache-only and instant; refreshing is the one
 path that downloads, and it is a POST because it writes to disk. A GET that
 quietly fetched a year of reports would make an ordinary page load cost
 minutes the first time someone opened it.
+
+**Two regimes behind one shape.** ASIC's disclosure regime and the US
+consolidated report are different instruments -- different publication lags,
+different denominators, no shared ranking -- so every response says which
+`source` it came from and the panel labels it. What they do share is the
+question they answer, which is why they share an envelope: a level, where
+that level sits in its own history, and which way it is moving. Fields with
+no counterpart (ASIC's cross-market rank) are simply absent rather than
+faked, and the US extras (days to cover, today's short share of volume) ride
+alongside.
+
+The US path reads live from the gateway rather than from disk, so it has no
+refresh button: there is no cache to top up.
 """
 
 from __future__ import annotations
@@ -69,8 +82,7 @@ def get_short_interest(symbol: str = Query(...)) -> dict:
     if not symbol:
         raise HTTPException(status_code=400, detail="symbol is required")
     if not is_asx(symbol):
-        return {"symbol": symbol, "covered": False, "reported": False,
-                "detail": "ASIC's feed covers ASX-listed products only"}
+        return _us_short_interest(symbol)
 
     try:
         trend = short_trend(symbol, days=400)
@@ -84,7 +96,44 @@ def get_short_interest(symbol: str = Query(...)) -> dict:
             "code": normalise_code(symbol),
             "detail": "no position reported -- which is not the same as none held short",
         }
-    return {"symbol": symbol, "covered": True, "reported": True, **_as_dict(trend)}
+    return {"symbol": symbol, "covered": True, "reported": True,
+            "source": "ASIC", **_as_dict(trend)}
+
+
+def _us_short_interest(symbol: str) -> dict:
+    """The moomoo path, for anything ASIC does not cover.
+
+    Coverage is decided by `data.coverage` rather than here, so a market
+    moomoo also cannot serve (mainland listings, and anything AU) gets the
+    same honest `covered: false` the ASIC branch used to give every US name.
+    """
+    from market_lab.data import coverage as cov
+    from market_lab.data.moomoo_positioning import us_short_trend
+
+    gate = cov.coverage(cov.SHORT_INTEREST, symbol)
+    if not gate.covered:
+        return {"symbol": symbol, "covered": False, "reported": False,
+                "detail": gate.reason}
+
+    from . import moomoo_routes
+
+    try:
+        trend = us_short_trend(moomoo_routes._quote(), _gateway_code(symbol))
+    except Exception as exc:
+        logger.exception("moomoo short interest failed for %s", symbol)
+        raise HTTPException(status_code=502, detail=f"gateway unavailable: {exc}") from exc
+
+    if trend is None:
+        return {"symbol": symbol, "covered": True, "reported": False, "source": "moomoo",
+                "detail": "nothing reported for this symbol -- not the same as none held short"}
+    return {"symbol": symbol, "covered": True, "reported": True, "source": "moomoo", **trend}
+
+
+def _gateway_code(symbol: str) -> str:
+    """The ledger's bare ticker as the gateway's qualified code."""
+    from market_lab.data.router import _to_futu_code, market_of
+
+    return _to_futu_code(symbol, market_of(symbol))
 
 
 @router.post("/refresh")

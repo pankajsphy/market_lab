@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { addTransaction, fetchCash, fetchHoldings, fetchOwners, fetchPortfolioSummary } from "../api";
 import { gainClass } from "../gain";
-import type { CashEntry, CashOwner, Holding, PortfolioSummary, TradeSide } from "../types";
+import type { CashEntry, CashOwner, CurrencySummary, Holding, PortfolioSummary, TradeSide } from "../types";
 import HoldingsTable from "./HoldingsTable";
 import PortfolioPerformanceChart from "./PortfolioPerformanceChart";
 import BrokerImport from "./BrokerImport";
@@ -22,6 +22,57 @@ function fmtPanelTotal(value: number, digits = 2): string {
 
 function fmtSigned(value: number, digits = 2): string {
   return `${value > 0 ? "+" : ""}${value.toFixed(digits)}`;
+}
+
+// A bare "$" cannot say which dollar, and this page shows two. Symbols are
+// explicit rather than locale-inferred so an AUD figure never reads as USD
+// on a US-locale browser -- the whole point of the split.
+const CURRENCY_SYMBOL: Record<string, string> = { AUD: "A$", USD: "US$" };
+
+function symbolFor(currency: string): string {
+  return CURRENCY_SYMBOL[currency] ?? `${currency} `;
+}
+
+function CurrencyCards({ block }: { block: CurrencySummary }) {
+  const unit = symbolFor(block.currency);
+  return (
+    <div className="portfolio-summary">
+      <div className="summary-card summary-currency">
+        <div className="summary-label">Currency</div>
+        <div className="summary-value">{block.currency}</div>
+      </div>
+      <div className="summary-card">
+        <div className="summary-label">Market Value</div>
+        <div className="summary-value">{unit}{fmt(block.market_value)}</div>
+      </div>
+      <div className="summary-card">
+        <div className="summary-label">Cash</div>
+        <div className="summary-value">{unit}{fmt(block.cash)}</div>
+      </div>
+      <div className="summary-card">
+        <div className="summary-label">Day Change</div>
+        <div className={`summary-value ${gainClass(block.day_change_dollar)}`}>
+          {fmtSigned(block.day_change_dollar)} ({fmtSigned(block.day_change_pct)}%)
+        </div>
+      </div>
+      <div className="summary-card">
+        <div className="summary-label">Unrealized G/L</div>
+        <div className={`summary-value ${gainClass(block.unrealized_gl_dollar)}`}>
+          {fmtSigned(block.unrealized_gl_dollar)} ({fmtSigned(block.unrealized_gl_pct)}%)
+        </div>
+      </div>
+      <div className="summary-card">
+        <div className="summary-label">Realized G/L</div>
+        <div className={`summary-value ${gainClass(block.realized_gl_dollar)}`}>
+          {fmtSigned(block.realized_gl_dollar)}
+        </div>
+      </div>
+      <div className="summary-card">
+        <div className="summary-label">Div Income</div>
+        <div className="summary-value">{unit}{fmt(block.div_income)}</div>
+      </div>
+    </div>
+  );
 }
 
 interface NewTransactionDraft {
@@ -128,40 +179,11 @@ export default function PortfolioView() {
     <div className="portfolio-view">
       {error && <p className="error">{error}</p>}
 
-      {summary && (
-        <div className="portfolio-summary">
-          <div className="summary-card">
-            <div className="summary-label">Market Value</div>
-            <div className="summary-value">${fmt(summary.market_value)}</div>
-          </div>
-          <div className="summary-card">
-            <div className="summary-label">Cash</div>
-            <div className="summary-value">${fmt(summary.cash)}</div>
-          </div>
-          <div className="summary-card">
-            <div className="summary-label">Day Change</div>
-            <div className={`summary-value ${gainClass(summary.day_change_dollar)}`}>
-              {fmtSigned(summary.day_change_dollar)} ({fmtSigned(summary.day_change_pct)}%)
-            </div>
-          </div>
-          <div className="summary-card">
-            <div className="summary-label">Unrealized G/L</div>
-            <div className={`summary-value ${gainClass(summary.unrealized_gl_dollar)}`}>
-              {fmtSigned(summary.unrealized_gl_dollar)} ({fmtSigned(summary.unrealized_gl_pct)}%)
-            </div>
-          </div>
-          <div className="summary-card">
-            <div className="summary-label">Realized G/L</div>
-            <div className={`summary-value ${gainClass(summary.realized_gl_dollar)}`}>
-              {fmtSigned(summary.realized_gl_dollar)}
-            </div>
-          </div>
-          <div className="summary-card">
-            <div className="summary-label">Div Income</div>
-            <div className="summary-value">${fmt(summary.div_income)}</div>
-          </div>
-        </div>
-      )}
+      {/* One row of cards per currency. Never a combined total -- see
+          `portfolio.currency` for why nothing here is converted. */}
+      {summary?.by_currency.map((block) => (
+        <CurrencyCards key={block.currency} block={block} />
+      ))}
 
       <PortfolioPerformanceChart />
 
@@ -234,63 +256,73 @@ export default function PortfolioView() {
           for, so it would look empty on arrival if collapsed. */}
       <section className="holdings-section">
         {owners.map((owner) => {
-          const mine = holdings.filter((h) => h.owner === owner);
-          const open = mine.filter((h) => h.status === "Open");
-          const closed = mine.filter((h) => h.status !== "Open");
+          const theirs = holdings.filter((h) => h.owner === owner);
+          // A panel per owner *and* currency. Splitting only by owner put an
+          // ASX and a US position in one table under one "$" subtotal, which
+          // is a total in neither currency. Panels appear only for currencies
+          // actually held, so a purely-ASX owner still sees just one.
+          const codes = [...new Set(theirs.map((h) => h.currency))].sort();
           return (
-            <details className="holdings-panel" key={owner} open>
-              <summary>
-                <span className="panel-title">{owner} · Holdings</span>
-                <span className="panel-value">
-                  ${fmtPanelTotal(open.reduce((sum, h) => sum + (h.market_value ?? 0), 0))}
-                </span>
-                <span className="panel-count">
-                  {open.length} open / {mine.length} total
-                </span>
-              </summary>
-              {mine.length > 0 ? (
-                <>
-                  {/* Open and closed answer different questions -- what is at
-                      risk now, versus what a past position ended up making --
-                      and the closed list only grows. Open stays expanded;
-                      closed is there when you go looking for it. */}
-                  <details className="holdings-subpanel" open>
+            <Fragment key={owner}>
+              {codes.map((code) => {
+                const mine = theirs.filter((h) => h.currency === code);
+                const unit = symbolFor(code);
+                const open = mine.filter((h) => h.status === "Open");
+                const closed = mine.filter((h) => h.status !== "Open");
+                const openValue = open.reduce((sum, h) => sum + (h.market_value ?? 0), 0);
+                return (
+                  <details className="holdings-panel" key={`${owner}-${code}`} open>
                     <summary>
-                      <span className="panel-title">Open</span>
-                      <span className="panel-value">
-                        ${fmtPanelTotal(open.reduce((sum, h) => sum + (h.market_value ?? 0), 0))}
+                      <span className="panel-title">{owner} · {code} Holdings</span>
+                      <span className="panel-value">{unit}{fmtPanelTotal(openValue)}</span>
+                      <span className="panel-count">
+                        {open.length} open / {mine.length} total
                       </span>
-                      <span className="panel-count">{open.length}</span>
                     </summary>
-                    {open.length > 0 ? (
-                      <HoldingsTable holdings={open} onChanged={reload} />
-                    ) : (
-                      <p className="hint">Nothing open for {owner}.</p>
-                    )}
+                    {/* Open and closed answer different questions -- what is
+                        at risk now, versus what a past position ended up
+                        making -- and the closed list only grows. Open stays
+                        expanded; closed is there when you go looking. */}
+                    <details className="holdings-subpanel" open>
+                      <summary>
+                        <span className="panel-title">Open</span>
+                        <span className="panel-value">{unit}{fmtPanelTotal(openValue)}</span>
+                        <span className="panel-count">{open.length}</span>
+                      </summary>
+                      {open.length > 0 ? (
+                        <HoldingsTable holdings={open} onChanged={reload} />
+                      ) : (
+                        <p className="hint">Nothing open for {owner} in {code}.</p>
+                      )}
+                    </details>
+                    <details className="holdings-subpanel">
+                      <summary>
+                        <span className="panel-title">Closed</span>
+                        <span className="panel-value">
+                          {fmtSigned(closed.reduce((sum, h) => sum + h.realized_gain, 0))}
+                        </span>
+                        <span className="panel-count">{closed.length}</span>
+                      </summary>
+                      {closed.length > 0 ? (
+                        <HoldingsTable holdings={closed} onChanged={reload} />
+                      ) : (
+                        <p className="hint">Nothing closed for {owner} in {code} yet.</p>
+                      )}
+                    </details>
                   </details>
-                  <details className="holdings-subpanel">
-                    <summary>
-                      <span className="panel-title">Closed</span>
-                      <span className="panel-value">
-                        {fmtSigned(closed.reduce((sum, h) => sum + h.realized_gain, 0))}
-                      </span>
-                      <span className="panel-count">{closed.length}</span>
-                    </summary>
-                    {closed.length > 0 ? (
-                      <HoldingsTable holdings={closed} onChanged={reload} />
-                    ) : (
-                      <p className="hint">Nothing closed for {owner} yet.</p>
-                    )}
-                  </details>
-                  {/* The ledger is hand-entered while the broker feed is
-                      live, so a trade is invisible here until someone types
-                      it in. This is where that gets fixed. */}
-                  <BrokerImport owner={owner} onChanged={reload} />
-                </>
-              ) : (
+                );
+              })}
+
+              {theirs.length === 0 && (
                 <p className="hint">No holdings recorded for {owner} yet.</p>
               )}
-            </details>
+
+              {/* One per owner, deliberately outside the currency loop: OpenD
+                  logs in as a person, not a market, so this reconciles the
+                  whole account. Rendering it inside would put an identical
+                  importer under every currency panel. */}
+              <BrokerImport owner={owner} onChanged={reload} />
+            </Fragment>
           );
         })}
       </section>

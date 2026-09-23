@@ -33,9 +33,10 @@ def test_holdings_empty(client):
 def test_summary_empty(client):
     resp = client.get("/api/portfolio/summary")
     assert resp.status_code == 200
-    body = resp.json()
-    assert body["market_value"] == 0
-    assert body["cash"] == 0.0
+    # Nothing held and no cash means no currency has anything to report,
+    # so there are no blocks -- rather than a zero in a currency that was
+    # never chosen.
+    assert resp.json() == {"by_currency": []}
 
 
 def test_performance_returns_plotly_figure(client):
@@ -132,15 +133,23 @@ def test_cash_full_crud_roundtrip(client):
     cash_id = post_resp.json()["id"]
 
     summary = client.get("/api/portfolio/summary").json()
-    assert summary["cash"] == 1000.0
+    # Cash with no currency recorded is AUD -- see the db migration.
+    aud = next(b for b in summary["by_currency"] if b["currency"] == "AUD")
+    assert aud["cash"] == 1000.0
 
     put_resp = client.put(f"/api/portfolio/cash/{cash_id}", json={"amount": 2000.0})
     assert put_resp.status_code == 200
-    assert client.get("/api/portfolio/summary").json()["cash"] == 2000.0
+    def _aud_cash() -> float:
+        # Absent once the last row is deleted: a currency with nothing in it
+        # gets no block at all, which reads the same as a zero balance.
+        blocks = client.get("/api/portfolio/summary").json()["by_currency"]
+        return next((b["cash"] for b in blocks if b["currency"] == "AUD"), 0.0)
+
+    assert _aud_cash() == 2000.0
 
     delete_resp = client.delete(f"/api/portfolio/cash/{cash_id}")
     assert delete_resp.status_code == 200
-    assert client.get("/api/portfolio/summary").json()["cash"] == 0.0
+    assert _aud_cash() == 0.0
 
 
 def test_cash_post_bad_type_returns_400(client):
@@ -200,7 +209,9 @@ def test_summary_cash_stays_the_household_total(client):
         json={"owner": "Shivani", "type": "DEPOSIT", "txn_date": "2026-01-02", "amount": 250.0},
     )
 
-    assert client.get("/api/portfolio/summary").json()["cash"] == 350.0
+    blocks = client.get("/api/portfolio/summary").json()["by_currency"]
+    aud = next(b for b in blocks if b["currency"] == "AUD")
+    assert aud["cash"] == 350.0
 
 
 # ---------------------------------------------------------------------------
@@ -528,3 +539,142 @@ def test_a_sell_the_ledger_can_cover_is_not_flagged(client, monkeypatch):
     ).json()
 
     assert body["broker_only"][0]["uncovered_shares"] is None
+
+
+# ------------------------------------------------- partly-imported trading day
+def test_a_partly_imported_day_offers_the_remainder(client, monkeypatch):
+    """The real failure this came from: Shivani's 4DX.AX sat 635 shares
+    short of the broker for a day.
+
+    An import run mid-session captures the fills that exist at that moment.
+    Anything filled afterwards lands on a date the ledger already has a row
+    for, so it is `differing`, not `broker_only` -- and `differing` was only
+    ever *counted* on screen, never importable. The position stayed wrong
+    with the discrepancy in plain sight.
+    """
+    from market_lab.dashboard_api import moomoo_routes, portfolio_routes
+
+    # Imported at 12:37, when only the first order had filled.
+    portfolio_routes._db.insert_trade(
+        ticker="4DX.AX", side="BUY", trade_date="2026-09-21", shares=500, price=4.11,
+    )
+    monkeypatch.setattr(
+        moomoo_routes, "deals",
+        lambda **kw: {
+            "deals": [
+                _deal("AU.4DX", "2026-09-21", "BUY", 500, 4.11),
+                # A second order, filled at 15:54 in four partials.
+                _deal("AU.4DX", "2026-09-21", "BUY", 21, 4.11),
+                _deal("AU.4DX", "2026-09-21", "BUY", 1, 4.11),
+                _deal("AU.4DX", "2026-09-21", "BUY", 262, 4.11),
+                _deal("AU.4DX", "2026-09-21", "BUY", 351, 4.11),
+            ],
+            "requested": {"start": "2026-09-01", "end": "2026-09-30"},
+            "returned": {"start": "2026-09-21", "end": "2026-09-21"},
+            "note": None,
+        },
+    )
+
+    body = client.get(
+        "/api/portfolio/reconcile", params={"start": "2026-09-01", "end": "2026-09-30"}
+    ).json()
+
+    assert body["counts"]["differing"] == 1
+    entry = body["differing"][0]
+    assert entry["ledger_shares"] == 500.0
+    assert entry["broker_shares"] == 1135.0
+    assert entry["remainder_shares"] == 635.0
+    assert entry["remainder_price"] == pytest.approx(4.11)
+
+
+def test_the_remainder_is_priced_by_what_is_left_not_the_days_vwap(client, monkeypatch):
+    """Two orders at different prices: importing the remainder must leave
+    the day's total consideration equal to what the broker actually charged.
+    Pricing it at the day's VWAP would quietly misstate the cost basis.
+    """
+    from market_lab.dashboard_api import moomoo_routes, portfolio_routes
+
+    portfolio_routes._db.insert_trade(
+        ticker="KCN.AX", side="BUY", trade_date="2026-08-20", shares=100, price=2.00,
+    )
+    monkeypatch.setattr(
+        moomoo_routes, "deals",
+        lambda **kw: {
+            "deals": [
+                _deal("AU.KCN", "2026-08-20", "BUY", 100, 2.00),
+                _deal("AU.KCN", "2026-08-20", "BUY", 300, 3.00),
+            ],
+            "requested": {"start": "2026-08-01", "end": "2026-08-31"},
+            "returned": {"start": "2026-08-20", "end": "2026-08-20"},
+            "note": None,
+        },
+    )
+
+    entry = client.get(
+        "/api/portfolio/reconcile", params={"start": "2026-08-01", "end": "2026-08-31"}
+    ).json()["differing"][0]
+
+    assert entry["remainder_shares"] == 300.0
+    # The day's VWAP is 2.75; the part actually missing was bought at 3.00.
+    assert entry["remainder_price"] == pytest.approx(3.00)
+    total = 100 * 2.00 + entry["remainder_shares"] * entry["remainder_price"]
+    assert total == pytest.approx(100 * 2.00 + 300 * 3.00)
+
+
+def test_a_ledger_heavier_than_the_broker_offers_nothing_to_import(client, monkeypatch):
+    """The opposite problem -- a double entry or a wrong quantity. Importing
+    cannot fix it, and offering a negative remainder would make it worse, so
+    the row stays visible as a difference with nothing to tick.
+    """
+    from market_lab.dashboard_api import moomoo_routes, portfolio_routes
+
+    portfolio_routes._db.insert_trade(
+        ticker="KCN.AX", side="BUY", trade_date="2026-08-20", shares=900, price=2.0,
+    )
+    monkeypatch.setattr(
+        moomoo_routes, "deals",
+        lambda **kw: {
+            "deals": [_deal("AU.KCN", "2026-08-20", "BUY", 400, 2.0)],
+            "requested": {"start": "2026-08-01", "end": "2026-08-31"},
+            "returned": {"start": "2026-08-20", "end": "2026-08-20"},
+            "note": None,
+        },
+    )
+
+    entry = client.get(
+        "/api/portfolio/reconcile", params={"start": "2026-08-01", "end": "2026-08-31"}
+    ).json()["differing"][0]
+
+    assert entry["remainder_shares"] is None
+    assert entry["remainder_price"] is None
+
+
+# ---------------------------------------------------------------------------
+# Short interest: two regimes behind one envelope
+# ---------------------------------------------------------------------------
+def test_a_us_ticker_is_now_covered_by_the_moomoo_feed(client, monkeypatch):
+    """It used to return `covered: false` on every American name -- ASIC is
+    ASX-only. The gateway serves the US report, so the panel fills in."""
+    from market_lab.dashboard_api import shorts_routes
+
+    monkeypatch.setattr(shorts_routes, "_us_short_interest", lambda symbol: {
+        "symbol": symbol, "covered": True, "reported": True, "source": "moomoo",
+        "percent": 9.8, "short_shares": 39e6, "days_to_cover": 1.0,
+    })
+
+    body = client.get("/api/shorts", params={"symbol": "MRNA"}).json()
+
+    assert body["covered"] is True
+    assert body["source"] == "moomoo"
+
+
+def test_a_market_neither_feed_covers_still_says_so(client):
+    """Mainland listings have neither an ASIC disclosure nor a US report.
+    That must stay a 200 with `covered: false`, not an error -- the request
+    was fine, the data is simply not sold here."""
+    resp = client.get("/api/shorts", params={"symbol": "SH.600000"})
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["covered"] is False
+    assert body["detail"]

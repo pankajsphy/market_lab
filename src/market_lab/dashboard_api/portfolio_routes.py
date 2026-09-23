@@ -353,11 +353,39 @@ def reconcile(
 
     def _entry(key, led, brk) -> dict:
         ticker, date, side = key
+
+        # The part of a partly-recorded day the ledger is still missing.
+        #
+        # An import run mid-session captures the fills that had happened by
+        # then; anything filled afterwards lands on a date the ledger already
+        # has a row for, so it is `differing` rather than `broker_only` --
+        # and before this was carried, a differing day could only be *counted*
+        # on screen, never imported. Shivani's 4DX.AX sat 635 shares short
+        # that way: imported 12:37, a second order filled 15:54.
+        #
+        # Priced by the leftover consideration rather than the day's VWAP, so
+        # importing the remainder leaves the day's total cost exactly equal to
+        # what the broker charged even when the two orders filled at different
+        # prices.
+        remainder_shares = remainder_price = None
+        if led and brk:
+            gap = brk["shares"] - led["shares"]
+            if gap > 1e-6:
+                remainder_shares = round(gap, 6)
+                remainder_price = (brk["consideration"] - led["consideration"]) / gap
+
+        # A ledger heavier than the broker is the opposite problem -- a
+        # double entry or a wrong quantity -- and importing cannot fix it, so
+        # no remainder is offered and the row stays visible as a difference.
         return {
             "ticker": ticker, "date": date, "side": side,
             "uncovered_shares": None,
+            "remainder_shares": remainder_shares,
+            "remainder_price": remainder_price,
             "possible_duplicate_of": (
-                _near_duplicate(ticker, date, side, brk["shares"]) if brk and not led else None
+                _near_duplicate(ticker, date, side, brk["shares"] if not led else remainder_shares)
+                if brk and (not led or remainder_shares)
+                else None
             ),
             "ledger_shares": led["shares"] if led else None,
             "broker_shares": brk["shares"] if brk else None,

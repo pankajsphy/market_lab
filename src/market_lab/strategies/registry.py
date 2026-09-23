@@ -312,7 +312,11 @@ SETUP_REGISTRY: dict[str, SetupDefinition] = {
         name="VWAP Band Fade",
         detect_fn=vwap_band_fade.detect,
         family="library",
-        notes="A close outside the session VWAP's standard-deviation band, faded back toward VWAP.",
+        notes="A close outside the session VWAP's standard-deviation band, faded back toward VWAP. "
+              "`trigger='failed_probe'` reads the same band as a rejection instead "
+              "(BigBeluga's Session VWAP Profile); measured as no better -- see "
+              "docs/vwap_band_profile.md -- so the default stays the close-outside rule "
+              "that every stored row was measured under.",
         horizons=("scalp", "intraday"),
     ),
     "session_vwap_reclaim": SetupDefinition(

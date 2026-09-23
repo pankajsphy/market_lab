@@ -20,6 +20,8 @@ import plotly.graph_objects as go
 
 from market_lab.core.plotly_charts import apply_crosshair
 from market_lab.portfolio import ledger
+from market_lab.portfolio.contracts import contract_multiplier, parse_option_symbol
+from market_lab.portfolio.currency import currency_of, sort_key
 from market_lab.portfolio.db import CASH_OWNERS, DEFAULT_CASH_OWNER, DEFAULT_OWNER, OWNERS, PortfolioDB
 from market_lab.portfolio.live_prices import fetch_last_and_prev_close, fetch_price_history
 
@@ -90,9 +92,14 @@ def list_holdings(db: PortfolioDB, owner: Optional[str] = None) -> list[dict]:
         prev_close = quote.prev_close if quote else None
         is_open = p.status == "Open"
 
-        market_value = p.shares * last_price if (is_open and last_price is not None) else None
+        # An option's `shares` counts contracts, each over 100 underlying
+        # shares, so quantity x price is exposure only after this. Prices
+        # themselves stay per-share -- see `portfolio.contracts`.
+        multiplier = contract_multiplier(p.ticker)
+
+        market_value = p.shares * last_price * multiplier if (is_open and last_price is not None) else None
         day_gain_dollar = (
-            p.shares * (last_price - prev_close)
+            p.shares * (last_price - prev_close) * multiplier
             if (is_open and last_price is not None and prev_close is not None)
             else None
         )
@@ -114,6 +121,14 @@ def list_holdings(db: PortfolioDB, owner: Optional[str] = None) -> list[dict]:
                 "ticker": p.ticker,
                 "status": p.status,
                 "shares": p.shares if is_open else 0.0,
+                # Lets the table say "2 contracts (x100)" rather than leave a
+                # reader to wonder why 2 at 0.53 costs $106.
+                "multiplier": multiplier,
+                # Derived from the ticker -- see `portfolio.currency`. Every
+                # money column on this row is in it, and rows in different
+                # currencies are never added together.
+                "currency": currency_of(p.ticker),
+                "contract": option.describe() if (option := parse_option_symbol(p.ticker)) else None,
                 "last_price": _empty_or(last_price),
                 "avg_cost": _empty_or(p.avg_cost) if is_open else None,
                 "total_cost": _empty_or(p.total_cost) if is_open else None,
@@ -130,34 +145,50 @@ def list_holdings(db: PortfolioDB, owner: Optional[str] = None) -> list[dict]:
 
 
 def get_summary(db: PortfolioDB, owner: Optional[str] = None) -> dict:
-    """Portfolio totals, for one owner or the household.
+    """Portfolio totals **per currency**, for one owner or the household.
+
+    Never one combined figure. An ASX holding and a US one are different
+    money, and adding them produced a number that was not a balance in
+    either currency -- A$49,554 plus US$88 reported as $49,643. Converting
+    instead would make every total on the page depend on a fetched rate, so
+    the currencies simply stay apart and the page shows a panel for each.
 
     `cash_balance` is not owner-scoped here: cash already has its own
     per-owner panel, and quietly filtering it would make one person's summary
     disagree with the cash table they are looking at.
     """
     holdings = list_holdings(db, owner=owner)
-    cash = db.cash_balance()
+    cash_by_currency = db.cash_balance_by_currency()
 
-    market_value = sum(h["market_value"] or 0.0 for h in holdings)
-    day_change_dollar = sum(h["day_gain_dollar"] or 0.0 for h in holdings)
-    prior_market_value = market_value - day_change_dollar
-    day_change_pct = (day_change_dollar / prior_market_value * 100) if prior_market_value else 0.0
+    codes = {h["currency"] for h in holdings} | set(cash_by_currency)
+    blocks = []
+    for code in sorted(codes, key=sort_key):
+        rows = [h for h in holdings if h["currency"] == code]
 
-    total_cost_open = sum(h["total_cost"] or 0.0 for h in holdings if h["status"] == "Open")
-    unrealized_dollar = market_value - total_cost_open
-    unrealized_pct = (unrealized_dollar / total_cost_open * 100) if total_cost_open else 0.0
+        market_value = sum(h["market_value"] or 0.0 for h in rows)
+        day_change_dollar = sum(h["day_gain_dollar"] or 0.0 for h in rows)
+        prior_market_value = market_value - day_change_dollar
+        day_change_pct = (day_change_dollar / prior_market_value * 100) if prior_market_value else 0.0
 
-    return {
-        "market_value": market_value,
-        "cash": cash,
-        "day_change_dollar": day_change_dollar,
-        "day_change_pct": day_change_pct,
-        "unrealized_gl_dollar": unrealized_dollar,
-        "unrealized_gl_pct": unrealized_pct,
-        "realized_gl_dollar": sum(h["realized_gain"] for h in holdings),
-        "div_income": sum(h["div_income"] for h in holdings),
-    }
+        total_cost_open = sum(h["total_cost"] or 0.0 for h in rows if h["status"] == "Open")
+        unrealized_dollar = market_value - total_cost_open
+        unrealized_pct = (unrealized_dollar / total_cost_open * 100) if total_cost_open else 0.0
+
+        blocks.append({
+            "currency": code,
+            "market_value": market_value,
+            "cash": cash_by_currency.get(code, 0.0),
+            "day_change_dollar": day_change_dollar,
+            "day_change_pct": day_change_pct,
+            "unrealized_gl_dollar": unrealized_dollar,
+            "unrealized_gl_pct": unrealized_pct,
+            "realized_gl_dollar": sum(h["realized_gain"] for h in rows),
+            "div_income": sum(h["div_income"] for h in rows),
+        })
+
+    # No flat top-level totals on purpose: any caller reading them would be
+    # reading a cross-currency sum, which is the bug this replaced.
+    return {"by_currency": blocks}
 
 
 # ------------------------------------------------------------ performance

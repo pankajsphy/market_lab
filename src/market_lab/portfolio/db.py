@@ -164,6 +164,7 @@ class PortfolioDB:
             self._migrate_owner(conn, "trades")
             self._migrate_owner(conn, "dividends")
             self._migrate_broker(conn)
+            self._migrate_cash_currency(conn)
 
     @staticmethod
     def _migrate_owner(conn, table: str) -> None:
@@ -198,6 +199,22 @@ class PortfolioDB:
         columns = {row[1] for row in conn.execute("PRAGMA table_info(trades)")}
         if "broker" not in columns:
             conn.execute("ALTER TABLE trades ADD COLUMN broker TEXT NOT NULL DEFAULT ''")
+
+    @staticmethod
+    def _migrate_cash_currency(conn) -> None:
+        """Add `cash_transactions.currency`, backfilling existing rows to AUD.
+
+        Confirmed with the account holder rather than inferred: every cash
+        row predating this column is an Australian dollar deposit. Guessing
+        would have been the one unrecoverable mistake here, since a
+        mislabelled balance is indistinguishable from a correct one once
+        it is summed.
+        """
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(cash_transactions)")}
+        if "currency" not in columns:
+            conn.execute(
+                "ALTER TABLE cash_transactions ADD COLUMN currency TEXT NOT NULL DEFAULT 'AUD'"
+            )
 
     @staticmethod
     def _migrate_cash_owner(conn) -> None:
@@ -428,18 +445,32 @@ class PortfolioDB:
 
     def list_cash(self) -> pd.DataFrame:
         query = (
-            "SELECT id, type, txn_date, amount, note, created_at, owner "
+            "SELECT id, type, txn_date, amount, note, created_at, owner, currency "
             "FROM cash_transactions ORDER BY txn_date, id"
         )
         with self._get_conn() as conn:
             return pd.read_sql_query(query, conn)
 
     def cash_balance(self) -> float:
+        """Total cash **in AUD only**.
+
+        Kept for callers that predate multi-currency cash. A single number
+        cannot answer "how much cash" once there is more than one currency,
+        so this answers for the base currency rather than summing across
+        them, which is what it silently used to do.
+        """
+        return self.cash_balance_by_currency().get("AUD", 0.0)
+
+    def cash_balance_by_currency(self) -> dict[str, float]:
+        """Cash balance per currency code -- never summed across them."""
         cash = self.list_cash()
         if cash.empty:
-            return 0.0
+            return {}
         signed = cash["amount"].where(cash["type"] == "DEPOSIT", -cash["amount"])
-        return float(signed.sum())
+        return {
+            str(code): float(total)
+            for code, total in signed.groupby(cash["currency"]).sum().items()
+        }
 
     # ------------------------------------------------------- back-compat shim
     def get_positions(self) -> pd.DataFrame:

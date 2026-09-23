@@ -114,6 +114,8 @@ From the fullest stored run (2026-09-01), judged on the Wilson lower bound:
 | intraday | order_block_retest | 3775 | 55.4% | 53.9% | **fail** | fail |
 | intraday | rejection | 3786 | 55.2% | 53.6% | **fail** | fail |
 | intraday | vwap_band_fade | 6169 | 50.6% | 49.4% | fail | fail |
+| intraday | vwap_band_fade `failed_probe` | 6952 | 50.2% | 49.0% | fail | fail |
+| scalp | vwap_band_fade `failed_probe` | 2990 | 48.5% | 46.7% | fail | fail |
 | swing | **unicorn** | 1379 | 59.4% | 56.8% | **pass** | **pass** |
 | swing | order_block_retest | 1023 | 56.3% | 53.2% | pass | pass |
 | swing | rejection | 888 | 53.9% | 50.7% | fail | fail |

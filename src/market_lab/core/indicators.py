@@ -7,6 +7,7 @@ MoomooClient.get_historical_klines().
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 import numpy as np
@@ -337,13 +338,35 @@ def _vwap_price_source(high: pd.Series, low: pd.Series, close: pd.Series, source
     raise ValueError("source must be one of: typical, hlc3, close, c, hl2")
 
 
+# A leading count on a frequency alias ("2D", "7M") that `to_period` accepts
+# but does not honour -- see `_period_groups`.
+_MULTIPLIED_ALIAS_RE = re.compile(r"^\s*\d+")
+
+
 def _period_groups(index: pd.Index, period: str | None) -> pd.Series:
+    """Group labels for a per-period cumulative reset.
+
+    **Single-unit aliases only.** `DatetimeIndex.to_period` accepts a
+    multiplied alias and then ignores the multiplier: over 400 daily bars
+    `to_period("7M")` returns 14 groups -- exactly what `"M"` returns, the
+    count carried along as a label -- and `to_period("2D")` returns one group
+    per bar. Both are silent, so a caller asking for a 7-month anchor would
+    get a monthly one and never find out. Anything carrying a count is
+    refused here; pass `groups=` to `vwap_bands` instead, built with
+    `pd.Grouper`, which does honour it.
+    """
     if period is None:
         return pd.Series(0, index=index)
     if not isinstance(index, pd.DatetimeIndex):
         raise ValueError("period/anchor requires a DatetimeIndex")
     if period.lower() in {"session", "day", "d"}:
         return pd.Series(index.normalize(), index=index)
+    if _MULTIPLIED_ALIAS_RE.match(period):
+        raise ValueError(
+            f"period {period!r} carries a multiplier, which to_period accepts but "
+            f"silently ignores (it would group as {period.lstrip('0123456789')!r}). "
+            f"Build the groups with pd.Grouper and pass them as `groups=` instead."
+        )
     return pd.Series(index.to_period(period), index=index)
 
 
@@ -355,18 +378,31 @@ def vwap_bands(
     std_mult: float = 1.0,
     source: str = "typical",
     reset_period: str | None = "D",
+    groups: pd.Series | None = None,
 ) -> pd.DataFrame:
     """VWAP with +/- standard-deviation bands, volume-weighted and computed
     cumulatively inside each `reset_period` group (distinct from
     `anchored_vwap_bands` above, which anchors from a single fixed point
     rather than resetting every session/period).
+
+    Args:
+        groups: pre-built group labels, index-aligned to the inputs. Overrides
+            `reset_period` entirely. For anchors `_period_groups` cannot
+            express -- a multi-unit period like 7 months, or minute buckets
+            aligned to each session's own open rather than to midnight --
+            build them with `pd.Grouper` and pass them here. The accumulation
+            restarts wherever the label changes, so what the labels *are* does
+            not matter, only where they change.
     """
     if std_mult < 0:
         raise ValueError("std_mult must be >= 0")
 
     price = _vwap_price_source(high=high, low=low, close=close, source=source)
     frame = pd.DataFrame({"price": price, "volume": volume})
-    groups = _period_groups(frame.index, reset_period)
+    if groups is None:
+        groups = _period_groups(frame.index, reset_period)
+    elif len(groups) != len(frame):
+        raise ValueError("groups must be index-aligned to the price inputs")
 
     pv = frame["price"] * frame["volume"]
     p2v = (frame["price"] ** 2) * frame["volume"]

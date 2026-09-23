@@ -159,6 +159,11 @@ def _measured(symbol: str, ktype: str, lookback_days: int) -> list[str]:
         logger.exception("claude digest: volume profile failed for %s", symbol)
 
     try:
+        out.extend(_vwap_band_profile_lines(df, last))
+    except Exception:
+        logger.exception("claude digest: vwap band profile failed for %s", symbol)
+
+    try:
         if swings:
             out.extend(_key_level_lines(df, swings))
     except Exception:
@@ -227,6 +232,63 @@ def _profile_lines(df, last: float, *, label: str = "") -> list[str]:
         )
     except Exception:
         logger.exception("volume profile: shape classification failed")
+    return out
+
+
+def _vwap_band_profile_lines(df, last: float, *, label: str = "") -> list[str]:
+    """BigBeluga's VWAP band profile for one frame.
+
+    Reports the anchor it chose, because "session" is misleading here -- the
+    script's auto table picks seven months on daily bars, so the bands are a
+    multi-month mean, not a day's. Also reports the share of volume that fell
+    *outside* the bands: the profile only bins what closed inside, and a low
+    share means most of the period's trade happened where this profile says
+    nothing.
+
+    The newest period is flagged as still filling. Its POC moves as bars
+    arrive, so it is not a level to act on, and saying so is the difference
+    between a reference level and a guess.
+    """
+    from market_lab.core.vwap_band_profile import compute_vwap_band_profile
+
+    result = compute_vwap_band_profile(df)
+    if not result.periods:
+        return [f"vwap band profile{label}: not computable (too few bars)"]
+
+    period = result.periods[-1]
+    state = "still filling -- its POC will move" if not period.complete else "complete"
+    out = [
+        f"vwap band profile{label}: anchor {result.anchor_timeframe}"
+        f" ({period.bars} bars, {state})"
+    ]
+    if not period.bins:
+        out.append("  no profile for this period (band span too narrow to bin)")
+        return out
+
+    inside = period.binned_volume / period.period_volume if period.period_volume else 0.0
+    out.append(
+        f"  VWAP {period.vwap:.4f}  band {period.lower:.4f}-{period.upper:.4f}"
+        f"  ({period.bin_count} bins, {inside:.0%} of volume closed inside it)"
+    )
+    if period.poc_price is not None:
+        drift = (last - period.poc_price) / period.poc_price * 100 if period.poc_price else 0.0
+        out.append(f"  POC {period.poc_price:.4f}, price is {drift:+.1f}% from it")
+
+    heaviest = max(period.bins, key=lambda b: b.volume)
+    out.append(
+        f"  heaviest bin {heaviest.low:.4f}-{heaviest.high:.4f}"
+        f" closed +{heaviest.bull_count} / -{heaviest.bear_count} candles"
+    )
+
+    if result.signals:
+        recent = result.signals[-1]
+        age = len(df.index) - 1 - df.index.get_loc(recent.date)
+        out.append(
+            f"  last failed probe of the {recent.side} band: {recent.direction}"
+            f" at {recent.price:.4f}, {age} bars ago"
+        )
+    else:
+        out.append("  no failed-probe signals in this window")
     return out
 
 
@@ -1086,14 +1148,16 @@ def _news(symbol: str, *, days: int = 14, limit: int = 6) -> list[str]:
 
 
 def _shorts(symbol: str) -> list[str]:
-    """ASIC reported short interest, for ASX names only.
+    """Reported short interest -- ASIC for ASX names, moomoo for US ones.
 
     The one dataset here that is neither price nor narrative: who is
-    positioned against the stock, disclosed under the short-selling regime.
+    positioned against the stock.
 
-    Returns `[]` for a US ticker rather than a "not available" line. The feed
-    is ASX-only by construction, and a block that announced its own absence on
-    every American name would be noise on most questions this page gets.
+    Returns `[]` where neither feed reaches rather than a "not available"
+    line -- a block that announced its own absence would be noise on most
+    questions this page gets. A *failure* still returns a line, because "the
+    feed did not answer" and "this market has no such feed" must not look the
+    same in a prompt.
 
     Both numbers go in. The level says how crowded the short side is, but only
     against the market -- 3% is unremarkable in isolation and top-decile on the
@@ -1111,7 +1175,7 @@ def _shorts(symbol: str) -> list[str]:
     from market_lab.data.router import run_with_timeout
 
     if not is_asx(symbol):
-        return []
+        return _us_shorts(symbol)
 
     try:
         trend = run_with_timeout(
@@ -1179,6 +1243,26 @@ def _cloud(symbol: str) -> list[str]:
             "GET /api/wordcloud?refresh=true builds it"
         )
     return out
+
+
+def _vwap_band_profile(symbol: str) -> list[str]:
+    """VWAP band profile on the daily frame.
+
+    Daily rather than intraday on purpose: the script's auto anchor is seven
+    months there, which is the multi-month mean this block is useful for. On
+    a 15-minute frame the anchor is two days and it says much less.
+    """
+    from .chart_service import _fetch_ohlcv_with_timeout
+
+    try:
+        df = _fetch_ohlcv_with_timeout(symbol, "daily", 380)
+        if df is None or df.empty:
+            return []
+        df.columns = [str(c).lower() for c in df.columns]
+        return _vwap_band_profile_lines(df, float(df["close"].iloc[-1]), label=" (daily, 380d)")
+    except Exception:
+        logger.exception("research: vwap band profile failed for %s", symbol)
+        return ["vwap band profile: unavailable"]
 
 
 def _daily_profile(symbol: str) -> list[str]:
@@ -1381,6 +1465,77 @@ def _prior_research(symbol: str) -> list[str]:
     return format_for_context(notes, last_price=_last_close(symbol))
 
 
+def _us_shorts(symbol: str) -> list[str]:
+    """The moomoo half of `_shorts`.
+
+    Carries the same two ideas as the ASIC block -- a level and its direction
+    -- plus days-to-cover, which is the US answer to "is that a lot" now that
+    there is no cross-market rank to lean on.
+
+    The day's short *volume* is reported on its own line and never folded
+    into the level. They differ by an order of magnitude (AAPL: 10.7% of one
+    day's volume printed short against 0.96% of float held short) and reading
+    one as the other is the standard mistake with this data.
+    """
+    from market_lab.data import coverage as cov
+    from market_lab.data.router import run_with_timeout
+
+    if not cov.is_covered(cov.SHORT_INTEREST, symbol):
+        return []
+
+    try:
+        from market_lab.data.moomoo_positioning import us_short_trend
+
+        from . import moomoo_routes
+        from .shorts_routes import _gateway_code
+
+        trend = run_with_timeout(
+            lambda: us_short_trend(moomoo_routes._quote(), _gateway_code(symbol)),
+            timeout_seconds=_SHORTS_BUDGET_SECONDS,
+        )
+    except Exception as exc:
+        logger.warning("research shorts (moomoo) failed for %s: %s", symbol, exc)
+        return ["short interest: the moomoo gateway did not respond -- unknown, not absent"]
+
+    if trend is None:
+        return [
+            f"short interest: nothing reported for {symbol} -- which is not the"
+            " same as zero shorted"
+        ]
+
+    out = [
+        f"short interest (moomoo, settlement date): {trend['percent']:.2f}% of float"
+        f" ({trend['short_shares'] / 1e6:.1f}M shares short),"
+        f" {trend['days_to_cover']:.1f} days to cover at average volume",
+        f"  as at {trend['report_date']} -- reported about twice a month, so this"
+        " is not today's positioning",
+    ]
+
+    changes = [
+        (label, trend.get(key))
+        for label, key in (("1w", "change_1w"), ("1m", "change_1m"), ("3m", "change_3m"))
+        if trend.get(key) is not None
+    ]
+    if changes:
+        moves = ", ".join(f"{label} {value:+.2f}pp" for label, value in changes)
+        out.append(
+            f"  change in percentage points: {moves}"
+            " (rising = shorts adding, falling = covering)"
+        )
+    if trend.get("percentile") is not None and trend.get("observations", 0) >= 20:
+        out.append(
+            f"  sits at the {trend['percentile']:.0f}th percentile of its own"
+            f" last {trend['observations']} readings"
+        )
+    if trend.get("daily_short_percent") is not None:
+        out.append(
+            f"  separately, {trend['daily_short_percent']:.1f}% of volume printed"
+            f" short on {trend['daily_short_date']} -- a share of that day's"
+            " trading, not of the float; do not compare it with the level above"
+        )
+    return out
+
+
 def _shorts_block(symbol: str) -> list[str]:
     """`_shorts` plus its trailing blank, or nothing at all.
 
@@ -1496,6 +1651,7 @@ def _research(symbol: str) -> list[str]:
         + _combos(symbol) + [""]
         + _divergences(symbol) + [""]
         + _daily_profile(symbol) + [""]
+        + _vwap_band_profile(symbol) + [""]
         + _key_levels(symbol) + [""]
         + _channel(symbol) + [""]
         + _nwo(symbol) + [""]
