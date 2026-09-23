@@ -147,6 +147,40 @@ def unusual(count: int = Query(30, ge=1, le=100)) -> dict:
     return {"events": records(frame)}
 
 
+def _option_holdings() -> list[dict]:
+    """Open option positions, straight from the ledger.
+
+    Deliberately **not** `portfolio_service.list_holdings`: that enriches
+    every open ticker with a live daily close, so rendering three option rows
+    cost fourteen equity price fetches. That tripped a gateway limit nobody
+    had measured -- "Get Historical Candlestick request failed due to high
+    frequency. Maximum 60 times per 30 seconds" -- and the exception escaped
+    as a 500 on a page that had nothing to do with equity prices.
+
+    The ledger has everything this needs (quantity, average cost, total cost)
+    in about five milliseconds and no network at all. Market value comes from
+    the option snapshot that is fetched anyway, which is both cheaper and
+    more correct than a daily close on a contract that moves all session.
+    """
+    from market_lab.portfolio import ledger
+    from market_lab.portfolio.db import PortfolioDB
+
+    trades = PortfolioDB().list_trades()
+    if trades.empty:
+        return []
+
+    out = []
+    for owner, part in trades.groupby("owner"):
+        for pos in ledger.compute_holdings(ledger.group_trades_by_ticker(part)):
+            if pos.status != "Open" or not parse_option_symbol(pos.ticker):
+                continue
+            out.append({
+                "ticker": pos.ticker, "owner": str(owner), "shares": pos.shares,
+                "avg_cost": pos.avg_cost, "total_cost": pos.total_cost,
+            })
+    return out
+
+
 @router.get("/positions")
 def positions() -> dict:
     """Held option contracts, priced live.
@@ -160,13 +194,12 @@ def positions() -> dict:
     like a correct one in a total.
     """
     from market_lab.data.moomoo_options import option_snapshot
-    from market_lab.dashboard_api.portfolio_service import list_holdings
-    from market_lab.portfolio.db import PortfolioDB
 
-    holdings = [
-        h for h in list_holdings(PortfolioDB())
-        if h["status"] == "Open" and parse_option_symbol(h["ticker"])
-    ]
+    try:
+        holdings = _option_holdings()
+    except Exception as exc:
+        _fail("reading option positions from the ledger", exc)
+
     if not holdings:
         return {"positions": [], "detail": "no open option positions"}
 
@@ -195,7 +228,13 @@ def positions() -> dict:
             "describes": contract.describe(),
             "avg_cost": holding["avg_cost"],
             "total_cost": holding["total_cost"],
-            "market_value": holding["market_value"],
+            # Valued at the contract's own live price rather than a daily
+            # close: this is an option, it moves all session, and the
+            # snapshot is already in hand.
+            "market_value": (
+                row.get("last_price") * contracts_held * STANDARD_OPTION_MULTIPLIER
+                if row.get("last_price") is not None else None
+            ),
             # Exposure as if the option were stock: delta x contracts x 100.
             # The number that says how much underlying this position really
             # behaves like, which the premium never shows.

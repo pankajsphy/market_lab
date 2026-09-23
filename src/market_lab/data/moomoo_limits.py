@@ -3,11 +3,18 @@
 Two scarce resources, both enforced server-side and both easy to exhaust
 without noticing.
 
-**Request rate.** Exactly one numeric limit is documented anywhere: the
-gateway's own error text, "Maximum 10 times per 30 seconds", for watchlist
-calls. `moomoo_extras` has paced itself against that since it was written;
-the rolling-window logic is lifted here verbatim so every other endpoint can
-use it too. Every other endpoint's real limit is **unknown** -- see
+**Request rate.** Two numeric limits are known, both learned from the
+gateway's own refusal text rather than from documentation:
+
+- "Maximum 10 times per 30 seconds" for watchlist calls. `moomoo_extras` has
+  paced itself against that since it was written; the rolling-window logic is
+  lifted here verbatim so every other endpoint can use it too.
+- "Maximum 60 times per 30 seconds" for historical candlesticks. Found the
+  hard way: the Options page rendered three option rows by asking
+  `list_holdings` for live closes on all fourteen open tickers, tripped this,
+  and returned a 500 on a page that had nothing to do with equity prices.
+
+Every other endpoint's real limit is still **unknown** -- see
 `_DEFAULT_BUDGET`.
 
 **Subscriptions.** `get_user_info` reports `sub_quota: 300` on this account,
@@ -38,8 +45,14 @@ WATCHLIST_BUDGET = (9, 30.0)
 # endpoint and give it its own entry -- not to nudge this number.
 _DEFAULT_BUDGET = (9, 30.0)
 
+# Measured, from "Maximum 60 times per 30 seconds". Held below the stated
+# figure for the same reason as the watchlist budget: the server's window and
+# ours do not start together.
+KLINE_BUDGET = (55, 30.0)
+
 _BUDGETS: dict[str, tuple[int, float]] = {
     "watchlist": WATCHLIST_BUDGET,
+    "kline": KLINE_BUDGET,
 }
 
 

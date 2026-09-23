@@ -85,8 +85,8 @@ def _snapshot(multiplier: float):
 
 def _holding():
     return [{
-        "ticker": "NFLX261002P69000", "owner": "Pankaj", "status": "Open",
-        "shares": 2.0, "avg_cost": 0.53, "total_cost": 106.0, "market_value": 74.0,
+        "ticker": "NFLX261002P69000", "owner": "Pankaj",
+        "shares": 2.0, "avg_cost": 0.53, "total_cost": 106.0,
     }]
 
 
@@ -94,8 +94,7 @@ def test_a_position_reports_exposure_the_premium_never_shows(quote, monkeypatch)
     """Delta x contracts x 100 is how much underlying the position actually
     behaves like. The $106 of premium says nothing about that."""
     quote(snapshot=_snapshot(100.0))
-    monkeypatch.setattr("market_lab.dashboard_api.portfolio_service.list_holdings", lambda db: _holding())
-    monkeypatch.setattr("market_lab.portfolio.db.PortfolioDB.__init__", lambda self, *a, **k: None)
+    monkeypatch.setattr(options_routes, "_option_holdings", _holding)
 
     row = client.get("/api/options/positions").json()["positions"][0]
 
@@ -111,8 +110,7 @@ def test_a_multiplier_the_broker_disagrees_with_is_surfaced(quote, monkeypatch):
     position, so it must never be applied quietly.
     """
     quote(snapshot=_snapshot(10.0))
-    monkeypatch.setattr("market_lab.dashboard_api.portfolio_service.list_holdings", lambda db: _holding())
-    monkeypatch.setattr("market_lab.portfolio.db.PortfolioDB.__init__", lambda self, *a, **k: None)
+    monkeypatch.setattr(options_routes, "_option_holdings", _holding)
 
     row = client.get("/api/options/positions").json()["positions"][0]
 
@@ -123,8 +121,7 @@ def test_a_multiplier_the_broker_disagrees_with_is_surfaced(quote, monkeypatch):
 
 def test_an_agreeing_multiplier_is_not_flagged(quote, monkeypatch):
     quote(snapshot=_snapshot(100.0))
-    monkeypatch.setattr("market_lab.dashboard_api.portfolio_service.list_holdings", lambda db: _holding())
-    monkeypatch.setattr("market_lab.portfolio.db.PortfolioDB.__init__", lambda self, *a, **k: None)
+    monkeypatch.setattr(options_routes, "_option_holdings", _holding)
 
     assert client.get("/api/options/positions").json()["positions"][0]["multiplier_disagrees"] is False
 
@@ -134,13 +131,56 @@ def test_equity_holdings_are_not_treated_as_option_positions(quote, monkeypatch)
     never reach the option snapshot, which would fetch a contract that does
     not exist."""
     quote(snapshot=pd.DataFrame())
-    monkeypatch.setattr("market_lab.dashboard_api.portfolio_service.list_holdings", lambda db: [
-        {"ticker": "AAPL", "owner": "Pankaj", "status": "Open", "shares": 10.0,
-         "avg_cost": 1.0, "total_cost": 10.0, "market_value": 12.0},
-    ])
-    monkeypatch.setattr("market_lab.portfolio.db.PortfolioDB.__init__", lambda self, *a, **k: None)
+    # `_option_holdings` filters to OCC symbols, so an equity book is empty.
+    monkeypatch.setattr(options_routes, "_option_holdings", lambda: [])
 
     body = client.get("/api/options/positions").json()
 
     assert body["positions"] == []
     assert "no open option positions" in body["detail"]
+
+
+def test_positions_never_fetches_equity_prices(monkeypatch, quote):
+    """The bug this came from: rendering three option rows went through
+    `list_holdings`, which enriches *every* open ticker with a live daily
+    close -- fourteen equity fetches that tripped the gateway's 60-per-30s
+    candlestick limit and returned a 500 on a page with nothing to do with
+    equity prices.
+    """
+    quote(snapshot=_snapshot(100.0))
+
+    def _never(*a, **k):
+        raise AssertionError("the options page must not fetch equity quotes")
+
+    monkeypatch.setattr("market_lab.dashboard_api.portfolio_service.list_holdings", _never)
+    monkeypatch.setattr(options_routes, "_option_holdings", _holding)
+
+    assert client.get("/api/options/positions").status_code == 200
+
+
+def test_market_value_comes_from_the_contracts_own_live_price(quote, monkeypatch):
+    """An option moves all session; a daily close is the wrong instrument to
+    value it with, and the snapshot is already in hand."""
+    quote(snapshot=_snapshot(100.0))
+    monkeypatch.setattr(options_routes, "_option_holdings", _holding)
+
+    row = client.get("/api/options/positions").json()["positions"][0]
+
+    # last_price 0.37 x 2 contracts x 100.
+    assert row["market_value"] == pytest.approx(74.0)
+
+
+def test_a_ledger_failure_is_reported_rather_than_escaping_as_a_500(quote, monkeypatch):
+    """A 500 tells the user nothing and looks like a crash. This is an
+    upstream read that failed, which is a 502 with a reason."""
+    quote(snapshot=_snapshot(100.0))
+
+    def boom():
+        raise RuntimeError("database locked")
+
+    monkeypatch.setattr(options_routes, "_option_holdings", boom)
+
+    resp = client.get("/api/options/positions")
+
+    assert resp.status_code == 502
+    assert "ledger" in resp.json()["detail"]
