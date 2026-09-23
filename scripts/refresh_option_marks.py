@@ -101,7 +101,23 @@ def main() -> int:
     parser.add_argument("--symbols", help="comma-separated; defaults to config/option_watch.csv")
     parser.add_argument("--expiries", type=int, help="override how many expiries to keep")
     parser.add_argument("--db", help="archive path (defaults to the package's own)")
+    parser.add_argument(
+        "--status", action="store_true",
+        help="print what the archive holds and exit 1 if it has fallen behind",
+    )
     args = parser.parse_args()
+
+    if args.status:
+        # Exit code carries the answer so a shell can branch on it without
+        # parsing anything: 1 means "needs a run".
+        state = OptionMarksDB(db_path=args.db).status()
+        if state.rows == 0:
+            print("no option marks recorded yet")
+        else:
+            print(f"{state.rows} option marks across {state.symbols} symbols,"
+                  f" {state.first_day} to {state.last_day}"
+                  + (f" ({state.days_since_last}d ago)" if state.days_since_last else ""))
+        return 1 if state.stale else 0
 
     watch = ([(s.strip().upper(), args.expiries or 2) for s in args.symbols.split(",")]
              if args.symbols else load_watch())
