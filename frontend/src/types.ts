@@ -500,6 +500,12 @@ export interface ReconcileEntry {
   // share -- a position with no purchase behind it -- so importing the sale
   // alone strands it and the import is refused.
   uncovered_shares?: number | null;
+  // The part of a partly-imported day still missing, and what it cost.
+  // Non-null only on a `differing` row where the broker holds more than the
+  // ledger; null when the ledger is the heavier side, since importing
+  // cannot fix a double entry.
+  remainder_shares: number | null;
+  remainder_price: number | null;
 }
 
 export interface Reconciliation {
