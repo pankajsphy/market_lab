@@ -117,6 +117,15 @@ def chart(
     ktype: str = "daily",
     lookback_days: int = 380,
     indicators: str = Query("", description="Comma-separated indicator ids from /api/indicators"),
+    session: str = Query(
+        "rth",
+        description=(
+            "'rth' (regular hours, the default) or 'eth' for US extended hours, "
+            "04:05-20:00 rather than 09:30-16:00. Intraday only -- extended hours "
+            "leave a daily bar unchanged, so asking for it there is refused rather "
+            "than silently answered with regular-hours data."
+        ),
+    ),
     indicator_ktype: str = Query(
         "",
         description=(
@@ -134,6 +143,7 @@ def chart(
             lookback_days=lookback_days,
             indicator_ids=indicator_ids,
             indicator_ktype=indicator_ktype or None,
+            session=session,
         )
     except UnknownIndicatorError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

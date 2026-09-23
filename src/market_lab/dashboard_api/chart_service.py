@@ -216,7 +216,7 @@ def clear_ohlcv_cache() -> None:
         _OHLCV_CACHE.clear()
 
 
-def _fetch_ohlcv_with_timeout(symbol: str, ktype: str, lookback_days: int):
+def _fetch_ohlcv_with_timeout(symbol: str, ktype: str, lookback_days: int, session: str = "rth"):
     """`get_ohlcv` (the module-level name above, so tests can monkeypatch
     it) bounded by `_OHLCV_TIMEOUT_SECONDS` via the shared
     `data.router.run_with_timeout` helper, behind the short-lived
@@ -231,7 +231,11 @@ def _fetch_ohlcv_with_timeout(symbol: str, ktype: str, lookback_days: int):
     for, since `_add_price_overlays` renders whatever columns it finds.
     """
     try:
-        key = (symbol, resolve_ktype(ktype), lookback_days)
+        # Session is part of the key, not an afterthought: without it an
+        # extended-hours request is served the regular-hours frame that
+        # happens to be cached, and the chart is quietly wrong in a way
+        # nothing on screen would reveal.
+        key = (symbol, resolve_ktype(ktype), lookback_days, session)
     except ValueError:
         key = None  # unknown interval -- let get_ohlcv raise on it, uncached
 
@@ -246,7 +250,7 @@ def _fetch_ohlcv_with_timeout(symbol: str, ktype: str, lookback_days: int):
 
     try:
         df = run_with_timeout(
-            get_ohlcv, symbol, ktype=ktype, lookback_days=lookback_days,
+            get_ohlcv, symbol, ktype=ktype, lookback_days=lookback_days, session=session,
             timeout_seconds=_OHLCV_TIMEOUT_SECONDS,
         )
     except _RouterOhlcvTimeoutError as exc:
@@ -478,6 +482,7 @@ def build_chart(
     lookback_days: int = 380,
     indicator_ids: list[str] | None = None,
     indicator_ktype: str | None = None,
+    session: str = "rth",
 ) -> go.Figure:
     """Fetch `symbol`'s OHLCV and return a Plotly figure with the requested
     indicators overlaid.
@@ -510,7 +515,7 @@ def build_chart(
     if unknown:
         raise UnknownIndicatorError(f"Unknown indicator id(s): {unknown}")
 
-    df = _fetch_ohlcv_with_timeout(symbol, ktype, lookback_days)
+    df = _fetch_ohlcv_with_timeout(symbol, ktype, lookback_days, session)
     if df is None or df.empty:
         raise ValueError(f"No data returned for {symbol!r}")
     df.columns = [str(c).lower() for c in df.columns]
@@ -1140,7 +1145,10 @@ def build_chart(
         # here.
         subcharts=subcharts,
         subcharts_stepped=cross_timeframe,
-        title=f"{symbol} — {ktype}",
+        title=(
+            f"{symbol} — {ktype}"
+            + (" · extended hours 04:05–20:00" if session != "rth" else "")
+        ),
     )
 
     # Plotly keeps the viewer's pan/zoom across a re-render only while

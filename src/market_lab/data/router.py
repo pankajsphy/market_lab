@@ -65,7 +65,13 @@ _MAX_COUNT_HEADROOM = 1.5
 _MAX_COUNT_FLOOR = 180  # MoomooClient's own default -- never ask for less
 
 
-def _opend_max_count(ktype: str, lookback_days: int) -> int:
+# An extended-hours session runs 04:05-20:00, about 2.45x the regular 6.5
+# hours. Measured: the same five-day 15-minute window returns 130 bars at
+# regular hours and 320 extended.
+_ETH_BAR_MULTIPLIER = 2.5
+
+
+def _opend_max_count(ktype: str, lookback_days: int, session: str = "rth") -> int:
     """How many bars to let OpenD return for a `lookback_days` window.
 
     `MoomooClient.get_historical_klines` defaults to `max_count=180` and
@@ -73,8 +79,15 @@ def _opend_max_count(ktype: str, lookback_days: int) -> int:
     doesn't set this gets the *oldest* 180 bars of the window -- a daily
     frame ending 15 months ago rather than yesterday. That silent staleness
     is what `ticker-analysis` reports as its "!! STALE DATA" warning.
+
+    `estimate_bar_count` counts *regular* sessions, so an extended-hours
+    request needs the allowance scaled or it is truncated to a regular-hours
+    number of bars -- the same silent-truncation failure in a new place, and
+    one that looks like "extended hours returned nothing extra".
     """
     estimated = estimate_bar_count(resolve_ktype(ktype), lookback_days)
+    if (session or "rth").lower() != "rth":
+        estimated *= _ETH_BAR_MULTIPLIER
     return max(int(estimated * _MAX_COUNT_HEADROOM), _MAX_COUNT_FLOOR)
 
 
@@ -143,12 +156,18 @@ def get_ohlcv(
     ktype: str = "daily",
     lookback_days: int = 365,
     end: dt.date | None = None,
+    session: str = "rth",
 ) -> pd.DataFrame:
     """Fetch OHLCV bars for `symbol`, routing to OpenD or yfinance automatically.
 
     Args:
         symbol: bare/`.AX`-style ticker ("AAPL", "KCN.AX") or an explicit
             Futu-qualified code ("US.AAPL", "AU.KCN").
+        session: "rth" (default, byte-identical to every call made before
+            this existed) or "eth" for US extended hours. OpenD markets only
+            -- yfinance has no equivalent, so an AU symbol asking for "eth"
+            gets regular hours and a warning rather than an error, matching
+            how `max_lookback_days` already degrades.
         ktype: "daily"/"4h"/"1h"/"30min"/"15min"/"5min" (or a native
             Moomoo `K_*` name, for the OpenD path).
         lookback_days: calendar days back from `end` (default: today).
@@ -171,12 +190,22 @@ def get_ohlcv(
                 ktype=resolve_ktype(ktype),
                 start=start.isoformat(),
                 end=end.isoformat(),
-                max_count=_opend_max_count(ktype, lookback_days),
+                max_count=_opend_max_count(ktype, lookback_days, session),
+                session=session,
             )
         finally:
             client.close()
 
     # Fall back to yfinance for markets OpenD can't serve on this account.
+    # It has no extended-hours feed, so an "eth" request degrades to regular
+    # hours with a warning rather than raising -- the same posture
+    # `clamp_yfinance_lookback` takes when a window is too long for it.
+    if (session or "rth").lower() != "rth":
+        warnings.warn(
+            f"{symbol} routes to yfinance, which serves no extended-hours "
+            f"bars; returning regular hours instead.",
+            stacklevel=2,
+        )
     yf_symbol = _to_yfinance_symbol(symbol, market)
     interval = _YFINANCE_INTERVAL.get(ktype, ktype)
     start = end - dt.timedelta(days=clamp_yfinance_lookback(interval, lookback_days))

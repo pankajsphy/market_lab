@@ -43,7 +43,7 @@ def test_get_ohlcv_routes_us_symbol_through_moomoo_client(monkeypatch):
         def close(self):
             calls["closed"] = True
 
-        def get_historical_klines(self, code, *, ktype, start, end, max_count):
+        def get_historical_klines(self, code, *, ktype, start, end, max_count, **kwargs):
             calls["code"] = code
             calls["ktype"] = ktype
             calls["max_count"] = max_count
@@ -72,7 +72,7 @@ def test_get_ohlcv_asks_opend_for_the_whole_lookback_window(monkeypatch):
         def close(self):
             pass
 
-        def get_historical_klines(self, code, *, ktype, start, end, max_count):
+        def get_historical_klines(self, code, *, ktype, start, end, max_count, **kwargs):
             calls["max_count"] = max_count
             return pd.DataFrame({"open": [1.0]})
 
@@ -149,3 +149,96 @@ def test_get_ohlcv_resamples_4h_for_yfinance_path(monkeypatch):
     router.get_ohlcv("KCN.AX", ktype="4h", end=dt.date(2026, 8, 15))
 
     assert resample_calls["rule"] == "4h"
+
+
+# ---------------------------------------------------------------------------
+# Extended hours
+# ---------------------------------------------------------------------------
+def test_regular_hours_passes_no_session_flags_at_all():
+    """The default must produce a byte-identical request to every call made
+    before this parameter existed."""
+    from market_lab.data.moomoo_client import _session_kwargs
+
+    assert _session_kwargs("K_15M", "rth") == {}
+    assert _session_kwargs("K_15M", None) == {}
+
+
+def test_extended_hours_actually_sets_the_flags():
+    """Regression for a real bug: the kwargs were computed and then never
+    passed to `request_history_kline`, so every ETH request silently
+    returned regular-hours bars while every guard still passed.
+    """
+    from market_lab.data.moomoo_client import _session_kwargs
+
+    kwargs = _session_kwargs("K_15M", "eth")
+
+    assert kwargs["extended_time"] is True
+    assert kwargs["session"] is not None
+
+
+def test_extended_hours_reaches_the_gateway_call(monkeypatch):
+    """The other half of that regression: assert on what the client actually
+    sends, not on what it computes."""
+    from market_lab.data import moomoo_client
+
+    sent = {}
+
+    class _Ctx:
+        def request_history_kline(self, **kwargs):
+            sent.update(kwargs)
+            return 0, pd.DataFrame([{
+                "time_key": "2026-09-15 09:30:00", "open": 1.0, "high": 1.0,
+                "low": 1.0, "close": 1.0, "volume": 1.0,
+            }]), None
+
+    client = moomoo_client.MoomooClient()
+    client.quote_ctx = _Ctx()
+    client.get_historical_klines("US.AAPL", ktype="K_15M", start="2026-09-15",
+                                 end="2026-09-19", session="eth")
+
+    assert sent.get("extended_time") is True
+
+
+@pytest.mark.parametrize("ktype", ["K_DAY", "K_WEEK", "K_MON"])
+def test_extended_hours_is_refused_on_daily_and_coarser(ktype):
+    """Measured: `extended_time=True` leaves a daily bar byte-identical, so
+    allowing it would hand regular-hours data to a caller who explicitly
+    asked for extended -- and they would conclude extended hours change
+    nothing.
+    """
+    from market_lab.data.moomoo_client import _session_kwargs
+
+    with pytest.raises(ValueError, match="meaningless"):
+        _session_kwargs(ktype, "eth")
+
+
+def test_an_unknown_session_is_refused():
+    from market_lab.data.moomoo_client import _session_kwargs
+
+    with pytest.raises(ValueError, match="rth"):
+        _session_kwargs("K_15M", "overnight")
+
+
+def test_the_bar_allowance_is_scaled_for_extended_hours():
+    """`estimate_bar_count` counts regular sessions, so an unscaled ETH
+    request is truncated to a regular-hours number of bars -- which looks
+    exactly like "extended hours returned nothing extra"."""
+    from market_lab.data.router import _opend_max_count
+
+    assert _opend_max_count("15min", 30, "eth") > _opend_max_count("15min", 30, "rth")
+
+
+def test_an_asx_symbol_asking_for_extended_hours_warns_rather_than_raising(monkeypatch):
+    """yfinance has no extended-hours feed. Degrading with a note matches how
+    `max_lookback_days` already handles what a source cannot serve."""
+    import warnings
+
+    from market_lab.data import router
+
+    monkeypatch.setattr(router, "fetch_from_yfinance", lambda *a, **k: pd.DataFrame())
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        router.get_ohlcv("ZIP.AX", ktype="15min", lookback_days=5, session="eth")
+
+    assert any("extended-hours" in str(w.message) for w in caught)

@@ -680,3 +680,33 @@ def test_a_failing_capital_flow_fetch_costs_only_its_own_panel(monkeypatch):
     fig = build_chart("AAPL", indicator_ids=["capital_flow", "volume"])
 
     assert fig.data  # the chart still built
+
+
+def test_the_ohlcv_cache_does_not_serve_a_regular_frame_to_an_extended_request(monkeypatch):
+    """Without session in the key, an extended-hours chart is served whatever
+    regular-hours frame happens to be cached -- and nothing on screen would
+    reveal it."""
+    from market_lab.dashboard_api import chart_service
+
+    def fake(symbol, *, ktype, lookback_days, session="rth", **kw):
+        n = 200 if session == "eth" else 80
+        idx = pd.date_range("2026-09-15 09:30", periods=n, freq="15min")
+        return pd.DataFrame({"open": 1.0, "high": 1.0, "low": 1.0, "close": 1.0,
+                             "volume": 1.0}, index=idx)
+
+    monkeypatch.setattr(chart_service, "get_ohlcv", fake)
+    chart_service._OHLCV_CACHE.clear()
+
+    rth = chart_service._fetch_ohlcv_with_timeout("AAPL", "15min", 5, "rth")
+    eth = chart_service._fetch_ohlcv_with_timeout("AAPL", "15min", 5, "eth")
+
+    assert len(rth) == 80 and len(eth) == 200
+
+
+def test_an_extended_hours_chart_says_so_in_its_title(monkeypatch):
+    """The candles look identical; only the session boundaries differ. A
+    chart that does not announce it invites reading one as the other."""
+    fig = build_chart("AAPL", ktype="15min", lookback_days=5, session="eth")
+
+    assert "extended hours" in fig.layout.title.text
+    assert "extended hours" not in build_chart("AAPL", ktype="15min", lookback_days=5).layout.title.text
