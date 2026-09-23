@@ -159,6 +159,11 @@ def _measured(symbol: str, ktype: str, lookback_days: int) -> list[str]:
         logger.exception("claude digest: volume profile failed for %s", symbol)
 
     try:
+        out.extend(_vwap_band_profile_lines(df, last))
+    except Exception:
+        logger.exception("claude digest: vwap band profile failed for %s", symbol)
+
+    try:
         if swings:
             out.extend(_key_level_lines(df, swings))
     except Exception:
@@ -227,6 +232,63 @@ def _profile_lines(df, last: float, *, label: str = "") -> list[str]:
         )
     except Exception:
         logger.exception("volume profile: shape classification failed")
+    return out
+
+
+def _vwap_band_profile_lines(df, last: float, *, label: str = "") -> list[str]:
+    """BigBeluga's VWAP band profile for one frame.
+
+    Reports the anchor it chose, because "session" is misleading here -- the
+    script's auto table picks seven months on daily bars, so the bands are a
+    multi-month mean, not a day's. Also reports the share of volume that fell
+    *outside* the bands: the profile only bins what closed inside, and a low
+    share means most of the period's trade happened where this profile says
+    nothing.
+
+    The newest period is flagged as still filling. Its POC moves as bars
+    arrive, so it is not a level to act on, and saying so is the difference
+    between a reference level and a guess.
+    """
+    from market_lab.core.vwap_band_profile import compute_vwap_band_profile
+
+    result = compute_vwap_band_profile(df)
+    if not result.periods:
+        return [f"vwap band profile{label}: not computable (too few bars)"]
+
+    period = result.periods[-1]
+    state = "still filling -- its POC will move" if not period.complete else "complete"
+    out = [
+        f"vwap band profile{label}: anchor {result.anchor_timeframe}"
+        f" ({period.bars} bars, {state})"
+    ]
+    if not period.bins:
+        out.append("  no profile for this period (band span too narrow to bin)")
+        return out
+
+    inside = period.binned_volume / period.period_volume if period.period_volume else 0.0
+    out.append(
+        f"  VWAP {period.vwap:.4f}  band {period.lower:.4f}-{period.upper:.4f}"
+        f"  ({period.bin_count} bins, {inside:.0%} of volume closed inside it)"
+    )
+    if period.poc_price is not None:
+        drift = (last - period.poc_price) / period.poc_price * 100 if period.poc_price else 0.0
+        out.append(f"  POC {period.poc_price:.4f}, price is {drift:+.1f}% from it")
+
+    heaviest = max(period.bins, key=lambda b: b.volume)
+    out.append(
+        f"  heaviest bin {heaviest.low:.4f}-{heaviest.high:.4f}"
+        f" closed +{heaviest.bull_count} / -{heaviest.bear_count} candles"
+    )
+
+    if result.signals:
+        recent = result.signals[-1]
+        age = len(df.index) - 1 - df.index.get_loc(recent.date)
+        out.append(
+            f"  last failed probe of the {recent.side} band: {recent.direction}"
+            f" at {recent.price:.4f}, {age} bars ago"
+        )
+    else:
+        out.append("  no failed-probe signals in this window")
     return out
 
 
@@ -1181,6 +1243,26 @@ def _cloud(symbol: str) -> list[str]:
     return out
 
 
+def _vwap_band_profile(symbol: str) -> list[str]:
+    """VWAP band profile on the daily frame.
+
+    Daily rather than intraday on purpose: the script's auto anchor is seven
+    months there, which is the multi-month mean this block is useful for. On
+    a 15-minute frame the anchor is two days and it says much less.
+    """
+    from .chart_service import _fetch_ohlcv_with_timeout
+
+    try:
+        df = _fetch_ohlcv_with_timeout(symbol, "daily", 380)
+        if df is None or df.empty:
+            return []
+        df.columns = [str(c).lower() for c in df.columns]
+        return _vwap_band_profile_lines(df, float(df["close"].iloc[-1]), label=" (daily, 380d)")
+    except Exception:
+        logger.exception("research: vwap band profile failed for %s", symbol)
+        return ["vwap band profile: unavailable"]
+
+
 def _daily_profile(symbol: str) -> list[str]:
     """Volume profile on the daily frame -- the rung people mean by "value"."""
     from .chart_service import _fetch_ohlcv_with_timeout
@@ -1496,6 +1578,7 @@ def _research(symbol: str) -> list[str]:
         + _combos(symbol) + [""]
         + _divergences(symbol) + [""]
         + _daily_profile(symbol) + [""]
+        + _vwap_band_profile(symbol) + [""]
         + _key_levels(symbol) + [""]
         + _channel(symbol) + [""]
         + _nwo(symbol) + [""]

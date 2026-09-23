@@ -1,5 +1,6 @@
 import math
 
+import numpy as np
 import pandas as pd
 
 from market_lab.core.indicators import LinearTrendResult
@@ -1337,3 +1338,95 @@ def test_the_band_does_not_project_to_the_right_edge():
 
     rects = [s for s in fig.layout.shapes if s.type == "rect"]
     assert all(s.x1 != df.index[-1] for s in rects)
+
+
+# ---------------------------------------------------------------------------
+# VWAP band profile (BigBeluga) -- core.vwap_band_profile
+# ---------------------------------------------------------------------------
+def _vwap_band_result(n=400, freq="D"):
+    from market_lab.core.vwap_band_profile import compute_vwap_band_profile
+
+    idx = pd.date_range("2025-06-01", periods=n, freq=freq)
+    rng = np.random.default_rng(5)
+    close = 100 + np.cumsum(rng.normal(0, 1.2, n))
+    df = pd.DataFrame(
+        {"open": close, "high": close + 1, "low": close - 1, "close": close,
+         "volume": rng.integers(500, 1500, n).astype(float)},
+        index=idx,
+    )
+    return df, compute_vwap_band_profile(df)
+
+
+def test_vwap_band_profile_draws_its_bands_and_signals():
+    df, result = _vwap_band_result()
+
+    fig = build_interactive_chart("T", df, vwap_band_profile=result)
+
+    names = {t.name for t in fig.data if t.name}
+    assert {"VWAP (rising)", "VWAP (falling)", "VWAP band"} <= names
+
+
+def test_the_poc_is_bounded_to_its_own_period_not_drawn_across_the_chart():
+    """`add_hline` spans the whole x-axis, which would run one period's POC
+    across every other period it was never computed from."""
+    df, result = _vwap_band_result()
+
+    fig = build_interactive_chart("T", df, vwap_band_profile=result)
+
+    pocs = [s for s in fig.layout.shapes
+            if s.type == "line" and s.line.color == "#b8860b"]
+    assert pocs, "expected at least one POC line"
+    for shape in pocs:
+        assert shape.x0 is not None and shape.x1 is not None
+        assert shape.x0 != shape.x1  # a real span, not a degenerate point
+
+
+def test_the_vwap_line_breaks_at_anchor_boundaries_not_at_calendar_days():
+    """The reason these columns are deliberately kept out of
+    `_OVERLAY_RESETS_EACH_SESSION`, which breaks on the calendar day: this
+    indicator's anchor is seven months on daily bars, so day-breaking would
+    shatter the line and miss every real boundary.
+    """
+    df, result = _vwap_band_result()
+    fig = build_interactive_chart("T", df, vwap_band_profile=result)
+
+    band = next(t for t in fig.data if t.name == "VWAP band")
+    breaks = int(np.isnan(np.array(band.y, dtype=float)).sum())
+    boundaries = int((result.group.diff().fillna(0) != 0).sum())
+
+    assert breaks == boundaries
+    assert breaks < 10  # nowhere near the ~260 calendar days in the frame
+
+
+def test_only_a_few_periods_get_a_profile_however_many_there_are():
+    """Pine's `maxSessions`. On 15-minute bars the anchor is two days, so a
+    long frame is ~158 periods and drawing all of them emits thousands of
+    rectangles -- which took a chart request past ten minutes."""
+    df, result = _vwap_band_result(n=3000, freq="15min")
+    # ~31 days of 15-minute bars against a 2-day anchor.
+    assert len(result.periods) > 10, "fixture should produce many periods"
+    uncapped = sum(len(p.bins) for p in result.periods)
+    assert uncapped > 500, "fixture should be enough to matter"
+
+    fig = build_interactive_chart("T", df, vwap_band_profile=result)
+
+    rects = [s for s in fig.layout.shapes if s.type == "rect"]
+    assert len(rects) < 500
+
+
+def test_bin_labels_are_capped_and_never_stack_on_one_another():
+    df, result = _vwap_band_result()
+
+    fig = build_interactive_chart("T", df, vwap_band_profile=result)
+
+    labels = [a for a in fig.layout.annotations if a.text and a.text.startswith("[+")]
+    assert labels, "expected candle-delta labels"
+    assert len(labels) <= 24  # 2 periods x 12 bins
+
+    by_period: dict = {}
+    for a in labels:
+        by_period.setdefault(a.x, []).append(a.y)
+    for ys in by_period.values():
+        ys = sorted(ys)
+        gaps = [b - a for a, b in zip(ys, ys[1:])]
+        assert all(g > 0 for g in gaps), "labels must not share a price"

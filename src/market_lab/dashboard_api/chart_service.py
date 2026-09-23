@@ -65,6 +65,7 @@ from market_lab.core.smc_luxalgo import (
 )
 from market_lab.core.trend_matrix import compute_trend_matrix
 from market_lab.core.volume_profile import compute_volume_profile
+from market_lab.core.vwap_band_profile import compute_vwap_band_profile
 from market_lab.data.router import OhlcvTimeoutError as _RouterOhlcvTimeoutError, get_ohlcv, run_with_timeout
 from market_lab.portfolio.db import PortfolioDB
 from market_lab.scanning.structure_ext import classify_swing_strength
@@ -548,6 +549,17 @@ def build_chart(
         except Exception:
             logger.exception("volume_profile failed for %s", symbol)
 
+    # BigBeluga's Session VWAP Profile & Candle Delta. The anchor comes from
+    # the script's own auto table, which targets ~200 candles per period --
+    # seven months on daily bars, so a year of data draws two profiles. That
+    # is the script's behaviour, not a bug, and the catalog entry says so.
+    vwap_band_profile = None
+    if "vwap_band_profile" in wanted:
+        try:
+            vwap_band_profile = compute_vwap_band_profile(df)
+        except Exception:
+            logger.exception("vwap_band_profile failed for %s", symbol)
+
     dealing_range = None
     if "dealing_range" in wanted:
         try:
@@ -1009,6 +1021,7 @@ def build_chart(
         zones=zones or None,
         trade_levels=trade_levels or None,
         volume_profile=volume_profile,
+        vwap_band_profile=vwap_band_profile,
         dealing_range=dealing_range,
         swing_strengths=swing_strengths or None,
         structural_protection=structural_protection or None,

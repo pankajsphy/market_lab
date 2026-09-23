@@ -176,6 +176,64 @@ def test_vwap_band_fade_shorts_a_close_above_the_upper_band():
     assert levels[0].price < 129.0  # priced at the band, not at the extended close
 
 
+def test_vwap_band_fade_default_trigger_ignores_a_probe_that_closes_back_inside():
+    """The default reads the band as an extension: the bar must *close*
+    beyond it. A wick through that closes back inside is a different event,
+    and conflating the two would silently redefine 6,169 stored trades.
+    """
+    session = _flat(6) + [(100.0, 130.0, 100.0, 100.5)]  # pokes to 130, closes back at 100.5
+    df = make_intraday_bars([session])
+
+    assert vwap_band_fade.detect(df, compute_atr(df, window=3)) == []
+
+
+def test_vwap_band_fade_failed_probe_trigger_takes_exactly_that_bar():
+    """BigBeluga's `upperSignal`, and `initial_balance_failure`'s rule with
+    the initial balance swapped for a VWAP envelope."""
+    session = _flat(6) + [(100.0, 130.0, 100.0, 100.5)]
+    df = make_intraday_bars([session])
+
+    levels = vwap_band_fade.detect(df, compute_atr(df, window=3), trigger="failed_probe")
+
+    assert [lv.direction for lv in levels] == ["short"]
+    assert levels[0].price < 130.0  # the band it failed at, not the wick's high
+    assert levels[0].metadata["trigger"] == "failed_probe"
+
+
+def test_vwap_band_fade_probe_filter_drops_a_one_tick_poke():
+    """Without it, a bar grazing the band by a hair counts as a rejected
+    extension -- the reason `initial_balance_failure` carries the same knob.
+    """
+    session = _flat(6) + [(100.0, 130.0, 100.0, 100.5)]
+    df = make_intraday_bars([session])
+    atr = compute_atr(df, window=3)
+
+    assert vwap_band_fade.detect(df, atr, trigger="failed_probe")
+    assert vwap_band_fade.detect(df, atr, trigger="failed_probe", min_probe_atr_mult=50.0) == []
+
+
+def test_vwap_band_fade_rejects_an_unknown_trigger():
+    df = make_intraday_bars([_flat(8)])
+
+    with pytest.raises(ValueError, match="trigger"):
+        vwap_band_fade.detect(df, compute_atr(df, window=3), trigger="sideways")
+
+
+def test_vwap_band_fade_cooldown_spaces_levels_within_a_session():
+    """Pine's `(bar_index - lastSignalBar) >= 10`. Distinct from
+    `max_per_session`, which caps the count but not the spacing.
+    """
+    session = _flat(4) + [(100.0, 130.0, 100.0, 129.0)] * 6
+    df = make_intraday_bars([session])
+    atr = compute_atr(df, window=3)
+
+    dense = vwap_band_fade.detect(df, atr, max_per_session=99)
+    spaced = vwap_band_fade.detect(df, atr, max_per_session=99, cooldown_bars=10)
+
+    assert len(spaced) <= len(dense)
+    assert len(spaced) <= 1  # only one can fit inside a session this short
+
+
 def test_session_vwap_reclaim_needs_a_real_run_on_the_other_side():
     session = [
         (100.0, 100.2, 99.8, 100.0),

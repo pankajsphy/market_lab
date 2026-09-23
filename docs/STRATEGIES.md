@@ -109,7 +109,7 @@ the swing setups on faster bars.
 | Registry Key | Name | Detector | Horizons | Summary |
 |---|---|---|---|---|
 | `opening_range_break_retest` | Opening Range Break Retest | `setups.intraday.opening_range_break_retest.detect` | scalp, intraday | The session's opening range breaks; the broken edge is traded on the retest. At most one per session. |
-| `vwap_band_fade` | VWAP Band Fade | `setups.intraday.vwap_band_fade.detect` | scalp, intraday | A close outside the session VWAP's standard-deviation band (`indicators.vwap_bands`, `reset_period="D"`), faded back toward VWAP. |
+| `vwap_band_fade` | VWAP Band Fade | `setups.intraday.vwap_band_fade.detect` | scalp, intraday | A close outside the session VWAP's standard-deviation band (`indicators.vwap_bands`, `reset_period="D"`), faded back toward VWAP. `trigger="failed_probe"` reads the band as a rejection instead (poke out, close back inside); measured as no better, default stays off. |
 | `session_vwap_reclaim` | Session VWAP Reclaim | `setups.intraday.session_vwap_reclaim.detect` | scalp, intraday | Price closes back across session VWAP after holding the other side, traded on the retest of the line. |
 | `prior_day_level_reaction` | Prior Day Level Reaction | `setups.intraday.prior_day_level_reaction.detect` | scalp, intraday | Yesterday's high as resistance and low as support, live from each session's open. |
 | `intraday_fvg_retest` | Intraday FVG Retest | `setups.intraday.intraday_fvg_retest.detect` | scalp, intraday | Fair Value Gaps whose three candles fall inside one session -- excludes the overnight gap, which is a different phenomenon (NDOG). |
