@@ -65,8 +65,37 @@ def _call(fn, *args, **kwargs):
         return fn(*args, **kwargs)
 
 
+def held_expiries() -> dict[str, set[str]]:
+    """Expiries that an open paper position depends on, by symbol.
+
+    The watchlist keeps the nearest few expiries, which is the right default
+    for building a surface. But a position opened on a longer-dated contract
+    would then never be marked -- it would sit at its entry price forever
+    while every other position moved, and nothing on screen would say why.
+    So whatever is actually held is archived too, however far out it is.
+    """
+    try:
+        from market_lab.options.paper_db import PaperDB
+        from market_lab.portfolio.contracts import parse_option_symbol
+    except Exception:
+        return {}
+
+    wanted: dict[str, set[str]] = {}
+    try:
+        for position in PaperDB().positions(status="open"):
+            for leg in position["legs"]:
+                contract = parse_option_symbol(str(leg["code"]).split(".", 1)[-1])
+                if contract is not None:
+                    wanted.setdefault(position["symbol"], set()).add(
+                        contract.expiry.isoformat()
+                    )
+    except Exception:
+        return {}
+    return wanted
+
+
 def archive_symbol(ctx, db: OptionMarksDB, symbol: str, keep: int,
-                   *, as_of: dt.date) -> tuple[int, list[str]]:
+                   *, as_of: dt.date, also: set[str] | None = None) -> tuple[int, list[str]]:
     from market_lab.data.moomoo_options import chain, expirations
 
     notes: list[str] = []
@@ -83,8 +112,15 @@ def archive_symbol(ctx, db: OptionMarksDB, symbol: str, keep: int,
     if spot is None:
         notes.append(f"{symbol}: no spot -- rows recorded without one, and cannot be revalued")
 
+    # The nearest few, plus anything a paper position depends on.
+    chosen = list(dates[:keep])
+    for extra in sorted(also or set()):
+        if extra in dates and extra not in chosen:
+            chosen.append(extra)
+            notes.append(f"{symbol} {extra}: archived because a paper position holds it")
+
     written = 0
-    for expiry in dates[:keep]:
+    for expiry in chosen:
         try:
             frame = _call(chain, ctx, code, expiry)
         except Exception as exc:
@@ -133,12 +169,21 @@ def main() -> int:
     today = dt.date.today()
     before = db.status()
 
+    # A paper position on a contract outside the watchlist window would
+    # otherwise never be marked. Its symbol is added to the run if missing.
+    held = held_expiries()
+    watched = {s for s, _ in watch}
+    for symbol in held:
+        if symbol not in watched:
+            watch.append((symbol, 1))
+
     ctx = OpenQuoteContext(host="127.0.0.1", port=11111)
     total, notes = 0, []
     try:
         for symbol, keep in watch:
             try:
-                written, said = archive_symbol(ctx, db, symbol, keep, as_of=today)
+                written, said = archive_symbol(ctx, db, symbol, keep, as_of=today,
+                                               also=held.get(symbol))
             except Exception as exc:
                 notes.append(f"{symbol}: {exc}")
                 continue

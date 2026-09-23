@@ -3,9 +3,11 @@ import Plot from "react-plotly.js";
 import {
   evaluatePosition,
   fetchOptionChain,
+  openPaperPosition,
   fetchOptionExpirations,
   fetchSimCatalog,
 } from "../api";
+import PaperPositions from "../components/PaperPositions";
 import SymbolInput from "../components/SymbolInput";
 import Term from "../components/Term";
 import type { OptionContract, SimCatalog, SimEvaluation } from "../types";
@@ -53,6 +55,7 @@ export default function OptionsSimPage() {
   const [result, setResult] = useState<SimEvaluation | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [paperKey, setPaperKey] = useState(0);
 
   useEffect(() => {
     fetchSimCatalog().then(setCatalog).catch(() => setCatalog(null));
@@ -183,6 +186,22 @@ export default function OptionsSimPage() {
           <div className="options-head">
             <span className="panel-title">Position</span>
             <button type="button" onClick={() => setChosen([])}>Clear</button>
+            {/* Records it at today's real quotes, so it is evidence later
+                rather than a remembered intention. */}
+            <button
+              type="button"
+              disabled={busy || !expiry}
+              onClick={() => {
+                void openPaperPosition({
+                  name: `${symbol} ${chosen.map((c) => `${c.quantity > 0 ? "+" : ""}${c.quantity} ${c.describes}`).join(" / ")}`,
+                  symbol, expiry, price_basis: basis,
+                  legs: chosen.map((c) => ({ code: c.code, quantity: c.quantity })),
+                }).then(() => setPaperKey((k) => k + 1))
+                  .catch((e) => setError((e as Error).message));
+              }}
+            >
+              Paper-trade it
+            </button>
           </div>
           <div className="sim-legs">
             {chosen.map((c) => (
@@ -277,6 +296,8 @@ export default function OptionsSimPage() {
           ))}
         </section>
       )}
+
+      <PaperPositions refreshKey={paperKey} />
 
       {rows.length > 0 && (
         <section className="options-section">
