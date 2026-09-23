@@ -37,3 +37,7 @@ scripts/outputs/
 # Database backups (portfolio.pre-*.bak and friends) -- same reason as *.db:
 # real financial records, not repo content.
 *.bak
+
+# Scheduled-job output. Contains ticker names and archive counts, and is
+# regenerated every run -- nothing here belongs in history.
+logs/
