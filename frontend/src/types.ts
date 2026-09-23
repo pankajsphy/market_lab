@@ -884,7 +884,25 @@ export interface SimEvaluation {
   greeks?: Record<string, number | string[]>;
   legs?: SimLeg[];
   warnings?: string[];
-  assumptions?: Record<string, string>;
+  assumptions?: Record<string, string | number>;
+  /** Days from now for the value-before-expiry curve. */
+  target_days?: number;
+  /** P&L before expiry. **Null when a leg has no usable implied volatility**
+   *  -- borrowing the chain average for the one contract nobody will quote
+   *  would invent a price. The expiry curve is unaffected; it needs no vol. */
+  target_pnl?: number[] | null;
+  outlook?: {
+    /** Under the risk-neutral measure: what the market's pricing implies,
+     *  NOT a forecast. The name is where the misreading happens. */
+    chance_of_profit: number;
+    expected_pnl: number;
+    sigma: number;
+    sigma_source: string;
+    measure: string;
+    /** The same question under other defensible volatilities. The answer
+     *  moves several points, and the spread is the honest presentation. */
+    alternatives: Record<string, number>;
+  } | null;
 }
 
 export interface SimCatalog {

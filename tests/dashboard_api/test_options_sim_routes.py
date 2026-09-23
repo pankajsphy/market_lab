@@ -66,15 +66,41 @@ def test_a_spread_returns_the_curve_and_the_exact_answers(chain):
 
 
 def test_every_successful_response_states_its_assumptions(chain):
-    """The absence of a pricing model is the most important thing about these
-    numbers. A response that stopped saying so would look identical."""
+    """Every number below the expiry curve rests on a choice that moves it.
+    A response that stopped saying so would look identical, which is exactly
+    why this is asserted rather than trusted.
+    """
     chain([_row(70, "P")])
 
     body = _evaluate(legs=[{"code": "US.NFLX261002P70000", "quantity": 1}]).json()
+    assumptions = body["assumptions"]
 
-    assert "assumptions" in body
-    assert body["assumptions"]["model"].startswith("none")
-    assert body["assumptions"]["price_basis"] == "mid"
+    assert assumptions["price_basis"] == "mid"
+    # The model is named, and so is where its rate came from.
+    assert "Black-Scholes" in assumptions["model"]
+    assert "American" in assumptions["model"]      # and its known limitation
+    assert "fitted" in assumptions["rate_source"]
+    # The measure is named, because "chance of profit" invites reading it as
+    # a forecast and it is not one.
+    assert "not a forecast" in assumptions["measure"]
+    # And the expiry curve is still declared model-free, which is the one
+    # thing here that needs no assumption at all.
+    assert "no model" in assumptions["expiry_curve"]
+
+
+def test_a_leg_without_a_usable_volatility_keeps_the_exact_curve(chain):
+    """An untraded strike reports a vendor IV of zero. Borrowing the chain's
+    average for the one contract nobody will quote would invent a price --
+    so the before-expiry curve is dropped and the expiry curve, which needs
+    no volatility, is kept.
+    """
+    chain([_row(70, "P", option_implied_volatility=0.0)])
+
+    body = _evaluate(legs=[{"code": "US.NFLX261002P70000", "quantity": 1}]).json()
+
+    assert body["expiry_pnl"]            # exact arithmetic, unaffected
+    assert body["target_pnl"] is None
+    assert any("no usable implied volatility" in w for w in body["warnings"])
 
 
 def test_an_asx_symbol_is_answered_not_refused():
