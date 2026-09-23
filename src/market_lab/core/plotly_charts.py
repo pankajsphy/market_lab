@@ -1722,6 +1722,41 @@ def _add_volume_delta_panel(fig: go.Figure, df: pd.DataFrame, row: int, *, stepp
     fig.add_hline(y=0, line=dict(color="gray", dash="dot", width=1), row=row, col=1)
 
 
+def _add_capital_flow_panel(fig: go.Figure, df: pd.DataFrame, row: int, *, stepped: bool = False) -> None:
+    """Net capital flow per day, split into institutional and retail.
+
+    Two series rather than one net number, because the whole value of this
+    dataset is the two disagreeing. A day of net inflow driven entirely by
+    the small bucket while the super and big buckets sell is retail buying
+    what institutions are distributing, and a single bar cannot show it.
+
+    `main_in_flow` is the gateway's own super+big aggregate -- the
+    institutional side -- drawn as bars. `sml_in_flow` is the retail side,
+    drawn as a line over them so the divergence reads at a glance rather
+    than having to be reconstructed from two bar colours.
+
+    `stepped` is accepted, not used, for a uniform renderer signature.
+    """
+    if "capital_flow_main" not in df.columns:
+        return
+
+    main = df["capital_flow_main"]
+    colors = ["#26a69a" if (v is not None and v >= 0) else "#ef5350" for v in main]
+    fig.add_trace(
+        go.Bar(x=df.index, y=main, marker_color=colors, name="Institutional flow",
+               showlegend=False, hovertemplate="institutional %{y:,.0f}<extra></extra>"),
+        row=row, col=1,
+    )
+    if "capital_flow_small" in df.columns:
+        fig.add_trace(
+            go.Scatter(x=df.index, y=df["capital_flow_small"], mode="lines",
+                       name="Retail flow", line=dict(color="#b8860b", width=1.2),
+                       hovertemplate="retail %{y:,.0f}<extra></extra>"),
+            row=row, col=1,
+        )
+    fig.add_hline(y=0, line=dict(color="gray", dash="dot", width=1), row=row, col=1)
+
+
 def _add_cvd_panel(fig: go.Figure, df: pd.DataFrame, row: int, *, stepped: bool = False) -> None:
     """Cumulative Volume Delta (`core.indicators.cumulative_volume_delta`)
     as a line.
@@ -1884,6 +1919,7 @@ _SUBCHART_RENDERERS = {
     "rsi": _add_rsi,
     "macd": _add_macd,
     "volume_delta": _add_volume_delta_panel,
+    "capital_flow": _add_capital_flow_panel,
     "cvd": _add_cvd_panel,
     "nwo": _add_nwo,
 }
