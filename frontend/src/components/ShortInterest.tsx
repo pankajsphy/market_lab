@@ -6,8 +6,14 @@ interface Props {
   symbol: string | null;
 }
 
-// ASIC's reported short interest for an ASX name -- who is positioned against
-// the stock, from the short-selling disclosure regime.
+// Reported short interest -- who is positioned against the stock. ASIC's
+// disclosure regime for ASX names, moomoo's consolidated report for US ones.
+//
+// Two regimes, one panel, and the source is always named. They answer the
+// same question but are not the same instrument: ASIC ranks a product across
+// the whole market and publishes four business days late; the US report has
+// no ranking, arrives twice monthly, and adds days-to-cover. Showing either
+// unlabelled would invite comparing a number against the wrong baseline.
 //
 // Two numbers, never one. The level says how crowded the short side is, but
 // only against the market: the ASX median is 0.29% and the 99th percentile
@@ -76,18 +82,24 @@ export default function ShortInterest({ symbol }: Props) {
 
   if (!symbol) return null;
 
-  // Silent on US tickers rather than announcing its own absence: the feed is
-  // ASX-only by construction, and a permanent "not available" box on every
-  // American name is noise.
+  // Silent where neither feed reaches, rather than announcing its own
+  // absence: a permanent "not available" box on every such name is noise.
   if (data && !data.covered) return null;
+
+  const isAsic = data?.source !== "moomoo";
 
   return (
     <div className="short-interest">
       <div className="short-interest-head">
         <span className="claude-target">{symbol} short interest</span>
-        <button type="button" onClick={() => void doRefresh()} disabled={busy}>
-          {busy ? "…" : "Refresh"}
-        </button>
+        {data?.source && <span className="hint">{data.source}</span>}
+        {/* Refresh tops up a disk cache, and only the ASIC path has one --
+            the gateway is read live, so there is nothing to refresh. */}
+        {isAsic && (
+          <button type="button" onClick={() => void doRefresh()} disabled={busy}>
+            {busy ? "…" : "Refresh"}
+          </button>
+        )}
       </div>
 
       {error && <p className="error">{error}</p>}
@@ -95,7 +107,7 @@ export default function ShortInterest({ symbol }: Props) {
 
       {data && data.covered && !data.reported && (
         <p className="hint">
-          Nothing reported for {data.code ?? symbol} in the latest ASIC report. Only
+          Nothing reported for {data.code ?? symbol} in the latest report. Only
           products with a reported position appear, so this is “not reported”, not
           “zero shorted”.
         </p>
@@ -112,8 +124,17 @@ export default function ShortInterest({ symbol }: Props) {
           </div>
 
           <p className="hint">
-            Ranked <strong>{data.rank}</strong> of {data.reported_products} products
-            reported
+            {data.rank !== undefined ? (
+              <>
+                Ranked <strong>{data.rank}</strong> of {data.reported_products} products
+                reported
+              </>
+            ) : (
+              <>
+                <strong>{data.days_to_cover?.toFixed(1)}</strong> days to cover at
+                average volume
+              </>
+            )}
             {data.percentile !== null &&
               data.percentile !== undefined &&
               (data.observations ?? 0) >= 20 &&
@@ -134,11 +155,30 @@ export default function ShortInterest({ symbol }: Props) {
           <p className="hint">Rising = shorts adding, falling = covering.</p>
 
           {/* Stated every render, deliberately. Without it this reads as
-              today's positioning, which it never is. */}
-          <p className="hint">
-            As at {data.report_date} — {data.report_lag_days} business days stale.
-            ASIC publishes four days in arrears, so this is not today’s book.
-          </p>
+              today's positioning, which it never is under either regime. */}
+          {isAsic ? (
+            <p className="hint">
+              As at {data.report_date} — {data.report_lag_days} business days stale.
+              ASIC publishes four days in arrears, so this is not today’s book.
+            </p>
+          ) : (
+            <p className="hint">
+              As at {data.report_date}. Settlement-date short interest is reported
+              about twice a month, so this is not today’s book.
+            </p>
+          )}
+
+          {/* A different measurement, kept apart on purpose: this is the share
+              of one day's volume that printed short (typically 10-15%), not
+              the share of float held short above. Averaging them is the
+              classic error and is wrong by an order of magnitude. */}
+          {data.daily_short_percent !== undefined && (
+            <p className="hint">
+              Separately, {data.daily_short_percent.toFixed(1)}% of volume printed
+              short on {data.daily_short_date} — a share of the day’s trading, not
+              of the float.
+            </p>
+          )}
         </>
       )}
     </div>

@@ -531,9 +531,14 @@ export interface Reconciliation {
 
 export interface ShortInterest {
   symbol: string;
-  /** False for a US ticker: ASIC's feed is ASX-only. Not the same claim as
+  /** False when neither feed covers this market -- ASX goes to ASIC, US and
+   *  HK to moomoo, and nothing covers the rest. Not the same claim as
    *  "nobody is short". */
   covered: boolean;
+  /** Which regime produced this. The two are different instruments with
+   *  different lags and denominators, so the panel says which it is showing
+   *  rather than presenting one number as if there were only one kind. */
+  source?: "ASIC" | "moomoo";
   /** False when the product is absent from the latest report. Only products
    *  with a reported position appear, so this is "nothing reported", never
    *  "zero shorted". */
@@ -550,8 +555,21 @@ export interface ShortInterest {
   shares_on_issue?: number;
   /** 1 = most shorted product in that day's report. A level means nothing
    *  without it: 3% is top-15% on the ASX. */
+  /** ASIC only -- 1 = most shorted product in that day's report. A level
+   *  means nothing without it: 3% is top-15% on the ASX. The US feed has no
+   *  cross-market ranking, so this is absent there rather than faked. */
   rank?: number;
   reported_products?: number;
+  /** moomoo only. Short interest divided by average daily volume: how many
+   *  days of normal trading it would take the short side to buy back. */
+  days_to_cover?: number;
+  avg_daily_share_volume?: number;
+  /** moomoo only, and a *different measurement* from `percent` -- the share
+   *  of one day's exchange volume that printed short, typically 10-15%,
+   *  against `percent` which is the share of float held short. Never compare
+   *  or average the two. */
+  daily_short_percent?: number;
+  daily_short_date?: string;
   /** Percentage points, signed so that positive means shorts adding. */
   change_1w?: number | null;
   change_1m?: number | null;

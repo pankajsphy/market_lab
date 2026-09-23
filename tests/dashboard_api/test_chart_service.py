@@ -594,3 +594,44 @@ def test_the_wave_count_dispatch_passes_the_bars(monkeypatch):
     build_chart("TEST", indicator_ids=["wave_count"])
 
     assert seen.get("bars") is not None
+
+
+# ---------------------------------------------------------------------------
+# Subchart registry consistency
+# ---------------------------------------------------------------------------
+def test_every_subchart_id_is_registered_in_all_three_places():
+    """A bottom panel needs three registrations that nothing links together.
+
+    Miss `_SUBCHART_ORDER` and `subcharts.sort(key=_SUBCHART_ORDER.index)`
+    raises a bare `ValueError`, which `app.py` maps to a **404 "no data"** --
+    an error that sends you looking at the data source rather than at a
+    missing list entry. Miss `_SUBCHART_RENDERERS` and the row is allocated
+    and left blank, which looks like a broken indicator.
+
+    Same class of bug as the `_measured`/`_research` split in `claude_routes`,
+    and the same fix: assert the registries agree.
+    """
+    from market_lab.core.plotly_charts import _SUBCHART_RENDERERS
+    from market_lab.dashboard_api.chart_service import _SUBCHART_ORDER
+    from market_lab.dashboard_api.indicators_catalog import INDICATORS
+
+    ordered = set(_SUBCHART_ORDER)
+    rendered = set(_SUBCHART_RENDERERS)
+    catalogued = {i["id"] for i in INDICATORS}
+
+    assert ordered == rendered, (
+        "_SUBCHART_ORDER and _SUBCHART_RENDERERS disagree: "
+        f"order-only={sorted(ordered - rendered)} renderer-only={sorted(rendered - ordered)}"
+    )
+    assert ordered <= catalogued, (
+        f"subcharts missing from the indicator catalog: {sorted(ordered - catalogued)}"
+    )
+
+
+def test_a_subchart_missing_from_the_order_list_would_be_caught():
+    """Proves the test above is not vacuous: the failure it guards against
+    really is a raise, not a silent skip."""
+    from market_lab.dashboard_api.chart_service import _SUBCHART_ORDER
+
+    with pytest.raises(ValueError):
+        sorted(["volume", "not_registered"], key=_SUBCHART_ORDER.index)

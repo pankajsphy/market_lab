@@ -1,8 +1,9 @@
-"""OpenD calls beyond OHLCV: quota, watchlist groups, market state, capital flow.
+"""OpenD calls beyond OHLCV: quota, watchlist groups, market state.
 
 `moomoo_client.MoomooClient` covers what the charts need -- klines, quotes,
-snapshots. The gateway serves a good deal more that nothing in this repo asked
-for until now:
+snapshots; `moomoo_positioning` covers short interest and capital flow. What
+is left here is about the *gateway and the account* rather than about any one
+security:
 
 - **`get_history_kl_quota`** is the pre-flight check the probability sweep
   needs. A 63-ticker intraday sweep pulls thousands of bars per name against a
@@ -13,8 +14,6 @@ for until now:
   rather than hand-maintained.
 - **`get_market_state`** answers "is this market open right now", which matters
   before acting on an intraday scan.
-- **`get_capital_flow` / `get_capital_distribution`** are context columns.
-
 Follows `MoomooClient`'s context-manager style, and takes the same view of
 errors: a failed call raises rather than returning a sentinel, so a caller
 cannot mistake "the gateway is down" for "there is nothing to report".
@@ -160,22 +159,6 @@ class MoomooExtras:
         ret, data = ctx.get_market_state(codes)
         if ret != RET_OK:
             raise RuntimeError(f"get_market_state failed: {data}")
-        return data
-
-    def get_capital_flow(self, code: str) -> pd.DataFrame:
-        """Money in and out for one symbol, including the main-force split."""
-        ctx = self._require_ctx()
-        ret, data = ctx.get_capital_flow(code)
-        if ret != RET_OK:
-            raise RuntimeError(f"get_capital_flow({code!r}) failed: {data}")
-        return data
-
-    def get_capital_distribution(self, code: str) -> pd.DataFrame:
-        """Capital in/out bucketed by order size (super, big, mid, small)."""
-        ctx = self._require_ctx()
-        ret, data = ctx.get_capital_distribution(code)
-        if ret != RET_OK:
-            raise RuntimeError(f"get_capital_distribution({code!r}) failed: {data}")
         return data
 
 

@@ -300,12 +300,22 @@ def test_a_percentile_over_too_few_readings_is_withheld(monkeypatch):
     assert "percentile" not in "\n".join(_shorts("ZIP.AX"))
 
 
-def test_a_us_ticker_gets_no_block_at_all():
-    """The feed is ASX-only. A "not available" line on every American name
-    would be noise on most questions this page gets.
+def test_a_us_ticker_no_longer_falls_through_to_nothing(monkeypatch):
+    """This used to assert silence, because ASIC is ASX-only. US names now
+    have their own feed, so the block fills in -- and the *separator* still
+    travels with it rather than being left dangling.
     """
-    assert _shorts("AAPL") == []
-    assert _shorts_block("AAPL") == []
+    monkeypatch.setattr(
+        "market_lab.data.moomoo_positioning.us_short_trend",
+        lambda ctx, code, **kw: {
+            "percent": 0.96, "short_shares": 139.7e6, "days_to_cover": 3.5,
+            "report_date": "2026-08-31", "observations": 40,
+        },
+    )
+    monkeypatch.setattr("market_lab.dashboard_api.moomoo_routes._quote", lambda: object())
+
+    assert _shorts("AAPL")
+    assert _shorts_block("AAPL")[-1] == ""
 
 
 def test_an_asx_block_carries_its_own_separator(monkeypatch):
@@ -526,3 +536,80 @@ def test_an_empty_or_short_frame_is_handled():
     assert _nwo_lines(pd.DataFrame()) == []
     short = _nwo_frame(30)
     assert _nwo_lines(short) == [] or "not computable" in _nwo_lines(short)[0]
+
+
+# ---------------------------------------------------------------------------
+# Chain parity
+# ---------------------------------------------------------------------------
+def test_every_measured_block_is_reachable_from_both_chains():
+    """`_measured` feeds Ask Claude on the chart page and `_research` feeds
+    the Analysis page. Nothing links them, so a new block routinely lands in
+    one and not the other -- it has happened at least twice.
+
+    The allowlist below is the pre-existing gap, recorded rather than fixed
+    here: `_narrative_lines` and `_stop_hunt_lines` are research-only today.
+    Anything *new* must appear in both.
+    """
+    import inspect
+
+    from market_lab.dashboard_api import claude_routes as cr
+
+    # Known research-only, and deliberately so for the first two.
+    ALLOWED_RESEARCH_ONLY = {"_narrative_lines", "_stop_hunt_lines"}
+
+    helpers = {
+        name for name, obj in vars(cr).items()
+        if name.endswith("_lines") and inspect.isfunction(obj)
+    }
+    assert helpers, "expected to find the _*_lines helpers"
+
+    measured = inspect.getsource(cr._measured)
+    # `_research` delegates to per-symbol wrappers, so a helper's name appears
+    # in its wrapper rather than in `_research` itself -- hence scanning every
+    # function except `_measured` for the research side.
+    research = "\n".join(
+        inspect.getsource(obj) for name, obj in vars(cr).items()
+        if inspect.isfunction(obj) and name != "_measured"
+    )
+
+    missing_from_measured = {
+        h for h in helpers
+        if h not in measured and h in research and h not in ALLOWED_RESEARCH_ONLY
+    }
+    assert not missing_from_measured, (
+        f"these blocks feed the Analysis page but not Ask Claude: {sorted(missing_from_measured)}"
+    )
+
+
+def test_the_shorts_block_stays_silent_where_neither_feed_reaches():
+    """A block announcing its own absence on every uncovered name is noise --
+    but this must be silence-by-coverage, distinguishable from a failure,
+    which still returns a line."""
+    from market_lab.dashboard_api.claude_routes import _shorts
+
+    assert _shorts("SH.600000") == []
+
+
+def test_a_us_shorts_block_separates_the_level_from_the_days_flow(monkeypatch):
+    """The two numbers differ by an order of magnitude and are routinely
+    conflated. The block must carry both and say they are not comparable."""
+    from market_lab.dashboard_api import claude_routes as cr
+
+    monkeypatch.setattr(cr, "_us_shorts", cr._us_shorts)  # keep the real one
+    monkeypatch.setattr(
+        "market_lab.data.moomoo_positioning.us_short_trend",
+        lambda ctx, code, **kw: {
+            "percent": 0.96, "short_shares": 139.7e6, "days_to_cover": 3.5,
+            "report_date": "2026-08-31", "observations": 40, "percentile": 50.0,
+            "change_1w": 0.1, "change_1m": None, "change_3m": None,
+            "daily_short_percent": 10.7, "daily_short_date": "2026-09-22",
+        },
+    )
+    monkeypatch.setattr("market_lab.dashboard_api.moomoo_routes._quote", lambda: object())
+
+    body = "\n".join(cr._shorts("AAPL"))
+
+    assert "0.96% of float" in body
+    assert "10.7% of volume printed short" in body
+    assert "not of the float" in body
+    assert "days to cover" in body
