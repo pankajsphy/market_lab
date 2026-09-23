@@ -1522,6 +1522,53 @@ def _add_vwap_band_profile(
         )
 
 
+def _add_corporate_actions(fig: go.Figure, actions: list, df: pd.DataFrame, row: int) -> None:
+    """Ex-dividend dates and splits as markers under the price.
+
+    Drawn at the bar's own low rather than at any price the corporate-action
+    feed reports. The charts here are forward-adjusted (`autype="QFQ"`) while
+    the feed's reference prices are not, so a price from that feed would sit
+    at the wrong level by exactly the adjustment -- and would look plausible
+    doing it. Only the date is common to both.
+
+    A split is marked distinctly from a dividend: one changes the share count
+    and the whole prior series, the other is a cash event.
+    """
+    if not actions or df.empty:
+        return
+
+    first, last = df.index[0], df.index[-1]
+    for kind, symbol, colour in (
+        ("dividend", "triangle-up-open", "#4682b4"),
+        ("split", "star-open", "#b8860b"),
+    ):
+        picked = []
+        for a in actions:
+            if a.get("kind") != kind:
+                continue
+            when = pd.Timestamp(a["date"])
+            if when < first or when > last:
+                continue
+            # The feed's date may be a non-trading day; anchor to the first
+            # bar at or after it so the marker lands on the series.
+            nearest = df.index[df.index >= when]
+            if len(nearest):
+                picked.append((nearest[0], a["detail"]))
+        if not picked:
+            continue
+        fig.add_trace(
+            go.Scatter(
+                x=[p[0] for p in picked],
+                y=[df.loc[p[0], "low"] for p in picked],
+                mode="markers", name=kind,
+                marker=dict(symbol=symbol, size=10, color=colour,
+                            line=dict(width=1.4, color=colour)),
+                hovertext=[p[1] for p in picked], hoverinfo="text+x",
+            ),
+            row=row, col=1,
+        )
+
+
 def _add_volume_profile(fig: go.Figure, profile, df_index, row: int, max_width_frac: float = 0.15) -> None:
     """Render a `core.volume_profile.VolumeProfile` as a horizontal bin
     histogram hugging the right edge of the visible date range (bar width
@@ -1722,6 +1769,41 @@ def _add_volume_delta_panel(fig: go.Figure, df: pd.DataFrame, row: int, *, stepp
     fig.add_hline(y=0, line=dict(color="gray", dash="dot", width=1), row=row, col=1)
 
 
+def _add_capital_flow_panel(fig: go.Figure, df: pd.DataFrame, row: int, *, stepped: bool = False) -> None:
+    """Net capital flow per day, split into institutional and retail.
+
+    Two series rather than one net number, because the whole value of this
+    dataset is the two disagreeing. A day of net inflow driven entirely by
+    the small bucket while the super and big buckets sell is retail buying
+    what institutions are distributing, and a single bar cannot show it.
+
+    `main_in_flow` is the gateway's own super+big aggregate -- the
+    institutional side -- drawn as bars. `sml_in_flow` is the retail side,
+    drawn as a line over them so the divergence reads at a glance rather
+    than having to be reconstructed from two bar colours.
+
+    `stepped` is accepted, not used, for a uniform renderer signature.
+    """
+    if "capital_flow_main" not in df.columns:
+        return
+
+    main = df["capital_flow_main"]
+    colors = ["#26a69a" if (v is not None and v >= 0) else "#ef5350" for v in main]
+    fig.add_trace(
+        go.Bar(x=df.index, y=main, marker_color=colors, name="Institutional flow",
+               showlegend=False, hovertemplate="institutional %{y:,.0f}<extra></extra>"),
+        row=row, col=1,
+    )
+    if "capital_flow_small" in df.columns:
+        fig.add_trace(
+            go.Scatter(x=df.index, y=df["capital_flow_small"], mode="lines",
+                       name="Retail flow", line=dict(color="#b8860b", width=1.2),
+                       hovertemplate="retail %{y:,.0f}<extra></extra>"),
+            row=row, col=1,
+        )
+    fig.add_hline(y=0, line=dict(color="gray", dash="dot", width=1), row=row, col=1)
+
+
 def _add_cvd_panel(fig: go.Figure, df: pd.DataFrame, row: int, *, stepped: bool = False) -> None:
     """Cumulative Volume Delta (`core.indicators.cumulative_volume_delta`)
     as a line.
@@ -1884,6 +1966,7 @@ _SUBCHART_RENDERERS = {
     "rsi": _add_rsi,
     "macd": _add_macd,
     "volume_delta": _add_volume_delta_panel,
+    "capital_flow": _add_capital_flow_panel,
     "cvd": _add_cvd_panel,
     "nwo": _add_nwo,
 }
@@ -1921,6 +2004,7 @@ def build_interactive_chart(
     opening_ranges: list | None = None,
     opening_range_breaks: list | None = None,
     vwap_band_profile=None,
+    corporate_actions=None,
     channel=None,
     wave_count: WaveCount | None = None,
     smc_internal_structure: list[SmcEvent] | None = None,
@@ -2112,6 +2196,8 @@ def build_interactive_chart(
         _add_volume_profile(fig, volume_profile, df.index, row=1)
     if vwap_band_profile is not None:
         _add_vwap_band_profile(fig, vwap_band_profile, row=1)
+    if corporate_actions:
+        _add_corporate_actions(fig, corporate_actions, df, row=1)
     if embedded_volume_profiles:
         for profile, x0, x1 in embedded_volume_profiles:
             _add_embedded_volume_profile(fig, profile, x0, x1, row=1)

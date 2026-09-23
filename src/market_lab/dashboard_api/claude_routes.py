@@ -1536,6 +1536,214 @@ def _us_shorts(symbol: str) -> list[str]:
     return out
 
 
+def _gateway(symbol: str, dataset: str):
+    """A quote context for `symbol`, or None when the dataset does not reach
+    this market. Keeps the three gateway blocks below from repeating the gate.
+    """
+    from market_lab.data import coverage as cov
+
+    if not cov.is_covered(dataset, symbol):
+        return None
+    from . import moomoo_routes
+
+    return moomoo_routes._quote()
+
+
+def _options(symbol: str) -> list[str]:
+    """Is volatility expensive, and which way is the option market leaning.
+
+    Research-only, like `_shorts`: this is a gateway lookup keyed by ticker,
+    not anything derived from the chart's own bars, so it has no place in the
+    chart panel's context and is not a `_*_lines` helper.
+
+    **IV rank and IV percentile are both reported because they are different
+    questions.** Rank is position between the 52-week low and high;
+    percentile is the share of days IV was lower. NFLX reads 64 and 84 on the
+    same day -- two thirds up the range, but higher than on five days in six.
+    Quoting one as the other misreads how unusual the level is.
+    """
+    from market_lab.data.moomoo_options import underlying_overview
+    from market_lab.data.router import run_with_timeout
+
+    from market_lab.data import coverage as cov
+
+    ctx = _gateway(symbol, cov.OPTIONS)
+    if ctx is None:
+        return []
+
+    try:
+        from .shorts_routes import _gateway_code
+
+        overview = run_with_timeout(
+            lambda: underlying_overview(ctx, _gateway_code(symbol)),
+            timeout_seconds=_SHORTS_BUDGET_SECONDS,
+        )
+    except Exception as exc:
+        logger.warning("research options failed for %s: %s", symbol, exc)
+        return ["options: the moomoo gateway did not respond -- unknown, not absent"]
+
+    if not overview:
+        return [f"options: {symbol} has no listed options"]
+
+    out = [
+        f"options (moomoo): implied vol {overview['iv']:.1f}%,"
+        f" IV rank {overview['iv_rank']:.0f} (position between the 52-week low and high),"
+        f" IV percentile {overview['iv_percentile']:.0f}"
+        " (share of days IV was lower -- a different question from rank)"
+    ]
+    if overview.get("iv_minus_hv30") is not None:
+        spread = overview["iv_minus_hv30"]
+        reading = "above" if spread > 0 else "below"
+        out.append(
+            f"  30-day realised vol {overview['hv_30d']:.1f}%, so options are priced"
+            f" {abs(spread):.1f} points {reading} what the stock has actually done"
+        )
+    ratios = []
+    if overview.get("put_call_volume_ratio") is not None:
+        ratios.append(f"volume {overview['put_call_volume_ratio']:.2f}")
+    if overview.get("put_call_oi_ratio") is not None:
+        ratios.append(f"open interest {overview['put_call_oi_ratio']:.2f}")
+    if ratios:
+        out.append(
+            f"  put/call ratio -- {', '.join(ratios)}."
+            " Volume is today's positioning, open interest the standing book;"
+            " a high ratio in both is a position that has been building, in"
+            " volume alone it is a day of hedging"
+        )
+    return out
+
+
+def _reference(symbol: str) -> list[str]:
+    """Who the company is, what analysts think, and where the multiple sits.
+
+    All three are *opinion or description*, not measurement, and the block
+    says so: a consensus target is a mean of whatever each house last
+    published, and houses reaffirm stale numbers for months. The spread and
+    the date carry more than the average does.
+    """
+    from market_lab.data.moomoo_reference import (
+        analyst_consensus,
+        company_profile,
+        rating_summary,
+        valuation,
+    )
+    from market_lab.data.router import run_with_timeout
+
+    from market_lab.data import coverage as cov
+
+    ctx = _gateway(symbol, cov.REFERENCE)
+    if ctx is None:
+        return []
+
+    from .shorts_routes import _gateway_code
+
+    code = _gateway_code(symbol)
+    try:
+        profile, consensus, ratings, value = run_with_timeout(
+            lambda: (
+                company_profile(ctx, code),
+                analyst_consensus(ctx, code),
+                rating_summary(ctx, code, limit=5),
+                valuation(ctx, code),
+            ),
+            timeout_seconds=_SHORTS_BUDGET_SECONDS * 2,
+        )
+    except Exception as exc:
+        logger.warning("research reference failed for %s: %s", symbol, exc)
+        return ["company reference: the moomoo gateway did not respond -- unknown, not absent"]
+
+    out: list[str] = []
+    if profile.get("Company Name"):
+        bits = [f"company: {profile['Company Name']}"]
+        for label, key in (("listed", "Market"), ("founded", "Founded"), ("staff", "Employees")):
+            if profile.get(key):
+                bits.append(f"{label} {profile[key]}")
+        out.append(", ".join(bits))
+
+    if consensus.get("average") is not None:
+        out.append(
+            f"analyst consensus: {consensus.get('rating', '?')} from"
+            f" {consensus.get('total', '?')} analysts, target average"
+            f" {consensus['average']:.2f} (low {consensus.get('lowest', 0):.2f},"
+            f" high {consensus.get('highest', 0):.2f}) as at"
+            f" {consensus.get('update_time_str', 'an unstated date')}"
+        )
+        if consensus.get("buy") is not None:
+            out.append(
+                f"  split: {consensus['buy']:.0f}% buy, {consensus.get('hold', 0):.0f}% hold,"
+                f" {consensus.get('sell', 0):.0f}% sell"
+            )
+        out.append(
+            "  these are opinions with dates, not measurements -- a house that"
+            " reaffirms an old target still counts toward the average"
+        )
+    for r in ratings[:4]:
+        if r.get("target_price") is not None:
+            out.append(
+                f"  {r['institution']}: {r['rating']} target {r['target_price']:.2f}"
+                f" ({r['date']})"
+            )
+
+    if value.get("current") is not None:
+        line = f"valuation: {value.get('valuation_type', 'PE')} {value['current']:.1f}"
+        if value.get("average") is not None:
+            line += f" against its own average of {value['average']:.1f}"
+        out.append(line)
+    return out
+
+
+def _flow(symbol: str) -> list[str]:
+    """Where money went today, split by order size.
+
+    The split is the point. Net inflow with the super and big buckets
+    negative is retail buying what institutions are selling, and the headline
+    number alone cannot show that.
+    """
+    from market_lab.data.moomoo_positioning import capital_distribution
+    from market_lab.data.router import run_with_timeout
+
+    from market_lab.data import coverage as cov
+
+    ctx = _gateway(symbol, cov.CAPITAL_FLOW)
+    if ctx is None:
+        return []
+
+    try:
+        from .shorts_routes import _gateway_code
+
+        dist = run_with_timeout(
+            lambda: capital_distribution(ctx, _gateway_code(symbol)),
+            timeout_seconds=_SHORTS_BUDGET_SECONDS,
+        )
+    except Exception as exc:
+        logger.warning("research capital flow failed for %s: %s", symbol, exc)
+        return ["capital flow: the moomoo gateway did not respond -- unknown, not absent"]
+
+    if dist is None or dist.empty:
+        return []
+
+    row = dist.iloc[0]
+    buckets = []
+    for label, into, out_of in (
+        ("super", "capital_in_super", "capital_out_super"),
+        ("big", "capital_in_big", "capital_out_big"),
+        ("mid", "capital_in_mid", "capital_out_mid"),
+        ("small", "capital_in_small", "capital_out_small"),
+    ):
+        if into in dist.columns and out_of in dist.columns:
+            net = float(row[into]) - float(row[out_of])
+            buckets.append(f"{label} {net / 1e6:+.1f}M")
+    if not buckets:
+        return []
+
+    return [
+        f"capital flow today (net, by order size): {', '.join(buckets)}",
+        "  order size stands in for participant: super and big are where"
+        " institutional prints land, small is retail. The buckets disagreeing"
+        " with each other is the signal, not the total",
+    ]
+
+
 def _shorts_block(symbol: str) -> list[str]:
     """`_shorts` plus its trailing blank, or nothing at all.
 
@@ -1656,6 +1864,9 @@ def _research(symbol: str) -> list[str]:
         + _channel(symbol) + [""]
         + _nwo(symbol) + [""]
         + _edges(symbol) + [""]
+        + _options(symbol) + [""]
+        + _flow(symbol) + [""]
+        + _reference(symbol) + [""]
         + _shorts_block(symbol)
         + _news(symbol) + [""]
         + _cloud(symbol)

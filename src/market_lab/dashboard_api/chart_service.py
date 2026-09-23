@@ -387,7 +387,7 @@ _NEEDS_ATR = _SETUP_LEVEL_IDS | {"swing_strength", "key_level_stacks", "opening_
 # stack visually consistent across requests. "volume" sits first (directly
 # under Price, the traditional convention) but -- like the others -- is now
 # a real, independent toggle rather than an always-on panel.
-_SUBCHART_ORDER = ["volume", "rsi", "macd", "volume_delta", "cvd", "nwo"]
+_SUBCHART_ORDER = ["volume", "rsi", "macd", "volume_delta", "capital_flow", "cvd", "nwo"]
 
 # The subset of _SUBCHART_ORDER that can be computed on a *different*
 # timeframe than the main chart (indicator_ktype) -- "volume" is
@@ -415,6 +415,60 @@ class OhlcvTimeoutError(ValueError):
     -- distinct from a plain "no data for this symbol" `ValueError` so the
     API layer can return 504 instead of 404.
     """
+
+
+def _fetch_corporate_actions(df, symbol: str) -> list | None:
+    """Ex-dividend dates and splits inside the chart's own window."""
+    from market_lab.data import coverage as cov
+    from market_lab.data.moomoo_reference import corporate_actions
+
+    if not cov.is_covered(cov.REFERENCE, symbol) or df.empty:
+        return None
+
+    from . import moomoo_routes
+    from .shorts_routes import _gateway_code
+
+    since = df.index[0].date().isoformat()
+    return corporate_actions(moomoo_routes._quote(), _gateway_code(symbol), since=since) or None
+
+
+def _attach_capital_flow(df, symbol: str) -> None:
+    """Write the gateway's daily capital flow onto `df` as two columns.
+
+    Aligned by calendar date rather than joined positionally: the flow series
+    and the price series come from different endpoints and neither guarantees
+    the other's trading calendar. A day the gateway has no flow for is left
+    NaN, which the renderer draws as a gap -- better than carrying the
+    previous day's figure forward and inventing institutional activity that
+    did not happen.
+
+    Silent for a market the dataset does not reach; the caller logs failures.
+    """
+    from market_lab.data import coverage as cov
+    from market_lab.data.moomoo_positioning import capital_flow
+
+    if not cov.is_covered(cov.CAPITAL_FLOW, symbol) or df.empty:
+        return
+
+    from . import moomoo_routes
+    from .shorts_routes import _gateway_code
+
+    start = df.index[0].date().isoformat()
+    end = df.index[-1].date().isoformat()
+    flow = capital_flow(
+        moomoo_routes._quote(), _gateway_code(symbol),
+        period="day", start=start, end=end,
+    )
+    if flow.empty:
+        return
+
+    dated = flow.copy()
+    dated["_date"] = pd.to_datetime(dated["capital_flow_item_time"]).dt.normalize()
+    dated = dated.drop_duplicates("_date").set_index("_date")
+
+    index_dates = pd.DatetimeIndex(df.index).normalize()
+    df["capital_flow_main"] = dated["main_in_flow"].reindex(index_dates).to_numpy()
+    df["capital_flow_small"] = dated["sml_in_flow"].reindex(index_dates).to_numpy()
 
 
 def build_chart(
@@ -541,6 +595,13 @@ def build_chart(
             continue
         trade_levels.extend(levels)
         levels_by_setup[setup_id] = levels
+
+    corporate_actions = None
+    if "corporate_actions" in wanted:
+        try:
+            corporate_actions = _fetch_corporate_actions(df, symbol)
+        except Exception:
+            logger.exception("corporate_actions failed for %s", symbol)
 
     volume_profile = None
     if "volume_profile" in wanted:
@@ -923,6 +984,20 @@ def build_chart(
     if "volume" in wanted:
         subcharts.append("volume")
 
+    # Fetched per symbol rather than derived from the bars, so it writes its
+    # own columns and is appended only if they landed -- a market the dataset
+    # does not reach leaves no panel rather than an empty one. Deliberately
+    # outside the `indicator_df` block below: the gateway's flow series is
+    # daily, so it cannot honour `indicator_ktype`, which is also why it is
+    # absent from `_CROSS_TIMEFRAME_SUBCHART_IDS`.
+    if "capital_flow" in wanted:
+        try:
+            _attach_capital_flow(df, symbol)
+            if "capital_flow_main" in df.columns:
+                subcharts.append("capital_flow")
+        except Exception:
+            logger.exception("capital_flow failed for %s", symbol)
+
     subchart_wanted = wanted & _CROSS_TIMEFRAME_SUBCHART_IDS
     if subchart_wanted:
         indicator_df = df
@@ -1022,6 +1097,7 @@ def build_chart(
         trade_levels=trade_levels or None,
         volume_profile=volume_profile,
         vwap_band_profile=vwap_band_profile,
+        corporate_actions=corporate_actions,
         dealing_range=dealing_range,
         swing_strengths=swing_strengths or None,
         structural_protection=structural_protection or None,

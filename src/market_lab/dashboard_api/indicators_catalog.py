@@ -438,6 +438,19 @@ INDICATORS: list[dict] = [
         "description": "The high/low of the most recent fully completed calendar week.",
     },
     {
+        "id": "corporate_actions",
+        "label": "Dividends & Splits",
+        "category": CATEGORY_OVERLAY,
+        "description": (
+            "Ex-dividend dates and stock splits marked under the price, from the broker's "
+            "corporate-action record. Dates only: these charts are forward-adjusted and the "
+            "feed's reference prices are not, so a price drawn from it would sit at the wrong "
+            "level by exactly the adjustment -- and look plausible doing it. A split is marked "
+            "distinctly from a dividend, because one rewrites the whole prior series and the "
+            "other is a cash event. US, HK and CN only."
+        ),
+    },
+    {
         "id": "vwap_band_profile",
         "label": "VWAP Band Profile & Candle Delta [BigBeluga]",
         "category": CATEGORY_VOLUME_PROFILE,
@@ -460,6 +473,23 @@ INDICATORS: list[dict] = [
         "label": "Volume Profile",
         "category": CATEGORY_VOLUME_PROFILE,
         "description": "Point of Control and Value Area, computed over the whole visible window.",
+    },
+    {
+        "id": "capital_flow",
+        "label": "Capital Flow (US/HK/CN)",
+        "category": CATEGORY_SUBCHART,
+        "description": (
+            "Daily net capital flow split by order size, as a sub-chart panel. Bars are the "
+            "institutional side (the gateway's super+big aggregate); the line is retail. Two "
+            "series rather than one net figure because the value is in them disagreeing -- "
+            "inflow driven entirely by the small bucket while the big buckets sell is retail "
+            "buying what institutions are distributing, which a single bar cannot show. "
+            "Order size stands in for participant, which is an assumption, not a fact about "
+            "who traded. The distribution is heavy-tailed -- a rebalance or block day can run "
+            "8x the 95th percentile and flatten the rest of the panel -- so the axis is left "
+            "honest and you zoom, rather than clipping bars into looking smaller than they are. "
+            "Empty for ASX names: this account's gateway serves no AU data."
+        ),
     },
     {
         "id": "volume",

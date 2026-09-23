@@ -635,3 +635,48 @@ def test_a_subchart_missing_from_the_order_list_would_be_caught():
 
     with pytest.raises(ValueError):
         sorted(["volume", "not_registered"], key=_SUBCHART_ORDER.index)
+
+
+def test_capital_flow_writes_its_columns_and_registers_its_panel(monkeypatch):
+    """The panel is appended only once its backing columns land, which is what
+    keeps `subcharts` in sync with what is actually on the frame."""
+    import pandas as pd
+
+    from market_lab.dashboard_api import chart_service
+
+    def _attach(df, symbol):
+        df["capital_flow_main"] = 1.0
+        df["capital_flow_small"] = -1.0
+
+    monkeypatch.setattr(chart_service, "_attach_capital_flow", _attach)
+
+    fig = build_chart("AAPL", indicator_ids=["capital_flow"])
+
+    assert {"Institutional flow", "Retail flow"} <= {t.name for t in fig.data if t.name}
+
+
+def test_a_market_without_capital_flow_gets_no_panel_rather_than_an_empty_one(monkeypatch):
+    """An ASX name has no AU entitlement at all. A blank panel would read as
+    "no flow today" instead of "this feed does not reach here"."""
+    from market_lab.dashboard_api import chart_service
+
+    # The real helper returns without writing columns when uncovered.
+    monkeypatch.setattr(chart_service, "_attach_capital_flow", lambda df, symbol: None)
+
+    fig = build_chart("ZIP.AX", indicator_ids=["capital_flow"])
+
+    assert "Institutional flow" not in {t.name for t in fig.data if t.name}
+
+
+def test_a_failing_capital_flow_fetch_costs_only_its_own_panel(monkeypatch):
+    """The per-indicator guard: a gateway problem must not take the chart."""
+    from market_lab.dashboard_api import chart_service
+
+    def boom(df, symbol):
+        raise RuntimeError("gateway down")
+
+    monkeypatch.setattr(chart_service, "_attach_capital_flow", boom)
+
+    fig = build_chart("AAPL", indicator_ids=["capital_flow", "volume"])
+
+    assert fig.data  # the chart still built
