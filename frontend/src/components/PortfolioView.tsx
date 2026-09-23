@@ -116,12 +116,10 @@ export default function PortfolioView() {
   const [txnDraft, setTxnDraft] = useState<NewTransactionDraft>(EMPTY_TRANSACTION_DRAFT);
 
 
-  // Summary figures for the Holdings section header. Closed positions are
-  // still listed (for their realized gain) but hold no market value, so the
-  // headline number counts only what's still open.
-  const openHoldings = holdings.filter((h) => h.status === "Open");
-  const openCount = openHoldings.length;
-  const openMarketValue = openHoldings.reduce((sum, h) => sum + (h.market_value ?? 0), 0);
+  // The Holdings header's totals used to be computed here, for the whole
+  // book at once. They are now per owner *and* per currency, so each panel
+  // sums its own rows -- a single total across currencies was the bug that
+  // split fixed.
 
   const reload = () => setRefreshKey((k) => k + 1);
 

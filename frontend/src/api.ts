@@ -22,6 +22,8 @@ import type {
   OptionPosition,
   OptionVolatility,
   OrderBook,
+  PaperBook,
+  PaperPosition,
   PlotlyFigure,
   PortfolioSummary,
   Reconciliation,
@@ -616,4 +618,29 @@ export function evaluatePosition(body: {
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   }).then((res) => unwrap<SimEvaluation>(res, "Evaluate position"));
+}
+
+export function fetchPaperBook(): Promise<PaperBook> {
+  return fetch("/api/options/sim/paper").then((res) =>
+    unwrap<PaperBook>(res, "Paper positions"));
+}
+
+export function openPaperPosition(body: {
+  name: string;
+  symbol: string;
+  expiry: string;
+  legs: { code: string; quantity: number }[];
+  price_basis?: string;
+  note?: string;
+}): Promise<PaperPosition> {
+  return fetch("/api/options/sim/paper", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  }).then((res) => unwrap<PaperPosition>(res, "Open paper position"));
+}
+
+export function deletePaperPosition(id: number): Promise<{ deleted: boolean }> {
+  return fetch(`/api/options/sim/paper/${id}`, { method: "DELETE" }).then((res) =>
+    unwrap<{ deleted: boolean }>(res, "Delete paper position"));
 }

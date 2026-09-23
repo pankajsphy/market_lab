@@ -911,3 +911,41 @@ export interface SimCatalog {
   max_legs: number;
   notes: Record<string, string>;
 }
+
+export interface PaperMark {
+  as_of: string;
+  value: number;
+  pnl: number;
+  spot: number | null;
+  /** False when some leg had no mark that day. A spread priced from one leg
+   *  is a different position, not a cheap approximation. */
+  complete: boolean;
+}
+
+export interface PaperPosition {
+  id: number;
+  name: string;
+  symbol: string;
+  currency: string;
+  opened_at: string;
+  status: string;
+  note: string | null;
+  net_cost: number;
+  /** Frozen at open so any past mark can be reproduced exactly. */
+  spot_at_open: number | null;
+  rate_at_open: number | null;
+  rate_source: string | null;
+  legs: { code: string; quantity: number; entry_price: number }[];
+  marks: PaperMark[];
+  value: number | null;
+  pnl: number | null;
+  marked_to: string | null;
+  incomplete_mark: boolean;
+}
+
+export interface PaperBook {
+  positions: PaperPosition[];
+  /** A stale archive means every P&L above is stale too, and nothing else on
+   *  the page would say so. */
+  archive: { last_day: string | null; days_since_last: number | null; stale: boolean };
+}

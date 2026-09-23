@@ -311,3 +311,125 @@ def marks_status() -> dict:
             + (f", {status.days_since_last} days ago" if status.days_since_last else "")
         ),
     }
+
+
+# ------------------------------------------------------------ paper trading
+class OpenPaperRequest(BaseModel):
+    name: str
+    symbol: str
+    expiry: str
+    legs: list[LegRequest] = Field(..., min_length=1, max_length=_MAX_LEGS)
+    price_basis: str = "mid"
+    note: str | None = None
+
+
+def _paper_db():
+    from market_lab.options.paper_db import PaperDB
+
+    return PaperDB()
+
+
+def _marks_db():
+    from market_lab.options.marks_db import OptionMarksDB
+
+    return OptionMarksDB()
+
+
+@router.post("/paper")
+def open_paper(req: OpenPaperRequest) -> dict:
+    """Record a hypothetical position at today's real prices.
+
+    Validated against a live chain so the legs are contracts that exist at
+    prices someone was quoting -- a position recorded from typed numbers
+    would be evidence of nothing later.
+    """
+    evaluated = evaluate(EvaluateRequest(
+        symbol=req.symbol, expiry=req.expiry, legs=req.legs,
+        price_basis=req.price_basis,
+    ))
+    if not evaluated.get("listed"):
+        return evaluated
+
+    from market_lab.options.market import FITTED_RATE
+
+    db = _paper_db()
+    position_id = db.open_position(
+        name=req.name.strip() or f"{req.symbol} {req.expiry}",
+        symbol=req.symbol.strip().upper(),
+        legs=[
+            {"kind": "option", "code": leg["code"], "quantity": leg["quantity"],
+             "multiplier": 100, "price": leg["price"],
+             "price_basis": leg["price_basis"], "iv": leg["iv"]}
+            for leg in evaluated["legs"]
+        ],
+        net_cost=evaluated["net_cost"],
+        spot=evaluated.get("spot"),
+        rate=FITTED_RATE,
+        rate_source="fitted to the broker's own Greeks",
+        note=req.note,
+    )
+    return {"id": position_id, **(db.position(position_id) or {})}
+
+
+@router.get("/paper")
+def list_paper(status: str | None = None) -> dict:
+    """Open positions with their history.
+
+    **Cache-only: this never calls the gateway.** Marks come from the
+    archive, which is what makes a page load free -- the lesson
+    `_option_holdings` learned when rendering three rows fetched fourteen
+    live quotes and tripped a rate limit.
+    """
+    from market_lab.options.paper_db import mark_history
+
+    db, marks = _paper_db(), _marks_db()
+    positions = db.positions(status=status)
+
+    out = []
+    for position in positions:
+        history = mark_history(position, marks)
+        latest = history[-1] if history else None
+        out.append({
+            **position,
+            "marks": [
+                {"as_of": m.as_of, "value": m.value, "pnl": m.pnl,
+                 "spot": m.underlying_spot, "complete": m.complete}
+                for m in history
+            ],
+            "value": latest.value if latest else None,
+            "pnl": latest.pnl if latest else None,
+            "marked_to": latest.as_of if latest else None,
+            "incomplete_mark": bool(latest and not latest.complete),
+        })
+
+    archive = marks.status()
+    return {
+        "positions": out,
+        # Surfaced with the positions, because a stale archive means every
+        # P&L above is stale too and nothing else on the page would say so.
+        "archive": {
+            "last_day": archive.last_day,
+            "days_since_last": archive.days_since_last,
+            "stale": archive.stale,
+        },
+    }
+
+
+@router.post("/paper/{position_id}/close")
+def close_paper(position_id: int) -> dict:
+    if not _paper_db().close_position(position_id):
+        raise HTTPException(status_code=404, detail="no open position with that id")
+    return {"id": position_id, "status": "closed"}
+
+
+@router.delete("/paper/{position_id}")
+def delete_paper(position_id: int) -> dict:
+    """Remove a hypothetical.
+
+    Allowed, unlike a real trade: a hypothesis may be abandoned. The archive
+    is untouched -- those marks belong to the market and other positions may
+    hold the same contracts.
+    """
+    if not _paper_db().delete_position(position_id):
+        raise HTTPException(status_code=404, detail="no position with that id")
+    return {"id": position_id, "deleted": True}

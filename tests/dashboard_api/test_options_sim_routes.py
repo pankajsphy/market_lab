@@ -166,3 +166,81 @@ def test_a_stock_leg_prices_off_spot_so_covered_calls_work(chain):
     # 100 shares at spot 72.16, less the 150 credit.
     assert body["net_cost"] == pytest.approx(72.16 * 100 - 150.0)
     assert body["unbounded_up"] is False
+
+
+# ------------------------------------------------------------ paper trading
+@pytest.fixture
+def paper(tmp_path, monkeypatch):
+    from market_lab.options.marks_db import OptionMarksDB
+    from market_lab.options.paper_db import PaperDB
+
+    db = PaperDB(db_path=str(tmp_path / "paper.db"))
+    marks = OptionMarksDB(db_path=str(tmp_path / "marks.db"))
+    monkeypatch.setattr(sim, "_paper_db", lambda: db)
+    monkeypatch.setattr(sim, "_marks_db", lambda: marks)
+    return db, marks
+
+
+def test_a_paper_position_freezes_the_prices_it_was_opened_at(chain, paper):
+    """Recorded at real quotes so it is evidence later rather than a
+    remembered intention."""
+    chain([_row(70, "P", bid_price=0.58, ask_price=0.60)])
+
+    body = client.post("/api/options/sim/paper", json={
+        "name": "test", "symbol": "NFLX", "expiry": "2026-10-02",
+        "legs": [{"code": "US.NFLX261002P70000", "quantity": 1}],
+    }).json()
+
+    assert body["net_cost"] == pytest.approx(59.0)
+    assert body["spot_at_open"] == pytest.approx(72.16)
+    assert body["rate_at_open"] == pytest.approx(0.04)
+    assert body["legs"][0]["entry_price"] == pytest.approx(0.59)
+
+
+def test_reading_the_paper_book_never_touches_the_gateway(paper, monkeypatch):
+    """The lesson `_option_holdings` learned the hard way: marks come from
+    the archive, so a page load costs nothing and cannot trip a rate limit."""
+    def _never():
+        raise AssertionError("listing paper positions must not call the gateway")
+
+    monkeypatch.setattr(sim, "_quote", _never)
+    db, _ = paper
+    db.open_position(name="x", symbol="NFLX", net_cost=59.0,
+                     legs=[{"code": "US.NFLX261002P70000", "quantity": 1,
+                            "price": 0.59, "multiplier": 100}])
+
+    assert client.get("/api/options/sim/paper").status_code == 200
+
+
+def test_the_books_p_and_l_carries_the_archives_own_freshness(paper):
+    """A stale archive means every value in the list is stale too, and
+    nothing else on the page would say so."""
+    db, _ = paper
+    db.open_position(name="x", symbol="NFLX", net_cost=59.0,
+                     legs=[{"code": "US.NFLX261002P70000", "quantity": 1,
+                            "price": 0.59, "multiplier": 100}])
+
+    body = client.get("/api/options/sim/paper").json()
+
+    assert "archive" in body
+    assert body["archive"]["stale"] is True      # nothing archived in this fixture
+
+
+def test_a_hypothesis_can_be_deleted(paper):
+    db, _ = paper
+    position_id = db.open_position(name="x", symbol="NFLX", net_cost=59.0,
+                                   legs=[{"code": "US.NFLX261002P70000", "quantity": 1,
+                                          "price": 0.59, "multiplier": 100}])
+
+    assert client.delete(f"/api/options/sim/paper/{position_id}").status_code == 200
+    assert client.delete(f"/api/options/sim/paper/{position_id}").status_code == 404
+
+
+def test_an_asx_symbol_cannot_be_paper_traded_either(paper):
+    resp = client.post("/api/options/sim/paper", json={
+        "name": "x", "symbol": "ZIP.AX", "expiry": "2026-10-02",
+        "legs": [{"code": "x", "quantity": 1}],
+    })
+
+    assert resp.status_code == 200
+    assert resp.json()["covered"] is False
