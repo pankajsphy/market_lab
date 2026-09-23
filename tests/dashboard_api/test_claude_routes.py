@@ -719,3 +719,68 @@ def test_the_flow_block_reports_the_buckets_not_just_the_total(monkeypatch):
 
     assert "super +2.4M" in body and "big -11.1M" in body
     assert "disagreeing with each other is the signal" in body
+
+
+# ---------------------------------------------------------------------------
+# Research gather caching
+# ---------------------------------------------------------------------------
+def test_the_measured_gather_is_paid_for_once_per_ticker(monkeypatch):
+    """~17s on a US name, and it does not change while someone asks three
+    questions about it."""
+    from market_lab.dashboard_api import claude_routes as cr
+
+    calls = []
+    monkeypatch.setattr(cr, "_gather_research", lambda s: calls.append(s) or ["measured"])
+    monkeypatch.setattr(cr, "_prior_research", lambda s: [])
+    cr._research_cache.clear()
+
+    cr._research("NFLX")
+    cr._research("NFLX")
+
+    assert calls == ["NFLX"], "the second question must not re-gather"
+
+
+def test_a_note_saved_between_questions_is_visible_immediately(monkeypatch):
+    """Prior research sits deliberately outside the cache. A follow-up that
+    could not see the answer just given would break exactly the continuity
+    the research cache exists for.
+    """
+    from market_lab.dashboard_api import claude_routes as cr
+
+    notes = []
+    monkeypatch.setattr(cr, "_gather_research", lambda s: ["measured"])
+    monkeypatch.setattr(cr, "_prior_research", lambda s: list(notes))
+    cr._research_cache.clear()
+
+    first = cr._research("NFLX")
+    notes.append("an answer given a moment ago")
+    second = cr._research("NFLX")
+
+    assert "an answer given a moment ago" not in first
+    assert "an answer given a moment ago" in second
+
+
+def test_different_tickers_do_not_share_a_cached_gather(monkeypatch):
+    from market_lab.dashboard_api import claude_routes as cr
+
+    monkeypatch.setattr(cr, "_gather_research", lambda s: [f"measured {s}"])
+    monkeypatch.setattr(cr, "_prior_research", lambda s: [])
+    cr._research_cache.clear()
+
+    assert "measured NFLX" in cr._research("NFLX")
+    assert "measured AAPL" in cr._research("AAPL")
+
+
+def test_the_cache_is_bounded(monkeypatch):
+    """Unbounded, it would hold a frame-derived context per ticker ever asked
+    about for the life of the process."""
+    from market_lab.dashboard_api import claude_routes as cr
+
+    monkeypatch.setattr(cr, "_gather_research", lambda s: [s])
+    monkeypatch.setattr(cr, "_prior_research", lambda s: [])
+    cr._research_cache.clear()
+
+    for i in range(50):
+        cr._research(f"T{i}")
+
+    assert len(cr._research_cache) <= 33

@@ -1014,6 +1014,18 @@ _SHORTS_HISTORY_DAYS = 400
 _LADDER_TTL_SECONDS = 180.0
 _ladder_cache: dict[str, tuple[float, list[str]]] = {}
 
+# The whole research gather costs ~17s on a US ticker -- `_narrative` ~6s,
+# `_news` ~5s and `_ladder` ~2.5s before any gateway block is counted. Like
+# the digest and the ladder, that is per *ticker*, not per question: three
+# questions about the same name in a sitting should pay for it once.
+#
+# **Prior research is deliberately outside this cache.** It changes the
+# moment an answer is saved, and a follow-up question that could not see the
+# answer just given would break exactly the continuity that feature exists
+# for. So the measured gather is cached and the notes are always re-read.
+_RESEARCH_TTL_SECONDS = 180.0
+_research_cache: dict[str, tuple[float, list[str]]] = {}
+
 
 def _ladder(symbol: str) -> list[str]:
     """One line per timeframe: where price sits on each rung."""
@@ -1862,7 +1874,7 @@ def _key_levels(symbol: str) -> list[str]:
         return ["key levels: unavailable"]
 
 
-def _research(symbol: str) -> list[str]:
+def _gather_research(symbol: str) -> list[str]:
     """The Analysis page's wider context: ladder, structural read, waves,
     combos, divergences, profile, key levels, channel/wedge, the ported
     oscillator, edges, short interest, news, cloud, and prior research.
@@ -1892,8 +1904,27 @@ def _research(symbol: str) -> list[str]:
         + _news(symbol) + [""]
         + _cloud(symbol)
     )
-    # Last, deliberately -- see `_prior_research`. Everything measurable
-    # first, then what was previously concluded from it.
+    return gathered
+
+
+def _research(symbol: str) -> list[str]:
+    """The Analysis page's context: the measured gather plus prior research.
+
+    Only the gather is cached; notes are re-read every time. See
+    `_RESEARCH_TTL_SECONDS`.
+    """
+    import time
+
+    hit = _research_cache.get(symbol)
+    if hit is not None and time.monotonic() - hit[0] < _RESEARCH_TTL_SECONDS:
+        gathered = hit[1]
+    else:
+        gathered = _gather_research(symbol)
+        _research_cache[symbol] = (time.monotonic(), gathered)
+        if len(_research_cache) > 32:
+            oldest = min(_research_cache, key=lambda k: _research_cache[k][0])
+            del _research_cache[oldest]
+
     prior = _prior_research(symbol)
     return gathered + [""] + prior if prior else gathered
 

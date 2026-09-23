@@ -64,6 +64,37 @@ def _estimate_calendar_days(ktype: str, max_count: int) -> int:
     return max(math.ceil(calendar_days), 1)
 
 
+# Sub-daily ktypes. Extended hours is meaningful only on these: measured
+# against the gateway, `extended_time=True` leaves a daily bar byte-identical.
+_INTRADAY_KTYPES = {
+    "K_1M", "K_3M", "K_5M", "K_10M", "K_15M", "K_30M", "K_60M",
+    "K_120M", "K_180M", "K_240M",
+}
+
+
+def _session_kwargs(ktype: str, session: str) -> dict:
+    """The `request_history_kline` kwargs for a session, with the daily guard.
+
+    Regular hours passes nothing at all, so every call made before this
+    parameter existed produces a byte-identical request.
+    """
+    normalised = (session or "rth").lower()
+    if normalised == "rth":
+        return {}
+    if normalised != "eth":
+        raise ValueError(f"session must be 'rth' or 'eth', not {session!r}")
+    if ktype not in _INTRADAY_KTYPES:
+        raise ValueError(
+            f"session='eth' is meaningless on {ktype}: extended hours leave a "
+            "daily-or-coarser bar unchanged, so this would quietly return "
+            "regular-hours data to a caller who asked for extended"
+        )
+
+    from moomoo import Session
+
+    return {"extended_time": True, "session": Session.ETH}
+
+
 class MoomooClient:
     """Small convenience client wrapping OpenQuoteContext."""
 
@@ -114,6 +145,7 @@ class MoomooClient:
         end: str | None = None,
         max_count: int = 180,
         autype: str = "QFQ",
+        session: str = "rth",
     ) -> pd.DataFrame:
         """Historical candlesticks as a DataFrame indexed by date.
 
@@ -129,15 +161,29 @@ class MoomooClient:
                 `start` explicitly for an exact historical range instead.
             max_count: max number of bars to return.
             autype: QFQ (forward-adjusted), HFQ (backward-adjusted), or NONE.
+            session: "rth" (regular hours, the default and byte-identical to
+                every call made before this existed) or "eth" (US extended
+                hours, 04:05-20:00 rather than 09:30-16:00 -- measured at
+                2.5x the bars on a 15-minute frame).
+
+                **Refused on daily and coarser.** Measured against the
+                gateway: `extended_time=True` leaves a daily bar's OHLCV
+                byte-identical, so it would silently return regular-hours
+                data to a caller who explicitly asked for extended. Someone
+                comparing "RTH daily" against "ETH daily" would be comparing
+                a frame with itself and concluding extended hours change
+                nothing.
         """
         ctx = self._require_ctx()
 
+        session_kwargs = _session_kwargs(ktype, session)
         ktype_enum = getattr(KLType, ktype, KLType.K_DAY)
         autype_enum = getattr(AuType, autype, AuType.QFQ)
 
         if start is not None:
             ret, data, _ = ctx.request_history_kline(
                 code=code, start=start, end=end, ktype=ktype_enum, autype=autype_enum, max_count=max_count,
+                **session_kwargs,
             )
             if ret != RET_OK:
                 raise RuntimeError(f"request_history_kline failed: {data}")
@@ -161,6 +207,7 @@ class MoomooClient:
             start = (end_date - dt.timedelta(days=days_back)).isoformat()
             ret, data, _ = ctx.request_history_kline(
                 code=code, start=start, end=end, ktype=ktype_enum, autype=autype_enum, max_count=fetch_max_count,
+                **session_kwargs,
             )
             if ret != RET_OK:
                 raise RuntimeError(f"request_history_kline failed: {data}")
