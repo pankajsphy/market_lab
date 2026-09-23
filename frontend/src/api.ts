@@ -31,6 +31,8 @@ import type {
   ScreenerRunRequest,
   ShortInterest,
   ShortRefreshResult,
+  SimCatalog,
+  SimEvaluation,
   SkillInfo,
   SkillRunRequest,
   SkillRunResponse,
@@ -596,4 +598,22 @@ export function fetchUnusualOptions(count = 30): Promise<{ events: UnusualOption
   const query = new URLSearchParams({ count: String(count) });
   return fetch(`/api/options/unusual?${query}`).then((res) =>
     unwrap<{ events: UnusualOptionEvent[] }>(res, "Unusual option activity"));
+}
+
+export function fetchSimCatalog(): Promise<SimCatalog> {
+  return fetch("/api/options/sim/catalog").then((res) =>
+    unwrap<SimCatalog>(res, "Simulator catalog"));
+}
+
+export function evaluatePosition(body: {
+  symbol: string;
+  expiry: string;
+  legs: { code?: string; kind?: string; quantity: number; price?: number }[];
+  price_basis?: string;
+}): Promise<SimEvaluation> {
+  return fetch("/api/options/sim/evaluate", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  }).then((res) => unwrap<SimEvaluation>(res, "Evaluate position"));
 }

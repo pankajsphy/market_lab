@@ -1838,3 +1838,13 @@
   gap: 8px;
   padding-top: 8px;
 }
+
+/* Legs chosen in the simulator, as removable chips. */
+.sim-legs { display: flex; flex-wrap: wrap; gap: 8px; }
+.sim-leg {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 3px 8px; border-radius: 12px;
+  border: 1px solid rgba(128, 128, 128, 0.4);
+  font-size: 12px;
+}
+.sim-leg button { border: none; background: none; cursor: pointer; padding: 0 2px; }

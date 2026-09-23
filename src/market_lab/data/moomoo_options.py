@@ -92,6 +92,7 @@ def expirations(ctx, code: str) -> list[str]:
 # and concluding the entitlement excludes Greeks is the natural wrong turn.
 _GREEK_NUMERIC = (
     "last_price", "open_price", "high_price", "low_price", "prev_close_price",
+    "bid_price", "ask_price", "bid_vol", "ask_vol",
     "volume", "turnover", "option_strike_price",
     "option_implied_volatility", "option_delta", "option_gamma", "option_vega",
     "option_theta", "option_rho", "option_open_interest", "option_net_open_interest",
@@ -100,8 +101,17 @@ _GREEK_NUMERIC = (
 )
 
 # What a caller actually reads, in the order it is read.
+#
+# **Bid and ask were missing here until a simulator needed them**, though the
+# snapshot has carried them all along -- the equity route keeps them from this
+# same SDK call. Their absence was a quiet loss: `last_price` on an option can
+# be hours old, and without a quote there is no way to tell a real price from
+# a stale one, no mid to value a position at, and no spread to charge for
+# entering it. NFLX's 69 put quotes 0.36 x 0.38 against a last of 0.37.
 _GREEK_FIELDS = (
-    "code", "name", "option_type", "option_strike_price", "last_price",
+    "code", "name", "option_type", "option_strike_price",
+    "bid_price", "ask_price", "bid_vol", "ask_vol",
+    "last_price", "prev_close_price",
     "option_implied_volatility", "option_delta", "option_gamma", "option_vega",
     "option_theta", "option_rho", "option_open_interest", "volume",
     "option_contract_multiplier", "option_expiry_date_distance",

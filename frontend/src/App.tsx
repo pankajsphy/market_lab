@@ -1,6 +1,7 @@
 import { BrowserRouter, NavLink, Navigate, Route, Routes } from "react-router-dom";
 import AnalysisPage from "./pages/AnalysisPage";
 import OptionsPage from "./pages/OptionsPage";
+import OptionsSimPage from "./pages/OptionsSimPage";
 import DashboardPage from "./pages/DashboardPage";
 import FullChartPage from "./pages/FullChartPage";
 import PortfolioView from "./components/PortfolioView";
@@ -40,6 +41,8 @@ export default function App() {
           <Route path="/screener" element={<ScreenerPage />} />
           <Route path="/portfolio" element={<PortfolioView />} />
           <Route path="/options" element={<OptionsPage />} />
+          {/* Linked from the Options page rather than a sixth nav tab. */}
+          <Route path="/options/sim" element={<OptionsSimPage />} />
           <Route path="/analysis" element={<AnalysisPage />} />
           {/* Full-size single chart, opened in its own browser tab from a card. */}
           <Route path="/chart/:cardId" element={<FullChartPage />} />
