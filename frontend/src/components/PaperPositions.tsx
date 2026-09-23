@@ -11,8 +11,9 @@ import type { PaperBook } from "../types";
 //
 // Marks come from the archive rather than a live quote, so this page costs no
 // gateway calls at all. The consequence is that a stale archive means stale
-// P&L, which is why the archive's own state is shown here rather than left to
-// be discovered.
+// P&L, which is why a stale archive is called out here rather than left to be
+// discovered — the archive's own panel, and the button that feeds it, live in
+// ArchiveHealth.
 
 function money(v: number | null | undefined): string {
   if (v === null || v === undefined) return "--";
@@ -64,10 +65,9 @@ export default function PaperPositions({ refreshKey = 0 }: { refreshKey?: number
 
       {book.archive.stale && (
         <p className="error">
-          The chain archive was last written {book.archive.last_day ?? "never"}
-          {book.archive.days_since_last !== null && `, ${book.archive.days_since_last} days ago`}.
-          Every value below is marked to that day, not to today — run
-          scripts/refresh_option_marks.py.
+          Marked to {book.archive.last_day ?? "never"}
+          {book.archive.days_since_last !== null && `, ${book.archive.days_since_last} days ago`},
+          not to today — see the chain archive panel below.
         </p>
       )}
 
