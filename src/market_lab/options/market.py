@@ -49,9 +49,11 @@ class Assumptions:
             "volatility": self.sigma_source,
             "iv_shift": self.iv_shift,
             "model": (
-                "European Black-Scholes. US equity options are American; the "
-                "difference is nil for calls on non-payers and material for "
-                "deep in-the-money puts, where early exercise has value"
+                "Black-Scholes for calls; for puts, plus the early-exercise "
+                "premium from a binomial tree, because US equity options are "
+                "American. Uncorrected, the put price was measured 45 cents "
+                "light on a deep in-the-money NFLX contract; calls need no "
+                "correction and get none"
             ),
             "measure": (
                 "risk-neutral -- what the market's pricing implies, not a "
