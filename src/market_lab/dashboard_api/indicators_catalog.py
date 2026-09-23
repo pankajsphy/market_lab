@@ -438,6 +438,19 @@ INDICATORS: list[dict] = [
         "description": "The high/low of the most recent fully completed calendar week.",
     },
     {
+        "id": "corporate_actions",
+        "label": "Dividends & Splits",
+        "category": CATEGORY_OVERLAY,
+        "description": (
+            "Ex-dividend dates and stock splits marked under the price, from the broker's "
+            "corporate-action record. Dates only: these charts are forward-adjusted and the "
+            "feed's reference prices are not, so a price drawn from it would sit at the wrong "
+            "level by exactly the adjustment -- and look plausible doing it. A split is marked "
+            "distinctly from a dividend, because one rewrites the whole prior series and the "
+            "other is a cash event. US, HK and CN only."
+        ),
+    },
+    {
         "id": "vwap_band_profile",
         "label": "VWAP Band Profile & Candle Delta [BigBeluga]",
         "category": CATEGORY_VOLUME_PROFILE,

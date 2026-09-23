@@ -104,3 +104,42 @@ def valuation(ctx, code: str, *, valuation_type: str | None = None) -> dict:
         "average": scrub(trend.get("average_value")),
         "as_of": scrub(data.get("last_update_time_str")),
     }
+
+
+def corporate_actions(ctx, code: str, *, since: str | None = None) -> list[dict]:
+    """Ex-dividend dates and splits, newest last.
+
+    **Dates only, never prices.** `get_rehab` also carries adjustment
+    factors and unadjusted reference prices, and the charts here fetch
+    `autype="QFQ"` (forward-adjusted). Drawing a raw rehab price onto an
+    adjusted series would put the marker at the wrong level, silently and by
+    exactly the adjustment. The date is consistent across both, so that is
+    all this returns.
+
+    A split is reported as its ratio rather than as base/ert, because
+    "4-for-1" is what a reader recognises and the pair is not.
+    """
+    ret, data = ctx.get_rehab(code)
+    _require(ret, data, f"get_rehab({code!r})")
+    if data is None or data.empty:
+        return []
+
+    out: list[dict] = []
+    for _, row in data.iterrows():
+        date = scrub(row.get("ex_div_date"))
+        if not date or (since and str(date) < since):
+            continue
+
+        cash = scrub(row.get("per_cash_div"))
+        split_base, split_ert = scrub(row.get("split_base")), scrub(row.get("split_ert"))
+        if split_base and split_ert:
+            out.append({
+                "date": str(date), "kind": "split",
+                # base:ert is shares-before:shares-after, so ert/base is the
+                # multiplier a reader knows ("4-for-1").
+                "detail": f"{split_ert:g}-for-{split_base:g} split",
+            })
+        elif cash:
+            out.append({"date": str(date), "kind": "dividend",
+                        "detail": f"ex-dividend {cash:g}"})
+    return sorted(out, key=lambda a: a["date"])

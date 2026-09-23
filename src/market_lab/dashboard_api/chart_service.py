@@ -417,6 +417,21 @@ class OhlcvTimeoutError(ValueError):
     """
 
 
+def _fetch_corporate_actions(df, symbol: str) -> list | None:
+    """Ex-dividend dates and splits inside the chart's own window."""
+    from market_lab.data import coverage as cov
+    from market_lab.data.moomoo_reference import corporate_actions
+
+    if not cov.is_covered(cov.REFERENCE, symbol) or df.empty:
+        return None
+
+    from . import moomoo_routes
+    from .shorts_routes import _gateway_code
+
+    since = df.index[0].date().isoformat()
+    return corporate_actions(moomoo_routes._quote(), _gateway_code(symbol), since=since) or None
+
+
 def _attach_capital_flow(df, symbol: str) -> None:
     """Write the gateway's daily capital flow onto `df` as two columns.
 
@@ -580,6 +595,13 @@ def build_chart(
             continue
         trade_levels.extend(levels)
         levels_by_setup[setup_id] = levels
+
+    corporate_actions = None
+    if "corporate_actions" in wanted:
+        try:
+            corporate_actions = _fetch_corporate_actions(df, symbol)
+        except Exception:
+            logger.exception("corporate_actions failed for %s", symbol)
 
     volume_profile = None
     if "volume_profile" in wanted:
@@ -1075,6 +1097,7 @@ def build_chart(
         trade_levels=trade_levels or None,
         volume_profile=volume_profile,
         vwap_band_profile=vwap_band_profile,
+        corporate_actions=corporate_actions,
         dealing_range=dealing_range,
         swing_strengths=swing_strengths or None,
         structural_protection=structural_protection or None,
