@@ -735,3 +735,98 @@ export interface BacktestJob {
   error?: string;
   params?: BacktestRunRequest;
 }
+
+// -------------------------------------------------------------- options
+// Everything below is US/HK only -- this account's gateway has no AU options
+// feed. An uncovered symbol comes back with `covered: false` and a reason,
+// the same envelope the shorts panel uses.
+
+/** One held option contract, priced live. */
+export interface OptionPosition {
+  code: string;
+  ticker: string;
+  owner: string;
+  /** "NFLX 02 Oct 2026 69 put" -- the OCC symbol in words. */
+  describes: string;
+  contracts: number;
+  option_type: string;
+  option_strike_price: number | null;
+  last_price: number | null;
+  option_implied_volatility: number | null;
+  option_delta: number | null;
+  option_gamma: number | null;
+  option_vega: number | null;
+  option_theta: number | null;
+  option_open_interest: number | null;
+  option_expiry_date_distance: number | null;
+  avg_cost: number | null;
+  total_cost: number | null;
+  market_value: number | null;
+  /** Delta x contracts x 100: how much underlying this behaves like, which
+   *  the premium never shows. */
+  delta_exposure: number | null;
+  /** What the position loses to time decay in a day, in dollars. */
+  theta_per_day: number | null;
+  multiplier_assumed: number;
+  multiplier_reported: number | null;
+  /** True when the broker reports a multiplier other than the 100 the ledger
+   *  assumes -- a mini or split-adjusted contract. Every money figure on the
+   *  position is wrong until it is reconciled, so this is shown loudly. */
+  multiplier_disagrees: boolean;
+}
+
+export interface OptionVolatility {
+  symbol: string;
+  covered: boolean;
+  listed?: boolean;
+  detail?: string;
+  iv?: number | null;
+  /** Position between the 52-week IV low and high. */
+  iv_rank?: number | null;
+  /** Share of days in the year when IV was *lower*. A different question
+   *  from rank, and the two are routinely swapped. */
+  iv_percentile?: number | null;
+  hv_30d?: number | null;
+  hv_30d_percentile?: number | null;
+  /** Implied minus 30-day realised: what the option market charges over what
+   *  the stock has actually been doing. */
+  iv_minus_hv30?: number | null;
+  call_volume?: number | null;
+  put_volume?: number | null;
+  call_open_interest?: number | null;
+  put_open_interest?: number | null;
+  put_call_volume_ratio?: number | null;
+  put_call_oi_ratio?: number | null;
+}
+
+export interface OptionContract {
+  code: string;
+  option_type: string;
+  option_strike_price: number | null;
+  last_price: number | null;
+  option_implied_volatility: number | null;
+  option_delta: number | null;
+  option_gamma: number | null;
+  option_vega: number | null;
+  option_theta: number | null;
+  option_open_interest: number | null;
+  volume: number | null;
+}
+
+export interface UnusualOptionEvent {
+  option_code: string;
+  symbol: string;
+  fill_time: string;
+  option_type: string;
+  strike_price: number | null;
+  price: number | null;
+  volume: number | null;
+  turnover: number | null;
+  dte: number | null;
+  iv: number | null;
+  /** Volume over open interest. Above 1 means the day's trading exceeded the
+   *  whole standing book -- new positioning, not churn. */
+  vo_ratio: number | null;
+  sentiment: string | null;
+  underlying_price: number | null;
+}

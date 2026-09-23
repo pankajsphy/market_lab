@@ -187,3 +187,58 @@ def test_an_empty_payload_is_an_empty_frame_not_a_crash():
     assert as_frame(None).empty
     assert as_frame({}).empty
     assert records(pd.DataFrame()) == []
+
+
+# ------------------------------------------------------------------ options
+def test_iv_rank_and_percentile_are_carried_separately():
+    """They answer different questions and are routinely swapped: rank is
+    position in the 52-week range, percentile is the share of days lower."""
+    from market_lab.data.moomoo_options import underlying_overview
+
+    class Ctx:
+        def get_option_underlying_overview(self, codes):
+            return 0, pd.DataFrame([{
+                "code": "US.NFLX", "iv": 45.589, "iv_rank": 64.302,
+                "iv_percentile": 84.127, "hv_30d": 38.411,
+                "call_volume": 180812, "put_volume": 117162,
+                "call_open_interest": 2499832, "put_open_interest": 2283221,
+            }])
+
+    out = underlying_overview(Ctx(), "US.NFLX")
+
+    assert out["iv_rank"] != out["iv_percentile"]
+    assert out["iv_minus_hv30"] == pytest.approx(7.18, abs=0.01)
+    assert out["put_call_volume_ratio"] == pytest.approx(0.648, abs=0.001)
+    assert out["put_call_oi_ratio"] == pytest.approx(0.913, abs=0.001)
+
+
+def test_a_zero_call_side_does_not_divide_by_zero():
+    """A thinly traded name can have no calls at all."""
+    from market_lab.data.moomoo_options import underlying_overview
+
+    class Ctx:
+        def get_option_underlying_overview(self, codes):
+            return 0, pd.DataFrame([{
+                "code": "US.X", "iv": 20.0, "call_volume": 0, "put_volume": 5,
+                "call_open_interest": 10, "put_open_interest": 3,
+            }])
+
+    assert underlying_overview(Ctx(), "US.X")["put_call_volume_ratio"] is None
+
+
+def test_a_snapshot_of_many_contracts_is_batched():
+    """The gateway caps a snapshot at 400 codes and a multi-expiry chain
+    passes that easily. Batching here means no caller has to remember."""
+    from market_lab.data.moomoo_options import option_snapshot
+
+    seen = []
+
+    class Ctx:
+        def get_market_snapshot(self, codes):
+            seen.append(len(codes))
+            return 0, pd.DataFrame([{"code": c} for c in codes])
+
+    option_snapshot(Ctx(), [f"US.X{i}" for i in range(450)])
+
+    assert len(seen) > 1
+    assert max(seen) <= 200

@@ -20,9 +20,10 @@ hedging; a high ratio in both is a position that has been building.
 
 from __future__ import annotations
 
+import pandas as pd
 from moomoo import RET_OK
 
-from market_lab.data.moomoo_frames import numeric, scrub
+from market_lab.data.moomoo_frames import as_frame, numeric, scrub
 
 _OVERVIEW_NUMERIC = (
     "call_volume", "put_volume", "call_open_interest", "put_open_interest",
@@ -82,3 +83,95 @@ def expirations(ctx, code: str) -> list[str]:
     if data is None or data.empty:
         return []
     return [str(d) for d in data["strike_time"]]
+
+
+# ------------------------------------------------------------ contracts
+# Greeks live on the option *snapshot*, not on the chain. The chain gives
+# identity -- strike, expiry, right, lot size -- and nothing about what the
+# contract is currently worth or how it will move. Reading the chain alone
+# and concluding the entitlement excludes Greeks is the natural wrong turn.
+_GREEK_NUMERIC = (
+    "last_price", "open_price", "high_price", "low_price", "prev_close_price",
+    "volume", "turnover", "option_strike_price",
+    "option_implied_volatility", "option_delta", "option_gamma", "option_vega",
+    "option_theta", "option_rho", "option_open_interest", "option_net_open_interest",
+    "option_contract_multiplier", "option_contract_size",
+    "option_expiry_date_distance", "option_premium",
+)
+
+# What a caller actually reads, in the order it is read.
+_GREEK_FIELDS = (
+    "code", "name", "option_type", "option_strike_price", "last_price",
+    "option_implied_volatility", "option_delta", "option_gamma", "option_vega",
+    "option_theta", "option_rho", "option_open_interest", "volume",
+    "option_contract_multiplier", "option_expiry_date_distance",
+)
+
+# The gateway's snapshot takes up to 400 codes per call.
+_SNAPSHOT_BATCH = 200
+
+
+def option_snapshot(ctx, codes: list[str]) -> pd.DataFrame:
+    """Live prices and Greeks for specific option contracts.
+
+    Batched: the gateway caps a snapshot at 400 codes, and a chain with every
+    expiry selected passes that easily. Batching here rather than at each
+    call site means no caller has to remember.
+    """
+    if not codes:
+        return pd.DataFrame()
+
+    frames = []
+    for i in range(0, len(codes), _SNAPSHOT_BATCH):
+        batch = codes[i:i + _SNAPSHOT_BATCH]
+        ret, data = ctx.get_market_snapshot(batch)
+        if ret != RET_OK:
+            raise RuntimeError(f"get_market_snapshot({len(batch)} options) failed: {data}")
+        if data is not None and not data.empty:
+            frames.append(data)
+    if not frames:
+        return pd.DataFrame()
+
+    merged = numeric(pd.concat(frames, ignore_index=True), _GREEK_NUMERIC)
+    keep = [c for c in _GREEK_FIELDS if c in merged.columns]
+    return merged[keep]
+
+
+def chain(ctx, code: str, expiry: str) -> pd.DataFrame:
+    """Every listed strike for one expiry, with its Greeks.
+
+    Two calls, not one: the chain names the contracts and the snapshot prices
+    them. `expiry` is a single date -- the gateway accepts a range but caps it
+    at 30 days, and one expiry at a time is what a reader looks at anyway.
+    """
+    ret, contracts = ctx.get_option_chain(code, start=expiry, end=expiry)
+    if ret != RET_OK:
+        raise RuntimeError(f"get_option_chain({code!r}, {expiry}) failed: {contracts}")
+    if contracts is None or contracts.empty:
+        return pd.DataFrame()
+
+    greeks = option_snapshot(ctx, list(contracts["code"]))
+    if greeks.empty:
+        return pd.DataFrame()
+    # The snapshot names the strike `option_strike_price`, the chain calls it
+    # `strike_price`. Sorting on the snapshot's own name avoids a merge that
+    # would only be re-deriving what the snapshot already carries.
+    return greeks.sort_values(["option_type", "option_strike_price"]).reset_index(drop=True)
+
+
+def unusual_activity(ctx, *, market=None, count: int = 30) -> pd.DataFrame:
+    """Recent outsized option prints across the market.
+
+    Discovery rather than analysis: this is the one options view not keyed to
+    a symbol you already chose.
+    """
+    from moomoo import OptionMarket
+
+    ret, data = ctx.get_option_event(market or OptionMarket.US_SECURITY, count=count)
+    if ret != RET_OK:
+        raise RuntimeError(f"get_option_event failed: {data}")
+
+    frame = as_frame(data, key="event_list")
+    if frame.empty:
+        return frame
+    return numeric(frame, ("price", "volume", "turnover"))

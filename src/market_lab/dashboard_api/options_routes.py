@@ -1,0 +1,196 @@
+"""FastAPI routes for the Options page.
+
+Four views, ordered by how often they decide anything rather than by how
+much data they move:
+
+1. **Positions** -- the option contracts actually held, priced live with
+   their Greeks. The only view about money already at risk.
+2. **Volatility** -- one call per underlying: IV, IV rank, IV percentile,
+   realised vol and the put/call ratios.
+3. **Chain** -- every strike for one expiry.
+4. **Unusual activity** -- outsized prints across the market, the one view
+   not keyed to a symbol already chosen.
+
+**US (and HK) only**, gated through `data.coverage` like everything else, so
+an ASX name gets a plain "no options feed here" rather than an error. Reads
+are live rather than cached: option Greeks go stale in seconds and a cached
+delta is worse than no delta.
+"""
+
+from __future__ import annotations
+
+import logging
+
+from fastapi import APIRouter, HTTPException, Query
+
+from market_lab.data import coverage as cov
+from market_lab.data.moomoo_frames import records
+from market_lab.portfolio.contracts import STANDARD_OPTION_MULTIPLIER, parse_option_symbol
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/api/options")
+
+
+def _quote():
+    from . import moomoo_routes
+
+    return moomoo_routes._quote()
+
+
+def _gate(symbol: str) -> dict | None:
+    """The uncovered payload for `symbol`, or None when it is covered."""
+    result = cov.coverage(cov.OPTIONS, symbol)
+    return None if result.covered else {"symbol": symbol, **result.as_dict()}
+
+
+def _fail(what: str, exc: Exception):
+    logger.exception("%s failed", what)
+    raise HTTPException(status_code=502, detail=f"{what} failed: {exc}") from exc
+
+
+@router.get("/volatility")
+def volatility(symbol: str = Query(...)) -> dict:
+    """Is volatility expensive on this name, and which way is flow leaning."""
+    from market_lab.data.moomoo_options import underlying_overview
+
+    symbol = symbol.strip().upper()
+    gated = _gate(symbol)
+    if gated:
+        return gated
+
+    from .shorts_routes import _gateway_code
+
+    try:
+        overview = underlying_overview(_quote(), _gateway_code(symbol))
+    except Exception as exc:
+        _fail("option volatility", exc)
+
+    if not overview:
+        return {"symbol": symbol, "covered": True, "listed": False,
+                "detail": "no listed options for this symbol"}
+    return {"symbol": symbol, "covered": True, "listed": True, **overview}
+
+
+@router.get("/expirations")
+def expirations(symbol: str = Query(...)) -> dict:
+    from market_lab.data.moomoo_options import expirations as list_expirations
+
+    symbol = symbol.strip().upper()
+    gated = _gate(symbol)
+    if gated:
+        return gated
+
+    from .shorts_routes import _gateway_code
+
+    try:
+        dates = list_expirations(_quote(), _gateway_code(symbol))
+    except Exception as exc:
+        _fail("option expirations", exc)
+    return {"symbol": symbol, "covered": True, "expirations": dates}
+
+
+@router.get("/chain")
+def chain(symbol: str = Query(...), expiry: str = Query(...)) -> dict:
+    """Every strike for one expiry, with Greeks.
+
+    One expiry at a time on purpose. The gateway would accept a 30-day range,
+    but a name like NFLX lists 17 expiries of ~94 contracts and walking them
+    all is 1,600 rows nobody reads and a great deal of gateway traffic.
+    """
+    from market_lab.data.moomoo_options import chain as option_chain
+
+    symbol = symbol.strip().upper()
+    gated = _gate(symbol)
+    if gated:
+        return gated
+
+    from .shorts_routes import _gateway_code
+
+    try:
+        frame = option_chain(_quote(), _gateway_code(symbol), expiry)
+    except Exception as exc:
+        _fail("option chain", exc)
+    return {"symbol": symbol, "covered": True, "expiry": expiry,
+            "contracts": records(frame)}
+
+
+@router.get("/unusual")
+def unusual(count: int = Query(30, ge=1, le=100)) -> dict:
+    """Outsized option prints across the US market."""
+    from market_lab.data.moomoo_options import unusual_activity
+
+    try:
+        frame = unusual_activity(_quote(), count=count)
+    except Exception as exc:
+        _fail("unusual option activity", exc)
+    return {"events": records(frame)}
+
+
+@router.get("/positions")
+def positions() -> dict:
+    """Held option contracts, priced live.
+
+    **Also checks the contract multiplier the ledger assumes.**
+    `portfolio.contracts` documents the standard 100 as an assumption a
+    symbol cannot confirm -- mini contracts and contracts adjusted for a
+    split carry their own deliverable. The snapshot reports it, so any
+    disagreement is surfaced here rather than silently applied: it would move
+    every money figure on that position, and a wrong multiplier looks exactly
+    like a correct one in a total.
+    """
+    from market_lab.data.moomoo_options import option_snapshot
+    from market_lab.dashboard_api.portfolio_service import list_holdings
+    from market_lab.portfolio.db import PortfolioDB
+
+    holdings = [
+        h for h in list_holdings(PortfolioDB())
+        if h["status"] == "Open" and parse_option_symbol(h["ticker"])
+    ]
+    if not holdings:
+        return {"positions": [], "detail": "no open option positions"}
+
+    by_code = {f"US.{h['ticker']}": h for h in holdings}
+    try:
+        frame = option_snapshot(_quote(), list(by_code))
+    except Exception as exc:
+        _fail("option positions", exc)
+
+    out = []
+    for row in records(frame):
+        holding = by_code.get(row.get("code"))
+        if holding is None:
+            continue
+        contract = parse_option_symbol(holding["ticker"])
+        contracts_held = holding["shares"]
+        delta = row.get("option_delta")
+        theta = row.get("option_theta")
+        reported = row.get("option_contract_multiplier")
+
+        out.append({
+            **row,
+            "ticker": holding["ticker"],
+            "owner": holding["owner"],
+            "contracts": contracts_held,
+            "describes": contract.describe(),
+            "avg_cost": holding["avg_cost"],
+            "total_cost": holding["total_cost"],
+            "market_value": holding["market_value"],
+            # Exposure as if the option were stock: delta x contracts x 100.
+            # The number that says how much underlying this position really
+            # behaves like, which the premium never shows.
+            "delta_exposure": (
+                delta * contracts_held * STANDARD_OPTION_MULTIPLIER
+                if delta is not None else None
+            ),
+            "theta_per_day": (
+                theta * contracts_held * STANDARD_OPTION_MULTIPLIER
+                if theta is not None else None
+            ),
+            "multiplier_assumed": STANDARD_OPTION_MULTIPLIER,
+            "multiplier_reported": reported,
+            "multiplier_disagrees": (
+                reported is not None and abs(reported - STANDARD_OPTION_MULTIPLIER) > 1e-9
+            ),
+        })
+    return {"positions": out}

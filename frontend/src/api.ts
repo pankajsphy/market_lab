@@ -1,41 +1,45 @@
 import type {
+  BacktestCatalog,
+  BacktestJob,
+  BacktestRunRequest,
   CashEntry,
-  ChartCardConfig,
-  DashboardTab,
   CashOwner,
   CashType,
   ChartAnnotations,
-  Dividend,
-  Holding,
-  Indicator,
-  PlotlyFigure,
-  PortfolioSummary,
-  MoomooAccount,
-  MoomooHealth,
-  MoomooPosition,
-  OrderBook,
+  ChartCardConfig,
+  ChartTemplate,
   ClaudeAskRequest,
   ClaudeEvent,
   ClaudeStatus,
+  DashboardTab,
+  Dividend,
+  Holding,
+  Indicator,
+  MoomooAccount,
+  MoomooHealth,
+  MoomooPosition,
+  OptionContract,
+  OptionPosition,
+  OptionVolatility,
+  OrderBook,
+  PlotlyFigure,
+  PortfolioSummary,
+  Reconciliation,
+  ResearchNotes,
   ScreenerJob,
   ScreenerRow,
   ScreenerRunRequest,
+  ShortInterest,
+  ShortRefreshResult,
   SkillInfo,
   SkillRunRequest,
   SkillRunResponse,
   Snapshot,
-  ResearchNotes,
-  BacktestCatalog,
-  BacktestJob,
-  BacktestRunRequest,
-  ChartTemplate,
-  ShortInterest,
-  WaveEntries,
-  ShortRefreshResult,
-  WordCloudData,
   TradeSide,
   Transaction,
-  Reconciliation,
+  UnusualOptionEvent,
+  WaveEntries,
+  WordCloudData,
 } from "./types";
 
 export async function fetchIndicators(): Promise<Indicator[]> {
@@ -554,4 +558,42 @@ export function startBacktestRun(body: BacktestRunRequest): Promise<BacktestJob>
 
 export function fetchBacktestJob(): Promise<BacktestJob> {
   return fetch("/api/backtest/job").then((res) => unwrap<BacktestJob>(res, "Backtest job"));
+}
+
+// ------------------------------------------------------------- options
+// Read live, never cached: Greeks go stale in seconds and a cached delta is
+// worse than no delta.
+
+export function fetchOptionPositions(): Promise<{ positions: OptionPosition[]; detail?: string }> {
+  return fetch("/api/options/positions").then((res) =>
+    unwrap<{ positions: OptionPosition[]; detail?: string }>(res, "Option positions"));
+}
+
+export function fetchOptionVolatility(symbol: string): Promise<OptionVolatility> {
+  const query = new URLSearchParams({ symbol });
+  return fetch(`/api/options/volatility?${query}`).then((res) =>
+    unwrap<OptionVolatility>(res, "Option volatility"));
+}
+
+export function fetchOptionExpirations(
+  symbol: string,
+): Promise<{ covered: boolean; detail?: string; expirations?: string[] }> {
+  const query = new URLSearchParams({ symbol });
+  return fetch(`/api/options/expirations?${query}`).then((res) =>
+    unwrap<{ covered: boolean; detail?: string; expirations?: string[] }>(res, "Option expirations"));
+}
+
+export function fetchOptionChain(
+  symbol: string,
+  expiry: string,
+): Promise<{ covered: boolean; detail?: string; contracts?: OptionContract[] }> {
+  const query = new URLSearchParams({ symbol, expiry });
+  return fetch(`/api/options/chain?${query}`).then((res) =>
+    unwrap<{ covered: boolean; detail?: string; contracts?: OptionContract[] }>(res, "Option chain"));
+}
+
+export function fetchUnusualOptions(count = 30): Promise<{ events: UnusualOptionEvent[] }> {
+  const query = new URLSearchParams({ count: String(count) });
+  return fetch(`/api/options/unusual?${query}`).then((res) =>
+    unwrap<{ events: UnusualOptionEvent[] }>(res, "Unusual option activity"));
 }
