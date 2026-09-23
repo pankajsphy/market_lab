@@ -1610,6 +1610,27 @@ def _options(symbol: str) -> list[str]:
             " a high ratio in both is a position that has been building, in"
             " volume alone it is a day of hedging"
         )
+
+    # The usual reason IV rank is elevated. Without it a high reading reads
+    # as a view about the stock rather than a scheduled event.
+    try:
+        from moomoo import Market
+
+        from market_lab.data.moomoo_calendars import next_earnings
+
+        report = next_earnings(ctx, Market.US, _gateway_code(symbol))
+    except Exception:
+        report = None
+    if report:
+        when = "after the close" if report["pub_type"] == "AFTER" else (
+            "before the open" if report["pub_type"] == "BEFORE" else "")
+        out.append(
+            f"  next earnings {report['date']}"
+            f"{f' ({report['days_away']} days away)' if report.get('days_away') is not None else ''}"
+            f"{f', {when}' if when else ''}."
+            " Implied vol is usually bid into a report and falls after it, so a"
+            " high IV rank this close to one is often the event rather than a view"
+        )
     return out
 
 

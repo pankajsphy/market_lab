@@ -69,7 +69,27 @@ def volatility(symbol: str = Query(...)) -> dict:
     if not overview:
         return {"symbol": symbol, "covered": True, "listed": False,
                 "detail": "no listed options for this symbol"}
-    return {"symbol": symbol, "covered": True, "listed": True, **overview}
+    return {"symbol": symbol, "covered": True, "listed": True,
+            "earnings": _next_earnings(symbol), **overview}
+
+
+def _next_earnings(symbol: str) -> dict | None:
+    """The next scheduled report, or None.
+
+    Never fatal: a missing earnings date is a smaller loss than the whole
+    volatility view, and the calendar is the flakiest of these feeds.
+    """
+    from moomoo import Market
+
+    from market_lab.data.moomoo_calendars import next_earnings
+
+    from .shorts_routes import _gateway_code
+
+    try:
+        return next_earnings(_quote(), Market.US, _gateway_code(symbol))
+    except Exception:
+        logger.exception("next earnings failed for %s", symbol)
+        return None
 
 
 @router.get("/expirations")
@@ -192,5 +212,41 @@ def positions() -> dict:
             "multiplier_disagrees": (
                 reported is not None and abs(reported - STANDARD_OPTION_MULTIPLIER) > 1e-9
             ),
+            **_earnings_against_expiry(contract),
         })
     return {"positions": out}
+
+
+def _earnings_against_expiry(contract) -> dict:
+    """Whether the next report lands before this contract expires.
+
+    The question anyone holding an option through a quarter actually has.
+    An option that expires before the report never sees the move it is
+    priced partly in anticipation of -- and one that straddles it carries a
+    volatility event the Greeks alone do not announce.
+
+    Keyed off the contract's own root, so it works without the page having
+    asked about the underlying separately.
+    """
+    from moomoo import Market
+
+    from market_lab.data.moomoo_calendars import next_earnings
+
+    try:
+        found = next_earnings(_quote(), Market.US, f"US.{contract.root}")
+    except Exception:
+        logger.exception("earnings-vs-expiry failed for %s", contract.root)
+        return {}
+    if not found:
+        return {"earnings": None}
+
+    import datetime as dt
+
+    try:
+        when = dt.date.fromisoformat(found["date"])
+    except ValueError:
+        return {"earnings": found}
+    return {
+        "earnings": found,
+        "earnings_before_expiry": when <= contract.expiry,
+    }

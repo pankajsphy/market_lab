@@ -773,6 +773,21 @@ export interface OptionPosition {
    *  assumes -- a mini or split-adjusted contract. Every money figure on the
    *  position is wrong until it is reconciled, so this is shown loudly. */
   multiplier_disagrees: boolean;
+  earnings?: EarningsDate | null;
+  /** True when the next report lands on or before this contract expires.
+   *  False means the option expires without ever seeing the event it is
+   *  partly priced in anticipation of. */
+  earnings_before_expiry?: boolean;
+}
+
+export interface EarningsDate {
+  date: string;
+  days_away: number | null;
+  /** BEFORE the open moves that morning's bar; AFTER the close moves the
+   *  next one -- one session of exposure versus two. */
+  pub_type: string | null;
+  period: string | null;
+  eps_estimate: number | null;
 }
 
 export interface OptionVolatility {
@@ -797,6 +812,7 @@ export interface OptionVolatility {
   put_open_interest?: number | null;
   put_call_volume_ratio?: number | null;
   put_call_oi_ratio?: number | null;
+  earnings?: EarningsDate | null;
 }
 
 export interface OptionContract {
