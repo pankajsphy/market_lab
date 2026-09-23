@@ -5,6 +5,7 @@ thing Claude sees, so a block that drops the evidence behind a claim is a
 correctness bug even when every detector underneath it is right.
 """
 
+import pytest
 import pandas as pd
 
 from market_lab.core.structure import SwingPoint
@@ -613,3 +614,108 @@ def test_a_us_shorts_block_separates_the_level_from_the_days_flow(monkeypatch):
     assert "10.7% of volume printed short" in body
     assert "not of the float" in body
     assert "days to cover" in body
+
+
+# ---------------------------------------------------------------------------
+# Gateway research blocks: options, capital flow, company reference
+# ---------------------------------------------------------------------------
+GATEWAY_BLOCKS = ["_options", "_flow", "_reference"]
+
+
+@pytest.mark.parametrize("name", GATEWAY_BLOCKS)
+def test_a_gateway_block_is_silent_where_the_dataset_does_not_reach(name):
+    """Silence-by-coverage. A block announcing its own absence on every
+    uncovered name is noise on most questions this page gets."""
+    from market_lab.dashboard_api import claude_routes as cr
+
+    assert getattr(cr, name)("ZIP.AX") == []
+
+
+@pytest.mark.parametrize("name,patch_target", [
+    ("_options", "market_lab.data.moomoo_options.underlying_overview"),
+    ("_flow", "market_lab.data.moomoo_positioning.capital_distribution"),
+    ("_reference", "market_lab.data.moomoo_reference.company_profile"),
+])
+def test_a_gateway_failure_is_reported_rather_than_read_as_absence(
+    name, patch_target, monkeypatch
+):
+    """The other half of the rule. "The gateway did not answer" and "this
+    market has no such feed" must not look the same in a prompt -- one is
+    unknown, the other is known-empty, and a model cannot tell them apart if
+    both are silence.
+    """
+    from market_lab.dashboard_api import claude_routes as cr
+
+    def boom(*a, **k):
+        raise RuntimeError("gateway down")
+
+    monkeypatch.setattr(patch_target, boom)
+    monkeypatch.setattr("market_lab.dashboard_api.moomoo_routes._quote", lambda: object())
+
+    lines = getattr(cr, name)("AAPL")
+
+    assert lines, "a failure must say something"
+    assert "did not respond" in lines[0]
+    assert "unknown, not absent" in lines[0]
+
+
+def test_the_options_block_keeps_iv_rank_and_percentile_apart(monkeypatch):
+    """They are different questions and are constantly swapped: rank is
+    position in the 52-week range, percentile is the share of days lower.
+    NFLX read 64 and 84 on the same day.
+    """
+    from market_lab.dashboard_api import claude_routes as cr
+
+    monkeypatch.setattr(
+        "market_lab.data.moomoo_options.underlying_overview",
+        lambda ctx, code: {
+            "iv": 45.6, "iv_rank": 64.3, "iv_percentile": 84.1,
+            "hv_30d": 38.4, "iv_minus_hv30": 7.2,
+            "put_call_volume_ratio": 0.65, "put_call_oi_ratio": 0.91,
+        },
+    )
+    monkeypatch.setattr("market_lab.dashboard_api.moomoo_routes._quote", lambda: object())
+
+    body = "\n".join(cr._options("NFLX"))
+
+    assert "IV rank 64" in body and "IV percentile 84" in body
+    assert "a different question from rank" in body
+    # And the IV-vs-realised spread is stated with a direction, not a bare number.
+    assert "above what the stock has actually done" in body
+
+
+def test_a_symbol_without_listed_options_says_so_rather_than_going_quiet(monkeypatch):
+    """Distinct from the coverage case: the market is covered, this name
+    simply has no options. Saying nothing would read as "not checked"."""
+    from market_lab.dashboard_api import claude_routes as cr
+
+    monkeypatch.setattr(
+        "market_lab.data.moomoo_options.underlying_overview", lambda ctx, code: {}
+    )
+    monkeypatch.setattr("market_lab.dashboard_api.moomoo_routes._quote", lambda: object())
+
+    assert cr._options("BTTC") == ["options: BTTC has no listed options"]
+
+
+def test_the_flow_block_reports_the_buckets_not_just_the_total(monkeypatch):
+    """Net inflow with the big buckets negative is retail buying what
+    institutions are selling, and a headline number cannot show that."""
+    import pandas as pd
+
+    from market_lab.dashboard_api import claude_routes as cr
+
+    monkeypatch.setattr(
+        "market_lab.data.moomoo_positioning.capital_distribution",
+        lambda ctx, code: pd.DataFrame([{
+            "capital_in_super": 3e6, "capital_out_super": 0.6e6,
+            "capital_in_big": 1e6, "capital_out_big": 12.1e6,
+            "capital_in_mid": 9e6, "capital_out_mid": 1e6,
+            "capital_in_small": 1e6, "capital_out_small": 7.6e6,
+        }]),
+    )
+    monkeypatch.setattr("market_lab.dashboard_api.moomoo_routes._quote", lambda: object())
+
+    body = "\n".join(cr._flow("NFLX"))
+
+    assert "super +2.4M" in body and "big -11.1M" in body
+    assert "disagreeing with each other is the signal" in body
