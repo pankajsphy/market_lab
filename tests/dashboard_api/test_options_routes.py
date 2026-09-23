@@ -184,3 +184,59 @@ def test_a_ledger_failure_is_reported_rather_than_escaping_as_a_500(quote, monke
 
     assert resp.status_code == 502
     assert "ledger" in resp.json()["detail"]
+
+
+# ------------------------------------------------- unrecognised symbols
+class _UnknownCtx:
+    """A gateway that does not recognise the code."""
+
+    def _unknown(self, *a, **k):
+        return -1, "Unknown stock. NFL"
+
+    get_market_snapshot = _unknown
+    get_option_underlying_overview = _unknown
+    get_option_expiration_date = _unknown
+
+
+@pytest.mark.parametrize("path,params,empty_key", [
+    ("/api/options/volatility", {"symbol": "NFL"}, None),
+    ("/api/options/expirations", {"symbol": "NFL"}, "expirations"),
+])
+def test_a_symbol_the_broker_does_not_know_is_answered_not_errored(
+    path, params, empty_key, monkeypatch
+):
+    """Every partially typed ticker produces this. Treating it as an outage
+    means an error banner flickering through "N", "NF", "NFL" on the way to
+    "NFLX" -- and it is not an outage, it is a fair question with a negative
+    answer.
+    """
+    monkeypatch.setattr(options_routes, "_quote", lambda: _UnknownCtx())
+
+    resp = client.get(path, params=params)
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["listed"] is False
+    assert "does not recognise" in body["detail"]
+    if empty_key:
+        assert body[empty_key] == []
+
+
+def test_a_real_gateway_failure_is_still_an_error(monkeypatch):
+    """The distinction that makes the above safe: an unreachable gateway
+    must not be reported as "no such symbol", which would read as a settled
+    negative answer about a name that may well exist.
+    """
+    class _Broken:
+        def get_option_underlying_overview(self, codes):
+            raise RuntimeError("connection refused")
+
+    monkeypatch.setattr(options_routes, "_quote", lambda: _Broken())
+
+    assert client.get("/api/options/volatility", params={"symbol": "NFLX"}).status_code == 502
+
+
+def test_unknown_symbol_detection_does_not_swallow_other_failures():
+    assert options_routes._is_unknown_symbol(Exception("Unknown stock. NFL"))
+    assert not options_routes._is_unknown_symbol(Exception("connection refused"))
+    assert not options_routes._is_unknown_symbol(Exception("high frequency"))

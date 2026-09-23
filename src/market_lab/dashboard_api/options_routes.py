@@ -44,9 +44,26 @@ def _gate(symbol: str) -> dict | None:
     return None if result.covered else {"symbol": symbol, **result.as_dict()}
 
 
+# The gateway's way of saying a code does not exist. That is a negative
+# answer to a fair question, not a failure -- and it is what every partially
+# typed ticker produces, so treating it as an outage means an error banner
+# flickering through "N", "NF", "NFL" on the way to "NFLX".
+_UNKNOWN_STOCK = "unknown stock"
+
+
+def _is_unknown_symbol(exc: Exception) -> bool:
+    return _UNKNOWN_STOCK in str(exc).lower()
+
+
 def _fail(what: str, exc: Exception):
+    """Report a genuine upstream problem as a 502 naming the cause."""
     logger.exception("%s failed", what)
     raise HTTPException(status_code=502, detail=f"{what} failed: {exc}") from exc
+
+
+def _not_found(symbol: str) -> dict:
+    return {"symbol": symbol, "covered": True, "listed": False,
+            "detail": f"the broker does not recognise {symbol}"}
 
 
 @router.get("/volatility")
@@ -64,6 +81,8 @@ def volatility(symbol: str = Query(...)) -> dict:
     try:
         overview = underlying_overview(_quote(), _gateway_code(symbol))
     except Exception as exc:
+        if _is_unknown_symbol(exc):
+            return _not_found(symbol)
         _fail("option volatility", exc)
 
     if not overview:
@@ -106,6 +125,8 @@ def expirations(symbol: str = Query(...)) -> dict:
     try:
         dates = list_expirations(_quote(), _gateway_code(symbol))
     except Exception as exc:
+        if _is_unknown_symbol(exc):
+            return {**_not_found(symbol), "expirations": []}
         _fail("option expirations", exc)
     return {"symbol": symbol, "covered": True, "expirations": dates}
 
@@ -130,6 +151,8 @@ def chain(symbol: str = Query(...), expiry: str = Query(...)) -> dict:
     try:
         frame = option_chain(_quote(), _gateway_code(symbol), expiry)
     except Exception as exc:
+        if _is_unknown_symbol(exc):
+            return {**_not_found(symbol), "contracts": []}
         _fail("option chain", exc)
     return {"symbol": symbol, "covered": True, "expiry": expiry,
             "contracts": records(frame)}
