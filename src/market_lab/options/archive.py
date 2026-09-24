@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from market_lab.data.moomoo_limits import is_rate_limited, limiter
+from market_lab.data.us_sessions import last_session
 from market_lab.options.marks_db import OptionMarksDB, rows_from_chain
 
 WATCH_FILE = Path(__file__).resolve().parents[3] / "config" / "option_watch.csv"
@@ -199,7 +200,10 @@ def refresh(symbols: list[str] | None = None, expiries: int | None = None,
     expensive outcome.
     """
     db = db or OptionMarksDB()
-    today = as_of or dt.date.today()
+    # The session these quotes belong to, not the local calendar date. This
+    # machine is in Sydney, where the US close falls the following morning, so
+    # `date.today()` named a session the rows did not come from.
+    today = as_of or last_session()
     watch, held = plan(symbols, expiries)
 
     result = RefreshResult(as_of=today.isoformat(), rows=0,

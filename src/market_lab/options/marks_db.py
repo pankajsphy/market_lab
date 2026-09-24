@@ -31,6 +31,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from market_lab.data.us_sessions import last_session
+
 DEFAULT_DB_PATH = Path(__file__).resolve().parent / "data" / "option_marks.db"
 
 # Backed up on write, unlike the annotations and card databases. The repo's
@@ -197,7 +199,10 @@ class OptionMarksDB:
             return []
 
         recorded = sorted(dt.date.fromisoformat(d) for d in by_day)
-        now = today or dt.date.today()
+        # The latest session that has actually closed -- not the local date,
+        # which in Sydney is a day ahead of the session being archived and
+        # would report a current archive as one day behind, every morning.
+        now = today or last_session()
         out: list[Gap] = []
 
         # Days where the run did not happen at all.
@@ -234,7 +239,7 @@ class OptionMarksDB:
         gap = None
         if last:
             try:
-                gap = ((today or dt.date.today()) - dt.date.fromisoformat(last)).days
+                gap = ((today or last_session()) - dt.date.fromisoformat(last)).days
             except ValueError:
                 gap = None
         return ArchiveStatus(
@@ -318,7 +323,8 @@ def rows_from_chain(frame: pd.DataFrame, *, symbol: str, spot: float | None) -> 
 DEFAULT_EXPORT_DIR = DEFAULT_DB_PATH.parent / "export"
 
 
-def export_parquet(db: "OptionMarksDB", *, out_dir: Path | str | None = None) -> list[Path]:
+def export_parquet(db: "OptionMarksDB", *, out_dir: Path | str | None = None,
+                   force: bool = False) -> list[Path]:
     """Write the archive out as parquet, one file per calendar month.
 
     **Not a backup of the database -- a copy of the data in a format that
@@ -334,9 +340,19 @@ def export_parquet(db: "OptionMarksDB", *, out_dir: Path | str | None = None) ->
     parquet has no cheap append, and at a few thousand rows a day rewriting
     the current month costs milliseconds.
 
+    **The newest month is always rewritten, never skipped on row count.**
+    Re-archiving a session overwrites its rows in place, which changes their
+    contents and not how many there are -- so the count check cannot see it.
+    Observed: a second run of the day left the parquet holding the earlier
+    fetch's prices while the database held the later one, silently. Only
+    months older than the newest are eligible to be skipped, and those cannot
+    change without a migration, which passes `force`.
+
     Returns the files written. Months already on disk and unchanged in row
     count are skipped, so a daily call does one month's work, not the
-    archive's.
+    archive's. `force` rewrites regardless -- needed by anything that changes
+    rows without changing how many there are, which the skip check cannot
+    see. Re-dating the archive to trading sessions was exactly that.
     """
     import pandas as pd
 
@@ -350,14 +366,17 @@ def export_parquet(db: "OptionMarksDB", *, out_dir: Path | str | None = None) ->
         ).fetchall()
 
         written: list[Path] = []
+        newest = counts[-1]["month"] if counts else None   # ordered by month
         for row in counts:
             month, rows = row["month"], int(row["rows"])
             path = directory / f"option_marks_{month}.parquet"
-            # A finished month whose row count already matches is identical by
-            # construction: (code, as_of) is the primary key, so the only way
-            # to change a month without changing its count is to overwrite a
-            # row in place -- which `record` does, but only for today.
-            if path.exists() and _parquet_rows(path) == rows:
+            # An older month whose row count matches is identical by
+            # construction: nothing writes to a past month except a migration,
+            # and a migration passes `force`. The newest month is exempt --
+            # re-archiving a session rewrites rows in place, which the count
+            # cannot detect.
+            skippable = not force and month != newest
+            if skippable and path.exists() and _parquet_rows(path) == rows:
                 continue
             frame = pd.read_sql_query(
                 "SELECT * FROM option_marks WHERE substr(as_of, 1, 7) = ?"
