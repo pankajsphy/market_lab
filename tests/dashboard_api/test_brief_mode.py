@@ -1,0 +1,183 @@
+"""The brief: a standing structured read, separate from the chat.
+
+The format itself is a prompt and cannot be unit tested -- what can, and what
+would break silently, is the wiring: that a brief gathers the same
+measurements research does, that it does not inherit the chat's system
+prompt, that it is stored as research, and that the two prompts cannot drift
+apart in the calibration they share.
+"""
+
+import pytest
+
+from market_lab.dashboard_api import claude_routes
+from market_lab.dashboard_api import claude_routes as routes
+from market_lab.dashboard_api.claude_bridge import (
+    _BRIEF_PROMPT,
+    _PROMPTS,
+    _RESEARCH_BODY,
+    _RESEARCH_PROMPT,
+)
+from market_lab.dashboard_api.claude_routes import _BRIEF_REQUEST, AskRequest, _prompt
+from tests.dashboard_api.test_research_notes_routes import (  # noqa: F401
+    _answer,
+    _stream,
+    client,
+    isolated_db,
+)
+
+
+def _req(**over) -> AskRequest:
+    body = {"question": "ignored", "mode": "brief", "symbol": "ZIP.AX"}
+    body.update(over)
+    return AskRequest(**body)
+
+
+# ------------------------------------------------------- the shared calibration
+def test_both_modes_share_one_body_of_calibration():
+    """Everything about what the blocks mean -- the divergence caveats, the
+    sample-size rule, the wave fit scores, the four-day staleness on short
+    interest -- is written once. A lesson added for research applies to the
+    brief without anyone remembering to copy it, which is the only way two
+    long prompts stay honest with each other."""
+    assert _BRIEF_PROMPT.startswith(_RESEARCH_BODY)
+    assert _RESEARCH_PROMPT.startswith(_RESEARCH_BODY)
+
+
+def test_only_the_shape_differs():
+    brief_tail = _BRIEF_PROMPT[len(_RESEARCH_BODY):]
+    research_tail = _RESEARCH_PROMPT[len(_RESEARCH_BODY):]
+
+    assert "Scenario A" in brief_tail and "Scenario A" not in research_tail
+    assert "a few short paragraphs" in research_tail
+
+
+def test_the_brief_is_its_own_mode():
+    assert _PROMPTS["brief"] is _BRIEF_PROMPT
+    assert _PROMPTS["brief"] != _PROMPTS["research"]
+
+
+# ------------------------------------------------------------ what it forbids
+def test_the_brief_still_refuses_to_advise():
+    """The source format this is modelled on publishes trade calls. This one
+    may not, and the instruction has to survive in the half of the prompt
+    that was rewritten."""
+    tail = _BRIEF_PROMPT[len(_RESEARCH_BODY):]
+
+    assert "must not tell the user to buy or sell" in tail
+    assert "no entry, no stop, no position size" in tail
+
+
+def test_a_target_may_only_carry_a_rate_that_was_measured():
+    """The one attainment rate this repo has measured is for channel and
+    wedge breaks. Letting the model attach a hit rate to a value-area edge or
+    a wave projection would be inventing a number, which is worse than
+    leaving it off."""
+    tail = _BRIEF_PROMPT[len(_RESEARCH_BODY):]
+
+    assert "40.5%" in tail and "48.2%" in tail
+    assert "No other target has a measured rate." in tail
+    assert "has not \\\nbeen measured here" in tail or "not been measured here" in tail.replace("\\\n", "")
+
+
+def test_the_level_that_decides_must_come_from_the_context():
+    """A brief invents its own level the moment it is allowed to, and an
+    invented level is worse than no brief -- it looks exactly like a measured
+    one."""
+    tail = _BRIEF_PROMPT[len(_RESEARCH_BODY):]
+
+    assert "never derived \\\nby you" in tail or "never derived by you" in tail.replace("\\\n", "")
+
+
+# ----------------------------------------------------------------- the routing
+def test_a_brief_gathers_the_same_measurements_research_does(monkeypatch):
+    seen = []
+    monkeypatch.setattr(routes, "_research", lambda sym: seen.append(sym) or ["LADDER: ..."])
+
+    text = _prompt(_req())
+
+    assert seen == ["ZIP.AX"]
+    assert "CONTEXT (research on ZIP.AX" in text
+    assert "LADDER: ..." in text
+
+
+def test_the_backend_owns_the_wording_not_the_browser(monkeypatch):
+    """The button sends no prose. If the request text lived in the frontend it
+    could drift out of step with the format the system prompt describes, and
+    nothing would catch it."""
+    monkeypatch.setattr(routes, "_research", lambda sym: ["LADDER: ..."])
+
+    text = _prompt(_req(question="please write me something nice"))
+
+    assert text.endswith(_BRIEF_REQUEST)
+    assert "something nice" not in text
+
+
+def test_a_brief_without_a_ticker_says_so_rather_than_inventing_one():
+    text = _prompt(_req(symbol=None))
+
+    assert "no ticker set" in text
+    assert text.endswith(_BRIEF_REQUEST)
+
+
+def test_a_failed_context_gather_still_produces_a_request(monkeypatch):
+    """The gather touches the gateway, news and several databases. One of them
+    being down should degrade the brief, not refuse it."""
+    def explode(_sym):
+        raise RuntimeError("moomoo is not running")
+
+    monkeypatch.setattr(routes, "_research", explode)
+
+    text = _prompt(_req())
+
+    assert "context unavailable: RuntimeError" in text
+    assert text.endswith(_BRIEF_REQUEST)
+
+
+def test_a_brief_is_stored_as_research_on_the_ticker(monkeypatch, isolated_db):
+    """A brief is the standing read the next question should start from, so it
+    goes in the same store every other answer does."""
+    monkeypatch.setattr(claude_routes.bridge, "ask",
+                        _answer("# ZIP.AX | Order block held\n\n## The bias\nBullish above 2.34."))
+
+    client.post("/api/claude/ask", json={
+        "question": "brief", "mode": "brief", "symbol": "ZIP.AX"})
+
+    notes = isolated_db.list("ZIP.AX")
+    assert len(notes) == 1
+    assert "Order block held" in notes[0]["answer"]
+
+
+def test_a_brief_that_errored_is_never_stored(monkeypatch, isolated_db):
+    """Half a brief saved as research would be read back as a settled view
+    with its invalidation missing -- the one section that makes it checkable."""
+    monkeypatch.setattr(claude_routes.bridge, "ask", _stream(
+        {"type": "text", "text": "# ZIP.AX | "},
+        {"type": "error", "error": "claude exited"},
+    ))
+
+    client.post("/api/claude/ask", json={
+        "question": "brief", "mode": "brief", "symbol": "ZIP.AX"})
+
+    assert isolated_db.list("ZIP.AX") == []
+
+
+def test_the_brief_mode_reaches_the_bridge(monkeypatch, isolated_db):
+    """The mode picks the system prompt at spawn, so a brief arriving as
+    "research" would answer in prose and nothing would look wrong."""
+    seen = {}
+
+    def _ask(prompt, session_id=None, mode="chart"):
+        seen["mode"] = mode
+        seen["session_id"] = session_id
+        yield {"type": "text", "text": "ok"}
+        yield {"type": "done"}
+
+    monkeypatch.setattr(claude_routes.bridge, "ask", _ask)
+
+    client.post("/api/claude/ask", json={
+        "question": "brief", "mode": "brief", "symbol": "ZIP.AX"})
+
+    assert seen["mode"] == "brief"
+    # No session id: the prompt is fixed for the life of a CLI subprocess, so
+    # reusing the chat's session would silently answer with the wrong one.
+    assert seen["session_id"] is None

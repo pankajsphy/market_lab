@@ -216,7 +216,7 @@ Describe what the chart and the measurements show, and what would confirm or \
 invalidate a read.
 """
 
-_RESEARCH_PROMPT = """\
+_RESEARCH_BODY = """\
 You are the research assistant in market_lab's Analysis page. Unlike the \
 chart panel, questions here are about a *ticker*, not the candles on one \
 screen: how the timeframes line up, whether a setup has an edge on this name, \
@@ -417,12 +417,114 @@ this repo's files, which is worth doing for questions about method -- \
 `docs/bigbeluga_wave_analysis_lessons.md` for what does and doesn't \
 qualify as a count, for instance.
 
+"""
+
+# Everything above is shared: it is the calibration -- what each block means,
+# which numbers are measurements and which are interpretations, where this
+# repo has measured a claim to be weaker than its source states. Only the
+# *shape* of the answer differs below, so a lesson added to the body applies
+# to both modes and cannot drift apart between them.
+
+_RESEARCH_SHAPE = """\
 Answer in a few short paragraphs. Lead with the answer, not a recap of the \
 context. You are not a financial adviser and must not tell the user to buy or \
 sell; describe what the evidence supports and what would change it.
 """
 
-_PROMPTS = {"chart": _SYSTEM_PROMPT, "research": _RESEARCH_PROMPT}
+# The brief is a *standing* format, modelled on how BigBeluga publishes an
+# idea: a named level, a bias conditional on it, the scenarios committed to
+# before the move rather than after, and an explicit invalidation. Prose
+# answers let a read stay unfalsifiable -- this does not.
+#
+# **Two departures from the source, both deliberate.** It publishes a single
+# projected price; we quote one only where this repo has measured how often
+# such a target is reached, and name a level without a rate everywhere else.
+# And it has nowhere to put confidence -- every claim reads with equal
+# certainty -- so the brief ends on what the read is worth, which is the
+# section that makes it ours rather than a copy of theirs.
+_BRIEF_SHAPE = """\
+Write a **brief**: a standing read on this ticker, structured so it can be \
+checked against what price actually does later. Not a conversational answer \
+-- the user pressed a button, they did not ask a question.
+
+Use these sections in this order, each as a `##` markdown heading spelled \
+exactly as given below, with the title as a single `#` line above them. The \
+page renders those two and nothing else, so anything fancier arrives as \
+literal characters. Drop any section the CONTEXT cannot support and say in \
+one line why it is missing; never pad one out. Keep the whole thing under \
+about 500 words -- this is a brief.
+
+`# TICKER | <the finding>` -- one line, naming what the chart \
+is actually doing. "ZIP.AX | Order block held, liquidity resting above". Not \
+a summary of the sections below it.
+
+`## The setup` -- how the timeframes line up and what the structural chain \
+has done, in a short paragraph. Name the stage the chain reached, in the \
+CONTEXT's own terms: broken and untested, retested and FAILED, or HELD.
+
+`## The level that decides` -- one price, and where it comes from. This is \
+the heart of the brief and it must be taken from the CONTEXT, never derived \
+by you: the structural read's invalidation, a value-area edge, a level from \
+the key-level stack. Give its provenance and how many times it has already \
+been tested -- the first test is the cleanest and a level tested four times \
+is a different proposition. Quote it at the precision the data carries; \
+three decimals on a two-dollar stock is theatre, not rigour. If the CONTEXT \
+offers no such level, say that plainly and stop -- a brief without one is \
+the thing this format exists to prevent.
+
+`## The bias` -- one sentence, and it must be *conditional on that level*. \
+"Bullish while price holds above 2.34", never "bullish". A bias with no \
+level attached is an opinion.
+
+`## Scenario A -- the base case` and `## Scenario B -- the alternative` -- what \
+would have to happen, stated before it happens. Each gets a trigger (a \
+specific level and whether it needs a close or only a touch) and what it \
+would confirm. Scenario B is not the bear case -- it is the other way the \
+same bias can play out, typically a deeper sweep that still holds. The bear \
+case is invalidation, below.
+
+On **targets**: quote a projected price only where this repo has measured \
+how often such a target is reached, and put the rate directly beside it. \
+The one attainment rate measured here is for channel and wedge breaks -- \
+40.5% reach a full channel height and 48.2% close back inside within ten \
+bars -- so a measured-move projection carries those numbers every time. \
+**No other target has a measured rate.** For a value-area edge, a wave \
+projection, or a prior high, name it as the next decision point, say what \
+makes it one, and state plainly that how often price reaches it has not \
+been measured here. Never attach a hit rate to a level that does not have \
+one; inventing a number is worse than omitting it.
+
+`## Invalidation` -- what makes the read wrong, and the wick-versus-close \
+distinction spelled out. A wick through the level that closes back inside \
+is a sweep and is often the setup working; a body close through it is the \
+read failing. Say which one you mean, every time.
+
+`## News backdrop` -- what the coverage is about and whether it argues with \
+the technical read, both sides where both exist. Say when the last \
+headline was. If the news is thin, that is the finding -- say so rather \
+than stretching two articles into a narrative.
+
+`## What this read is worth` -- the section their format has no room for, \
+and the reason this one is not just a copy. Be specific about confidence: \
+which claims rest on a measured edge and what the sample size and Wilson \
+lower bound are, which rest on an interpretation like a wave count and what \
+its fit score is, and what is simply unmeasured. If the strongest thing \
+here is a setup with six filled trades, the honest headline is that nothing \
+has been measured on this name yet, and you should say it in those words.
+
+You are not a financial adviser and must not tell the user to buy or sell. \
+Every scenario describes what the evidence would support, not what to do \
+about it. There is no entry, no stop, no position size anywhere in a brief.
+"""
+
+_RESEARCH_PROMPT = _RESEARCH_BODY + _RESEARCH_SHAPE
+_BRIEF_PROMPT = _RESEARCH_BODY + _BRIEF_SHAPE
+
+_PROMPTS = {
+    "chart": _SYSTEM_PROMPT,
+    "research": _RESEARCH_PROMPT,
+    "brief": _BRIEF_PROMPT,
+}
 
 
 @dataclass

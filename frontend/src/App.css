@@ -1861,3 +1861,72 @@
   font-size: 12px;
   color: color-mix(in srgb, CanvasText 72%, Canvas);
 }
+
+/* The ticker brief.
+   Set as a document rather than as chat: the format is the point, so the
+   sections need to read as sections. Colours come from `Canvas`/`CanvasText`
+   like the rest of this sheet — there are no custom properties here. */
+.brief {
+  border: 1px solid color-mix(in srgb, CanvasText 15%, Canvas);
+  border-radius: 4px;
+  padding: 10px 12px;
+  margin-bottom: 14px;
+}
+
+.brief-body {
+  margin-top: 8px;
+  /* Measured, not full width: a brief is read, and a 200-character line is
+     not. */
+  max-width: 68ch;
+}
+
+.brief-body p {
+  margin: 0 0 8px;
+  line-height: 1.5;
+}
+
+.brief-title {
+  margin: 0 0 10px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+/* The section labels carry the structure, so they are set apart from the body
+   rather than merely bolder than it. */
+.brief-heading {
+  margin: 14px 0 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, CanvasText 60%, Canvas);
+}
+
+.brief-heading:first-child { margin-top: 0; }
+
+.brief-bullet {
+  padding-left: 14px;
+  text-indent: -14px;
+}
+.brief-bullet::before {
+  content: "— ";
+  color: color-mix(in srgb, CanvasText 45%, Canvas);
+}
+
+/* Shows where the text is still arriving, so a pause reads as streaming
+   rather than as finished. */
+.brief-caret {
+  display: inline-block;
+  width: 7px;
+  height: 13px;
+  vertical-align: text-bottom;
+  background: color-mix(in srgb, CanvasText 55%, Canvas);
+  animation: brief-blink 1s steps(2, start) infinite;
+}
+
+@keyframes brief-blink { to { visibility: hidden; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .brief-caret { animation: none; }
+}

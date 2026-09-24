@@ -3,6 +3,7 @@ import BacktestPanel from "../components/BacktestPanel";
 import Term from "../components/Term";
 import ClaudeChat from "../components/ClaudeChat";
 import ResearchNotes from "../components/ResearchNotes";
+import TickerBrief from "../components/TickerBrief";
 import ShortInterest from "../components/ShortInterest";
 import WaveEntries from "../components/WaveEntries";
 import WordCloud from "../components/WordCloud";
@@ -336,6 +337,13 @@ export default function AnalysisPage() {
           {/* Renders nothing when no zone is live -- an invalidated count is
               not worth a panel. */}
           <WaveEntries symbol={ticker.trim().toUpperCase() || null} />
+          {/* Above the notes and the chat: a brief is the standing read the
+              rest of the page argues with, and it saves into the same notes
+              list rendered just below it. */}
+          <TickerBrief
+            symbol={ticker.trim().toUpperCase() || null}
+            onSaved={() => setResearchSaved((n) => n + 1)}
+          />
           <ResearchNotes
             symbol={ticker.trim().toUpperCase() || null}
             refreshKey={researchSaved}

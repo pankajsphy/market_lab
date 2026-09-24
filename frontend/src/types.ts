@@ -445,7 +445,7 @@ export interface ClaudeAskRequest {
   question: string;
   /** "chart" = about the chart on screen; "research" = about the ticker
    *  (timeframe ladder, measured setup edges, news). */
-  mode?: "chart" | "research";
+  mode?: "chart" | "research" | "brief";
   session_id?: string | null;
   symbol?: string | null;
   ktype?: string | null;

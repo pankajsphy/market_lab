@@ -41,6 +41,8 @@ class AskRequest(BaseModel):
     # Analysis page: the whole timeframe ladder, the measured setup edges from
     # the probability sweep, and recent news -- the questions you'd ask before
     # opening a position rather than about the candles in front of you.
+    # "brief" gathers the same context as research but returns the standing
+    # structured read instead of a conversational answer.
     mode: str = "chart"
     # Omitted on the first question; the browser echoes back whatever the
     # `session` event gave it, which is what keeps the conversation going.
@@ -1929,13 +1931,24 @@ def _research(symbol: str) -> list[str]:
     return gathered + [""] + prior if prior else gathered
 
 
+# What a brief asks for. Owned here rather than typed by the browser: the
+# button sends no prose, so the request cannot drift from the format the
+# system prompt describes, and there is one place to change it.
+_BRIEF_REQUEST = (
+    "Write the brief for this ticker, in the sections given, from the CONTEXT "
+    "above. Where a section has no evidence behind it, say so in one line "
+    "rather than filling it."
+)
+
+
 def _prompt(req: AskRequest) -> str:
     """The user's question, prefixed with what they're looking at."""
-    if req.mode == "research":
+    if req.mode in ("research", "brief"):
+        asked = _BRIEF_REQUEST if req.mode == "brief" else req.question
         if not req.symbol:
             return (
                 "CONTEXT: no ticker set -- the user hasn't named one yet, so no "
-                f"measurements were gathered.\n\n{req.question}"
+                f"measurements were gathered.\n\n{asked}"
             )
         try:
             gathered = _research(req.symbol)
@@ -1945,8 +1958,9 @@ def _prompt(req: AskRequest) -> str:
         return (
             f"CONTEXT (research on {req.symbol}, gathered by market_lab)\n"
             + "\n".join(gathered)
-            + f"\n\n{req.question}"
+            + f"\n\n{asked}"
         )
+
 
     if not req.symbol:
         return req.question
@@ -2012,7 +2026,7 @@ def ask(req: AskRequest) -> StreamingResponse:
         # Only research-mode answers, only with a ticker to key them to, and
         # never a turn that errored -- a half-streamed answer saved as
         # research would poison every later question about the name.
-        if req.mode == "research" and req.symbol and not failed:
+        if req.mode in ("research", "brief") and req.symbol and not failed:
             try:
                 research_db.add(
                     req.symbol, req.question, "".join(parts),
