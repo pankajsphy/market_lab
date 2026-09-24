@@ -199,12 +199,12 @@ def test_an_empty_watch_list_is_reported_rather_than_silently_doing_nothing(db, 
 
 
 # ------------------------------------------------------------ gap reporting
-def _record(db, day: str, symbols=("NFLX", "AAPL")):
+def _record(db, day: str, symbols=("NFLX", "AAPL"), *, price: float = 1.1):
     for symbol in symbols:
         db.record([{
             "code": f"US.{symbol}261002C100000", "symbol": symbol,
             "expiry": "2026-10-02", "right": "C", "strike": 100.0,
-            "bid": 1.0, "ask": 1.2, "last_price": 1.1, "underlying_spot": 100.0,
+            "bid": 1.0, "ask": 1.2, "last_price": price, "underlying_spot": 100.0,
         }], as_of=dt.date.fromisoformat(day))
 
 
@@ -295,9 +295,8 @@ def test_the_export_round_trips_every_row(db, tmp_path):
 
 
 def test_a_finished_month_is_not_rewritten(db, tmp_path):
-    """A daily export should do one month's work, not the archive's. A month
-    whose row count already matches cannot have changed: `(code, as_of)` is
-    the primary key, so the only in-place overwrite is today's own rows."""
+    """A daily export should do one month's work, not the archive's. Nothing
+    writes to a past month except a migration, which passes `force`."""
     _record(db, "2026-08-31")
     export_parquet(db, out_dir=tmp_path)
 
@@ -305,6 +304,36 @@ def test_a_finished_month_is_not_rewritten(db, tmp_path):
     written = export_parquet(db, out_dir=tmp_path)
 
     assert [p.name for p in written] == ["option_marks_2026-09.parquet"]
+
+
+def test_re_archiving_a_session_still_reaches_the_parquet(db, tmp_path):
+    """The blind spot in the row-count check, found by running the real job
+    twice in one session. Overwriting a day's rows changes their contents and
+    not how many there are, so the parquet silently kept the earlier fetch's
+    prices while the database held the later one."""
+    _record(db, "2026-09-23", price=1.10)
+    export_parquet(db, out_dir=tmp_path)
+
+    _record(db, "2026-09-23", price=2.20)          # same session, fresh quotes
+    export_parquet(db, out_dir=tmp_path)
+
+    frame = pd.read_parquet(tmp_path / "option_marks_2026-09.parquet")
+    assert set(frame["last_price"]) == {2.20}
+
+
+def test_a_migration_can_force_past_the_skip(db, tmp_path):
+    """Re-dating the archive changed no row counts at all, so without this the
+    export would have kept every old date. August is the test subject because
+    only a month that is *not* the newest is ever skippable."""
+    _record(db, "2026-08-31")
+    _record(db, "2026-09-23")
+    export_parquet(db, out_dir=tmp_path)
+
+    # A plain export leaves August alone and refreshes only the newest month.
+    assert [p.name for p in export_parquet(db, out_dir=tmp_path)] == [
+        "option_marks_2026-09.parquet"]
+    assert sorted(p.name for p in export_parquet(db, out_dir=tmp_path, force=True)) == [
+        "option_marks_2026-08.parquet", "option_marks_2026-09.parquet"]
 
 
 def test_the_current_month_is_rewritten_when_it_grows(db, tmp_path):
@@ -316,3 +345,35 @@ def test_the_current_month_is_rewritten_when_it_grows(db, tmp_path):
 
     assert [p.name for p in written] == ["option_marks_2026-09.parquet"]
     assert len(pd.read_parquet(tmp_path / "option_marks_2026-09.parquet")) == 4
+
+
+# --------------------------------------------------- dating rows by session
+def test_a_run_dates_its_rows_by_trading_session_not_by_the_local_calendar(db, gateway,
+                                                                           monkeypatch):
+    """The defect this fixes. On a Sydney machine the US close falls the next
+    morning, so `date.today()` filed every row under a session it did not come
+    from -- a day ahead of the truth, for every price in the archive."""
+    monkeypatch.setattr(archive, "last_session", lambda: dt.date(2026, 9, 23))
+
+    result = archive.refresh(["NFLX"], 1, db=db, open_context=lambda: gateway)
+
+    assert result.as_of == "2026-09-23"
+    assert db.status(today=dt.date(2026, 9, 23)).last_day == "2026-09-23"
+
+
+def test_a_correctly_dated_archive_does_not_report_itself_behind(db, gateway, monkeypatch):
+    """The other half of the fix, and the easier half to miss. Once rows carry
+    the session date, comparing them against the *local* date makes a current
+    archive look a day stale every single morning -- which would train
+    everyone to ignore the staleness warning."""
+    monkeypatch.setattr(archive, "last_session", lambda: dt.date(2026, 9, 23))
+    archive.refresh(["NFLX"], 1, db=db, open_context=lambda: gateway)
+
+    # Sydney's clock has already rolled over to the 24th; the session has not.
+    import market_lab.options.marks_db as marks
+
+    monkeypatch.setattr(marks, "last_session", lambda: dt.date(2026, 9, 23))
+
+    assert db.status().days_since_last == 0
+    assert db.status().stale is False
+    assert db.gaps() == []
