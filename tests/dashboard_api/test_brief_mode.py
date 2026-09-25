@@ -181,3 +181,33 @@ def test_the_brief_mode_reaches_the_bridge(monkeypatch, isolated_db):
     # No session id: the prompt is fixed for the life of a CLI subprocess, so
     # reusing the chat's session would silently answer with the wrong one.
     assert seen["session_id"] is None
+
+
+def test_a_turn_that_ends_badly_is_not_cached_even_without_an_error_event(
+        monkeypatch, isolated_db):
+    """The CLI can fail on the closing `done` rather than by emitting an
+    `error`. Checking only for `error` cached those as settled research --
+    and a brief is exactly the thing later questions build on."""
+    monkeypatch.setattr(claude_routes.bridge, "ask", _stream(
+        {"type": "text", "text": "# ZIP.AX | partial"},
+        {"type": "done", "is_error": True},
+    ))
+
+    client.post("/api/claude/ask", json={
+        "question": "brief", "mode": "brief", "symbol": "ZIP.AX"})
+
+    assert isolated_db.list("ZIP.AX") == []
+
+
+def test_a_clean_turn_is_still_cached(monkeypatch, isolated_db):
+    """The guard above must not swallow ordinary successes -- `done` carries
+    is_error on every turn, false on the good ones."""
+    monkeypatch.setattr(claude_routes.bridge, "ask", _stream(
+        {"type": "text", "text": "# ZIP.AX | fine"},
+        {"type": "done", "is_error": False},
+    ))
+
+    client.post("/api/claude/ask", json={
+        "question": "brief", "mode": "brief", "symbol": "ZIP.AX"})
+
+    assert len(isolated_db.list("ZIP.AX")) == 1

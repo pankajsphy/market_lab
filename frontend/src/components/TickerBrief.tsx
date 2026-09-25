@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { askClaude } from "../api";
 
 // A standing structured read on one ticker, in the shape BigBeluga publishes
@@ -64,6 +64,17 @@ export default function TickerBrief({
   const [error, setError] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState<number | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+
+  // A brief is about one ticker, and nothing on it says which. Left on screen
+  // after the ticker changes it reads as a brief for the new name — the same
+  // levels, the same invalidation, now attached to a different stock. Abort
+  // any run in flight too, or its chunks stream into the wrong symbol.
+  useEffect(() => {
+    abortRef.current?.abort();
+    setText("");
+    setError(null);
+    setElapsed(null);
+  }, [symbol]);
 
   const write = useCallback(async () => {
     if (!symbol || busy) return;

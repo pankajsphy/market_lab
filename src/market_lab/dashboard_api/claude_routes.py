@@ -2018,6 +2018,12 @@ def ask(req: AskRequest) -> StreamingResponse:
                     parts.append(event.get("text", ""))
                 elif event.get("type") == "error":
                     failed = True
+                elif event.get("type") == "done" and event.get("is_error"):
+                    # The CLI can end a turn badly without ever emitting an
+                    # `error` event -- it reports it on the closing `done`
+                    # instead. Checking only for `error` cached those turns as
+                    # settled research.
+                    failed = True
                 yield from _sse([event])
         except ClaudeUnavailableError as exc:
             failed = True
