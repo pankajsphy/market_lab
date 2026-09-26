@@ -15,6 +15,8 @@ import type {
   ClaudeStatus,
   DashboardTab,
   Dividend,
+  DirectionForecast,
+  DirectionForecastHistoryResponse,
   Holding,
   Indicator,
   MoomooAccount,
@@ -343,6 +345,22 @@ export function fetchScreenerRuns(): Promise<string[]> {
 export function fetchScreenerRun(runDate: string): Promise<ScreenerRow[]> {
   return fetch(`/api/screener/runs/${encodeURIComponent(runDate)}`).then((res) =>
     unwrap<ScreenerRow[]>(res, "Fetch screener run"),
+  );
+}
+
+// -------------------------------------------------------- Daily direction forecast
+
+export function fetchForecastLatest(symbol: string, signal?: AbortSignal): Promise<DirectionForecast> {
+  const query = new URLSearchParams({ symbol });
+  return fetch(`/api/forecast/latest?${query}`, { signal }).then((res) =>
+    unwrap<DirectionForecast>(res, "Fetch latest forecast"),
+  );
+}
+
+export function fetchForecastHistory(symbol: string, signal?: AbortSignal): Promise<DirectionForecastHistoryResponse> {
+  const query = new URLSearchParams({ symbol });
+  return fetch(`/api/forecast/history?${query}`, { signal }).then((res) =>
+    unwrap<DirectionForecastHistoryResponse>(res, "Fetch forecast history"),
   );
 }
 

@@ -67,6 +67,7 @@ from .backtest_routes import router as backtest_router
 from .templates_routes import router as templates_router
 from .waves_routes import router as waves_router
 from .watchlist_routes import router as watchlist_router
+from .forecast_routes import router as forecast_router
 from .wordcloud_routes import router as wordcloud_router
 from .skills_routes import router as skills_router
 from .tasks_routes import router as tasks_router
@@ -120,6 +121,7 @@ app.include_router(shorts_router)
 app.include_router(options_router)
 app.include_router(options_sim_router)
 app.include_router(waves_router)
+app.include_router(forecast_router)
 app.include_router(templates_router)
 app.include_router(backtest_router)
 app.include_router(tasks_router)
