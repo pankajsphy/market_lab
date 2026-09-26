@@ -15,7 +15,7 @@ import pandas as pd
 from market_lab.core.sessions import split_into_sessions
 from market_lab.scanning.risk import fixed_distance
 from ..setups.base import TradeLevel
-from .exit_rules import Exit, ExitState, FixedExitRule
+from .exit_rules import Exit, ExitState, FixedExitRule, entry_bar_exit
 
 StopFn = Callable[[pd.DataFrame, pd.Series, TradeLevel, float], float]
 TargetFn = Callable[[pd.DataFrame, pd.Series, TradeLevel, float], float]
@@ -237,13 +237,24 @@ def simulate_trades(
         # rules' own docstring always said "from the trade's entry bar onward";
         # only the loop disagreed.
         #
-        # Intrabar order is unknowable from OHLC, so the entry bar resolves the
-        # same way the rules already resolve a bar that touches both levels:
-        # the stop wins. That is the conservative reading, and a backtest that
-        # is wrong here is wrong in the direction that flatters it.
+        # **On the entry bar, adverse outcomes only.** Intrabar order is
+        # unknowable from OHLC, and the two sides of that ignorance are not
+        # symmetric. A stop inside the entry bar's range may have happened
+        # before the fill, so assuming it happened after is the safe reading.
+        # A *target* inside that range is the same ambiguity pointing the
+        # other way -- a long filled at 100 on a bar whose high was 103 may
+        # well have printed that high on the way down, before the fill --
+        # and booking it is the unsafe reading.
+        #
+        # Measured, not reasoned: checking the entry bar symmetrically moved
+        # 179 trades from loss to win across the sweep and nearly doubled
+        # total R. A fix for an optimistic bug cannot be allowed to introduce
+        # a larger one.
         for i in range(entry_index, end):
             bar = df.iloc[i]
-            result = exit_rule.check(state, bar)
+            first_bar = i == entry_index
+            result = (entry_bar_exit(exit_rule, state, bar) if first_bar
+                      else exit_rule.check(state, bar))
             if result is not None:
                 exit_date = df.index[i]
                 exit_price = _fill_price(result, bar, state.direction,

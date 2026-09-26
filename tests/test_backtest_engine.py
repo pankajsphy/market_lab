@@ -393,3 +393,58 @@ def test_the_entry_bars_own_open_is_not_treated_as_a_gap():
     # The bar did trade to 94, so it is a stop -- but at 99, not at the 95 open.
     assert trade.exit_reason == "stop"
     assert trade.exit_price == pytest.approx(99.0)
+
+
+def test_a_target_reached_on_the_entry_bar_is_not_booked_as_a_win():
+    """The asymmetry that makes the entry-bar check honest.
+
+    A long filled at 100 on a bar whose high was 103 may well have printed
+    that high *before* the dip that filled it. OHLC cannot say. Treating the
+    stop and the target the same way here is not neutral -- it hands the
+    strategy every ambiguous bar. Measured: doing so moved 179 trades from
+    loss to win across the sweep and nearly doubled total R, which is a larger
+    bias than the one the entry-bar check was added to remove.
+    """
+    df = _ohlc([
+        [100, 101, 99.5, 100],
+        [103, 103.5, 99.8, 100],    # high 103 clears the 102 target; fills at 100
+        [100, 100.5, 100, 100],
+        [100, 100.5, 100, 100],
+    ])
+
+    trade = _one(df, stop=99.0, target=102.0)
+
+    assert trade.exit_reason != "target"
+
+
+def test_an_adverse_entry_bar_is_still_honoured():
+    """The other half: the stop side of the same ambiguity is taken, because
+    assuming the worst ordering is the safe reading rather than the flattering
+    one. Without this the original bug is back."""
+    df = _ohlc([
+        [100, 101, 99.5, 100],
+        [100, 100.5, 98, 100],
+        [100, 103, 100, 103],
+        [103, 104, 102, 103],
+    ])
+
+    assert _one(df, stop=99.0, target=102.0).exit_reason == "stop"
+
+
+def test_the_entry_bar_cannot_advance_a_trailing_stop():
+    """`BreakevenAtProgressRule` moves the stop to entry once price has run
+    most of the way to target. On the entry bar that progress cannot be timed,
+    so allowing it would turn a genuine loss into a breakeven on exactly the
+    bars where we know least."""
+    df = _ohlc([
+        [100, 101, 99.5, 100],
+        [100, 108.0, 99.2, 100],   # reaches the 107.5 trigger *and* dips to 99.2
+        [100, 100.5, 94, 95],      # then falls hard
+        [95, 95.5, 94, 95],
+    ])
+
+    trade = _one(df, stop=99.0, target=110.0, rule=BreakevenAtProgressRule(trigger_frac=0.75))
+
+    # Stopped at the original 99, not rescued to breakeven at 100.
+    assert trade.exit_price == pytest.approx(99.0)
+    assert trade.r_multiple == pytest.approx(-1.0)
