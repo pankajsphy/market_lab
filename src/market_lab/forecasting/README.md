@@ -35,6 +35,28 @@ Each CSV must have `Date,Open,High,Low,Close,Volume` columns, unique increasing 
 
 **Initial real-data result:** BHP.AX and CBA.AX each provided 507 daily bars (2024-09-26 through 2026-09-25). The model's 204-row holdout Brier score was **0.255046**, *worse* than the simple prevalence baseline's **0.250243**. The CLI output was `published: false`. These numbers are for two selected tickers, not evidence of a general predictive edge.
 
+## Build a frozen dataset and run walk-forward evaluation
+
+The broadest reproducible pilot currently available through the project's ASX watchlist is survivor-selected, **not** a historical point-in-time universe. Snapshotting records that limitation explicitly. The Yahoo adapter pins `auto_adjust=True`; OpenD's adjustment policy is recorded as unverified.
+
+```bash
+uv run python scripts/build_forecast_dataset.py \
+  --watchlist-market AU --lookback-days 730 \
+  --output-root scripts/outputs/forecast_datasets
+
+# Copy the snapshot_path printed by the previous command:
+uv run python scripts/evaluate_direction_model.py \
+  --snapshot scripts/outputs/forecast_datasets/<snapshot-id> \
+  --report scripts/outputs/forecast_evaluations/au-pilot.json \
+  --min-train-dates 120 --validation-dates 30 --step-dates 30
+```
+
+The snapshot is an immutable directory with raw bars, separate feature/label Parquet files, source/adjustment/universe metadata, symbol/date coverage and per-file SHA-256 checksums. The loader verifies hashes **and recomputes every feature and label from the archived bars**, rejecting altered or future-derived values. The report contains expanding, date-grouped, label-purged **non-overlapping** folds from one market per report; per-row validation predictions; model, training-prevalence and previous-bar-sign baselines; and a five-session moving-block interval for **baseline Brier minus model Brier** (positive favors the model). It does **not** score the reserved final holdout or issue predictions. Re-running the same report path refuses to overwrite it. Use a new path for a new experiment.
+
+**14-name ASX watchlist pilot:** 7,084 labeled rows, 9 pre-holdout validation folds, 3,780 validation rows over 270 dates. Aggregate Brier: model **0.251386**, prevalence **0.250519**; delta **−0.000867**, 95% moving-block interval **[−0.002414, 0.000890]**. This interval spans zero, and the point estimate is worse than baseline. The previous-bar-sign comparator's Brier was **0.510582**. These are current-watchlist survivors, not a market-wide result; there is still no release justification.
+
+For offline CSV snapshots, supply explicit provenance: `--bars SYMBOL=CSV --adjustment-policy user_declared_adjusted --universe-policy manual_current_survivors --output-root ...`. Those are *declarations*, not automatic verification of a CSV's history or adjustment basis.
+
 ## Publication and dashboard
 
 `--publish` is **intentionally disabled** in this MVP, even if a future small sample beats the baseline. A time-after-close check cannot prove that a CSV/vendor bar is final, and this model has no independent calibration or forward-period release gate. Do not automate issuance or interpret dry-run probabilities as advice.
@@ -58,4 +80,4 @@ uv run pytest -q
 cd frontend && npm run build
 ```
 
-Before enabling issuance: pin the OHLCV provider's adjustment policy; supply authoritative final-bar timestamps; assemble a point-in-time universe; run date-grouped rolling folds with calibration **fit only on past folds**, uncertainty intervals and an untouched final holdout; compare each new signal family by ablation against simple baselines; then record a forward paper period. Intraday requires its own market-session/calendar rules and substantially more archived history. Do not import full-frame chart annotations that repaint (pivot/structure/wave/profile) as if they were known on the historical bar.
+Before enabling issuance: verify CSV adjustment provenance and vendor revision policy (the yfinance router now pins `auto_adjust=True`); supply authoritative final-bar timestamps; assemble a point-in-time universe; run date-grouped rolling folds with calibration **fit only on past folds**, uncertainty intervals and an untouched final holdout; compare each new signal family by ablation against simple baselines; then record a forward paper period. Intraday requires its own market-session/calendar rules and substantially more archived history. Do not import full-frame chart annotations that repaint (pivot/structure/wave/profile) as if they were known on the historical bar.
