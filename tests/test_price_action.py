@@ -209,8 +209,14 @@ def test_bullish_ab_cd_projects_d_below_c():
     assert level.direction == "long"
     assert level.price == 96.0  # C(106.0) - leg(A-B=10.0)
     assert level.window_start == df.index[1]
-    assert level.timestamp == df.index[5]
-    assert level.metadata == {"a_price": 110.0, "b_price": 100.0, "c_price": 106.0}
+    # C prints at index 5 but a centred swing window cannot see it until index
+    # 6, and the backtester treats `timestamp` as "tradeable strictly after
+    # this" -- so dating it at C would hand the level to a backtest a bar
+    # before it could have been recognised. C itself stays in metadata.
+    assert level.timestamp == df.index[6]
+    assert level.metadata["c_date"] == df.index[5]
+    assert level.metadata == {"a_price": 110.0, "b_price": 100.0, "c_price": 106.0,
+                              "c_date": df.index[5]}
 
 
 def test_ab_cd_skipped_when_retracement_too_shallow():
@@ -244,3 +250,54 @@ def test_add_confluences_tags_matching_confirmations_only():
 
     assert result.confluences == ["sr_flip"]
     assert level.confluences == []  # original untouched -- add_confluences returns copies
+
+
+def test_an_ab_cd_level_is_not_tradeable_before_its_pivot_could_be_seen():
+    """The lookahead this convention used to allow.
+
+    `find_swings` centres its window, so pivot C at bar t is invisible until
+    bar t + lookback. Dating the level at C made it available during exactly
+    the bars the setup is about -- the retrace from C toward D -- using a
+    pivot nobody could yet have identified. With lookback 3 that is three
+    free bars of hindsight on every level.
+    """
+    df = make_bars([
+        (105.0, 105.2, 104.8, 105.0),
+        (105.0, 110.0, 104.9, 109.5),   # A
+        (109.5, 109.8, 105.0, 105.2),
+        (105.2, 105.5, 100.0, 100.3),   # B
+        (100.3, 103.0, 100.5, 102.8),
+        (102.8, 106.0, 102.5, 105.8),   # C at index 5
+        (105.8, 105.9, 103.0, 103.5),
+        (103.5, 103.6, 97.0, 97.2),
+        (97.2, 98.0, 96.5, 97.8),
+        (97.8, 98.5, 97.0, 98.0),
+    ])
+
+    [level] = price_action.ab_cd(df, swing_lookback=1, min_retracement=0.5)
+
+    c_position = list(df.index).index(level.metadata["c_date"])
+    known_position = list(df.index).index(level.timestamp)
+
+    # Exactly `swing_lookback` bars of hindsight removed. At the production
+    # default of 3 it is three bars per level.
+    assert known_position == c_position + 1
+
+
+def test_an_ab_cd_whose_pivot_is_never_confirmed_is_not_emitted():
+    """A C in the last few bars of the frame was never tradeable -- the bars
+    that would have confirmed it do not exist yet. Emitting it dated at C is
+    how the lookahead produced levels that could not have been acted on at
+    all."""
+    # C is the last bar that could be a pivot, and nothing follows to confirm
+    # it -- with lookback 1 the confirming bar would be index 6, past the end.
+    df = make_bars([
+        (105.0, 105.2, 104.8, 105.0),
+        (105.0, 110.0, 104.9, 109.5),   # A
+        (109.5, 109.8, 105.0, 105.2),
+        (105.2, 105.5, 100.0, 100.3),   # B
+        (100.3, 103.0, 100.5, 102.8),
+        (102.8, 106.0, 102.5, 105.8),   # C at index 5, the final bar
+    ])
+
+    assert price_action.ab_cd(df, swing_lookback=1, min_retracement=0.5) == []
