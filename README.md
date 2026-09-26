@@ -126,7 +126,7 @@ thing it qualifies; the notebook is how you found out, not where the finding liv
 
 ## Experimental direction forecasting
 
-The daily next-session direction model is a **research baseline, not a trading signal**. Its dry-run training command, input format, holdout evaluation, no-call publication gate, and outcome reconciliation are documented in [`src/market_lab/forecasting/README.md`](src/market_lab/forecasting/README.md). Model evidence and limitations are in [`docs/FORECAST_MODEL_CARD.md`](docs/FORECAST_MODEL_CARD.md). No forecast is issued to the dashboard until calibration, verified final-bar provenance and forward evaluation are in place.
+The daily next-session direction model is a **research baseline, not a trading signal**. Its dry-run training command, input format, holdout evaluation, no-call publication gate, and outcome reconciliation are documented in [`src/market_lab/forecasting/README.md`](src/market_lab/forecasting/README.md). The [implementation roadmap](docs/NEXT_BAR_FORECAST_PLAN.md), [model evidence](docs/FORECAST_MODEL_CARD.md), and [feature availability registry](docs/FORECAST_FEATURES.md) explain what remains. No forecast is issued to the dashboard until calibration, verified final-bar provenance and forward evaluation are in place.
 
 ## React web app
 

@@ -2,7 +2,7 @@
 
 This package contains an **experimental research baseline**, not a validated trading signal. It estimates whether the next *observed trading session's close* will be above the current completed daily close. Flat returns count as “not up.” It does **not** predict the next executable open-to-close return.
 
-The implementation lives on branch `feature/direction-forecast`. The full roadmap is saved separately at `/Users/psharma/Documents/personal/market_lab/.hermes/plans/2026-09-26_105155-next-bar-direction-forecast.md`. See [`docs/FORECAST_MODEL_CARD.md`](../../../docs/FORECAST_MODEL_CARD.md) for the experiment's evidence and limitations, and [`docs/FORECAST_FEATURES.md`](../../../docs/FORECAST_FEATURES.md) for feature availability.
+The implementation lives on branch `feature/direction-forecast`. The full roadmap is saved in [`docs/NEXT_BAR_FORECAST_PLAN.md`](../../../docs/NEXT_BAR_FORECAST_PLAN.md). See [`docs/FORECAST_MODEL_CARD.md`](../../../docs/FORECAST_MODEL_CARD.md) for the experiment's evidence and limitations, and [`docs/FORECAST_FEATURES.md`](../../../docs/FORECAST_FEATURES.md) for feature availability.
 
 ## Set up and run a dry training experiment
 
