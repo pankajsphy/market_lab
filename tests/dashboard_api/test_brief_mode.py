@@ -67,6 +67,63 @@ def test_the_brief_still_refuses_to_advise():
     assert "no entry, no stop, no position size" in tail
 
 
+def test_a_liquidity_pool_is_named_as_a_located_draw_not_a_projection():
+    """The refinement a second BigBeluga post prompted.
+
+    Their targets are not extrapolations -- "Peak liquidity zone: $16.813
+    (November high)" is a place where stops rest. We detect exactly that
+    (`core/liquidity.py`), and the CONTEXT already carries it as "the draw".
+    So a pool gets named with its ATR distance and its stack depth, under an
+    explicit statement that the *location* is measured and the chance of
+    reaching it is not -- which is a different claim from a projection with
+    no rate, and a more useful one.
+    """
+    tail = _BRIEF_PROMPT[len(_RESEARCH_BODY):]
+
+    flat = tail.replace("\\\n", "")
+
+    assert "the draw" in flat
+    assert "how many swings are stacked there whenever the CONTEXT states it" in flat
+    # And it may only come from the one CONTEXT line that actually carries a
+    # pool. The key-level stacks name "liquidity" as a contributing family
+    # without the price, the depth, or whether it is still unswept -- which is
+    # exactly enough to invent a draw from and not enough to report one.
+    assert "must not assemble one from the key-level stacks" in flat
+    assert "no identified draw" in flat
+    assert "the location \\\nis measured" in tail or "the location is measured" in tail.replace("\\\n", "")
+
+
+def test_a_spent_liquidity_pool_is_never_offered_as_a_draw():
+    """A pool closed through has been consumed; quoting it as a destination
+    points at something that is no longer there. A wick sweep is different --
+    the level was defended -- and the CONTEXT distinguishes them, so the
+    brief has no excuse to."""
+    tail = _BRIEF_PROMPT[len(_RESEARCH_BODY):]
+
+    assert "swept **by a close** is spent" in tail.replace("\\\n", "")
+    assert "swept by a wick was defended" in tail.replace("\\\n", "")
+
+
+def test_scenario_b_offers_both_shapes_not_just_the_sweep():
+    """The prompt was written from one post, whose Scenario B was a deeper
+    sweep. The second post's is a direct continuation -- no retrace offered
+    at all. Both are the same rule (another path for the *same* bias), so
+    neither may be the default."""
+    tail = _BRIEF_PROMPT[len(_RESEARCH_BODY):].replace("\\\n", "")
+
+    assert "deeper sweep" in tail and "direct continuation" in tail
+    assert "do not default to the sweep" in tail
+    # And the bear case still belongs in Invalidation, not here.
+    assert "The bear case is invalidation" in tail
+
+
+def test_precision_discipline_covers_atr_distances_too():
+    """Both source posts quote three decimals on a twelve-dollar asset. The
+    same theatre is available in an ATR distance, and the CONTEXT hands one
+    over at full float precision."""
+    assert "2.7361 ATR" in _BRIEF_PROMPT[len(_RESEARCH_BODY):].replace("\\\n", "")
+
+
 def test_a_target_may_only_carry_a_rate_that_was_measured():
     """The one attainment rate this repo has measured is for channel and
     wedge breaks. Letting the model attach a hit rate to a value-area edge or
@@ -74,9 +131,16 @@ def test_a_target_may_only_carry_a_rate_that_was_measured():
     leaving it off."""
     tail = _BRIEF_PROMPT[len(_RESEARCH_BODY):]
 
-    assert "40.5%" in tail and "48.2%" in tail
-    assert "No other target has a measured rate." in tail
-    assert "has not \\\nbeen measured here" in tail or "not been measured here" in tail.replace("\\\n", "")
+    flat = tail.replace("\\\n", "")
+
+    # The one rate this repo actually measured, and it belongs to exactly one
+    # kind of target.
+    assert "40.5%" in flat and "48.2%" in flat
+    assert "channel and wedge breaks" in flat
+    # Everything else is named without a rate, and inventing one is worse
+    # than leaving it off.
+    assert "has not been measured here" in flat
+    assert "Never attach a hit rate to a level that does not have one" in flat
 
 
 def test_the_level_that_decides_must_come_from_the_context():

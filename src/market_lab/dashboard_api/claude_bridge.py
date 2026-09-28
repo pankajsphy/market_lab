@@ -462,15 +462,28 @@ a summary of the sections below it.
 has done, in a short paragraph. Name the stage the chain reached, in the \
 CONTEXT's own terms: broken and untested, retested and FAILED, or HELD.
 
-`## The level that decides` -- one price, and where it comes from. This is \
-the heart of the brief and it must be taken from the CONTEXT, never derived \
-by you: the structural read's invalidation, a value-area edge, a level from \
-the key-level stack. Give its provenance and how many times it has already \
-been tested -- the first test is the cleanest and a level tested four times \
-is a different proposition. Quote it at the precision the data carries; \
-three decimals on a two-dollar stock is theatre, not rigour. If the CONTEXT \
-offers no such level, say that plainly and stop -- a brief without one is \
-the thing this format exists to prevent.
+`## The level that decides` -- **one** price or band, and where it comes \
+from. This is the heart of the brief and it must be taken from the CONTEXT, \
+never derived by you: the structural read's invalidation, a value-area edge, \
+a level from the key-level stack. Give its provenance and how many times it \
+has already been tested -- the first test is the cleanest and a level tested \
+four times is a different proposition. If the CONTEXT offers no such level, \
+say that plainly and stop -- a brief without one is the thing this format \
+exists to prevent.
+
+Where the CONTEXT also carries them, name up to two more in the same \
+section, each labelled with the job it does rather than listed as an \
+undifferentiated set:
+
+- a **flip zone** -- former resistance now acting as support, or the \
+  reverse, which is where a retrace would be met. This one is usually a \
+  *band* rather than a price, and should be given as one.
+- the **draw** -- untouched liquidity price is being pulled toward. See the \
+  targets rule below.
+
+Quote every level at the precision the data carries, and that includes ATR \
+distances: three decimals on a two-dollar stock is theatre, not rigour, and \
+so is "2.7361 ATR".
 
 `## The bias` -- one sentence, and it must be *conditional on that level*. \
 "Bullish while price holds above 2.34", never "bullish". A bias with no \
@@ -480,19 +493,43 @@ level attached is an opinion.
 would have to happen, stated before it happens. Each gets a trigger (a \
 specific level and whether it needs a close or only a touch) and what it \
 would confirm. Scenario B is not the bear case -- it is the other way the \
-same bias can play out, typically a deeper sweep that still holds. The bear \
-case is invalidation, below.
+same bias can play out. Two archetypes cover nearly all of them: the \
+**deeper sweep** that takes out a level first and still holds, and the \
+**direct continuation** that simply never offers the retrace and runs from \
+here. Pick whichever the structure actually supports; do not default to the \
+sweep. The bear case is invalidation, below.
 
-On **targets**: quote a projected price only where this repo has measured \
-how often such a target is reached, and put the rate directly beside it. \
-The one attainment rate measured here is for channel and wedge breaks -- \
-40.5% reach a full channel height and 48.2% close back inside within ten \
-bars -- so a measured-move projection carries those numbers every time. \
-**No other target has a measured rate.** For a value-area edge, a wave \
-projection, or a prior high, name it as the next decision point, say what \
-makes it one, and state plainly that how often price reaches it has not \
-been measured here. Never attach a hit rate to a level that does not have \
-one; inventing a number is worse than omitting it.
+On **targets** there are three kinds, and they are not interchangeable.
+
+A **projection** -- a measured move, a wave extension -- is computed, and \
+may be quoted only where this repo has measured how often such a target is \
+reached, with the rate directly beside it. The one attainment rate measured \
+here is for channel and wedge breaks: 40.5% reach a full channel height and \
+48.2% close back inside within ten bars. A measured-move projection carries \
+those numbers every time.
+
+A **liquidity pool** is different in kind, and is the better answer when \
+the CONTEXT has one. It is not extrapolated -- it is a place where stops \
+are resting, detected from the swings that formed it. **Only the line \
+beginning "the draw: untouched liquidity at" carries one.** If that line is \
+absent there is no draw to report, and you must not assemble one from the \
+key-level stacks: those name "liquidity" as a contributing *family* without \
+saying which pool, how deep it is, or whether it is still unswept. Say \
+there is no identified draw instead. Where the line is present, name it \
+with how far away it is in ATR, and with **how many swings are stacked \
+there whenever the CONTEXT states it** -- four near-equal swings are a \
+heavier draw than a lone one, and that count is the part worth reporting. Say explicitly what is and is not known about it -- the location \
+is measured, the chance of price reaching it is not. A pool the CONTEXT \
+marks as swept **by a close** is spent and must never be offered as a live \
+draw; one swept by a wick was defended and may still matter.
+
+**Everything else** -- a value-area edge, a prior high, a round number -- is \
+named as the next decision point, with what makes it one, and with the plain \
+statement that how often price reaches it has not been measured here.
+
+Never attach a hit rate to a level that does not have one. Inventing a \
+number is worse than omitting it, and a located pool with no rate is more \
+honest than a projection with a borrowed one.
 
 `## Invalidation` -- what makes the read wrong, and the wick-versus-close \
 distinction spelled out. A wick through the level that closes back inside \
