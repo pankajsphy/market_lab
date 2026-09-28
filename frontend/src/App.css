@@ -1873,12 +1873,7 @@
   margin-bottom: 14px;
 }
 
-.brief-body {
-  margin-top: 8px;
-  /* Measured for prose, but a table may need more than a prose column, so the
-     cap is on the text rather than the container. */
-  max-width: 82ch;
-}
+.brief-body { margin-top: 8px; }
 
 .brief-body p {
   margin: 0 0 8px;
@@ -2058,6 +2053,14 @@
   color: color-mix(in srgb, CanvasText 75%, Canvas);
 }
 
+/* The reading measure belongs to the prose, not to the block that contains
+   it: a table of levels and their provenance needs more width than a
+   comfortable line of text, and capping the container clipped its last
+   column. */
+.md p,
+.md li,
+.md blockquote { max-width: 82ch; }
+
 /* A wide table scrolls in its own box rather than widening the page. */
 .md-table-wrap {
   overflow-x: auto;
@@ -2066,3 +2069,13 @@
 .md-table-wrap .data-table { margin: 0; }
 /* Figures line up for comparison, which is the reason the table exists. */
 .md-table-wrap .data-table td { font-variant-numeric: tabular-nums; }
+/* `.data-table` is nowrap by default, which suits the numeric tables it was
+   written for. These cells hold sentences -- a role, a provenance -- and
+   nowrap pushed them out of sight instead of wrapping them. */
+.md-table-wrap .data-table th,
+.md-table-wrap .data-table td {
+  white-space: normal;
+  vertical-align: top;
+}
+.md-table-wrap .data-table th:first-child,
+.md-table-wrap .data-table td:first-child { white-space: nowrap; }
