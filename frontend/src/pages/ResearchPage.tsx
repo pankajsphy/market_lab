@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
 import ClaudeChat from "../components/ClaudeChat";
 import ResearchNotes from "../components/ResearchNotes";
 import ShortInterest from "../components/ShortInterest";
@@ -6,6 +7,7 @@ import TickerBrief from "../components/TickerBrief";
 import WaveEntries from "../components/WaveEntries";
 import WordCloud from "../components/WordCloud";
 import { useResearchTickers } from "../useResearchTickers";
+import { useWideViewport } from "../useWideViewport";
 
 // Everything about one ticker, on one page.
 //
@@ -21,6 +23,7 @@ export default function ResearchPage() {
   const [ticker, setTicker] = useState("");
   const [notesKey, setNotesKey] = useState(0);
   const choices = useResearchTickers();
+  const wide = useWideViewport();
   const symbol = ticker.trim().toUpperCase() || null;
 
   const held = choices.filter((c) => c.source === "held");
@@ -69,30 +72,50 @@ export default function ResearchPage() {
           structure, news and prior research.
         </p>
       ) : (
-        <div className="research-grid">
+        /* Sizes persist per split via `autoSaveId` (the library's own
+           localStorage), so a layout someone drags to suit their screen
+           survives a reload. Below 1100px the group turns vertical rather
+           than disabling: a stacked split is still worth dragging, and
+           `direction` is a prop no media query can reach. */
+        <PanelGroup
+          direction={wide ? "horizontal" : "vertical"}
+          autoSaveId={`research-split-${wide ? "wide" : "narrow"}`}
+          className="research-grid"
+        >
           {/* The documents: the standing read, then the conversation. */}
-          <div className="research-main">
-            <TickerBrief symbol={symbol} onSaved={() => setNotesKey((n) => n + 1)} />
-            <section className="research-chat">
-              <ClaudeChat
-                mode="research"
-                onTurnFinished={() => setNotesKey((n) => n + 1)}
-                scope={`research.${symbol}`}
-                symbol={symbol}
-                placeholder="Ask about this ticker…"
-                contextLabel={`research on ${symbol}`}
-              />
-            </section>
-          </div>
+          <Panel defaultSize={68} minSize={30} className="research-pane">
+            <PanelGroup direction="vertical" autoSaveId="research-documents">
+              <Panel defaultSize={45} minSize={12} className="research-pane">
+                <TickerBrief symbol={symbol} onSaved={() => setNotesKey((n) => n + 1)} />
+              </Panel>
+              <PanelResizeHandle className="resize-handle resize-handle-vertical" />
+              <Panel defaultSize={55} minSize={20} className="research-pane research-chat">
+                <ClaudeChat
+                  mode="research"
+                  onTurnFinished={() => setNotesKey((n) => n + 1)}
+                  scope={`research.${symbol}`}
+                  symbol={symbol}
+                  placeholder="Ask about this ticker…"
+                  contextLabel={`research on ${symbol}`}
+                />
+              </Panel>
+            </PanelGroup>
+          </Panel>
+
+          <PanelResizeHandle
+            className={`resize-handle ${wide ? "resize-handle-horizontal" : "resize-handle-vertical"}`}
+          />
 
           {/* The measurements the documents argue from. */}
-          <aside className="research-side">
-            <WordCloud symbol={symbol} />
-            <ShortInterest symbol={symbol} />
-            <WaveEntries symbol={symbol} />
-            <ResearchNotes symbol={symbol} refreshKey={notesKey} />
-          </aside>
-        </div>
+          <Panel defaultSize={32} minSize={15} className="research-pane">
+            <aside className="research-side">
+              <WordCloud symbol={symbol} />
+              <ShortInterest symbol={symbol} />
+              <WaveEntries symbol={symbol} />
+              <ResearchNotes symbol={symbol} refreshKey={notesKey} />
+            </aside>
+          </Panel>
+        </PanelGroup>
       )}
     </div>
   );

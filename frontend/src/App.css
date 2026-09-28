@@ -1938,7 +1938,12 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding: 14px 16px 24px;
+  padding: 14px 16px 16px;
+  /* Fills the viewport below the tab bar. Resizable panels divide a fixed
+     height -- with the page free to grow, dragging a divider would just make
+     the document longer instead of giving one panel the other's space. So
+     the page stops scrolling and each pane scrolls itself. */
+  flex: 1;
   min-height: 0;
 }
 
@@ -1960,32 +1965,51 @@
 
 /* Documents left, the measurements they argue from on the right. Collapses
    to one column before the two get too narrow to read. */
+/* The PanelGroup itself: it must have a height to divide. */
 .research-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 2.2fr) minmax(0, 1fr);
-  gap: 16px;
-  align-items: start;
+  flex: 1;
+  min-height: 0;
 }
 
-.research-main,
+/* Every pane scrolls its own content, so a long brief never pushes the
+   sidebar off screen. `min-height: 0` is what lets a flex child actually
+   shrink instead of being floored at its content height. */
+.research-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+
 .research-side {
   display: flex;
   flex-direction: column;
   gap: 14px;
   min-width: 0;
+  padding: 0 2px;
 }
 
 .research-chat {
   border: 1px solid color-mix(in srgb, CanvasText 15%, Canvas);
   border-radius: 4px;
   padding: 10px 12px;
-  height: 60vh;
-  display: flex;
-  min-height: 0;
+  /* The chat manages its own inner scrolling, so the pane must not add a
+     second scrollbar around it. */
+  overflow: hidden;
 }
 
-@media (max-width: 1100px) {
-  .research-grid { grid-template-columns: minmax(0, 1fr); }
+/* The divider the removed usage already styled; only the row variant is new. */
+.resize-handle-vertical {
+  height: 5px;
+  cursor: row-resize;
+}
+
+/* Keyboard users get the same affordance -- the library makes the handle
+   focusable and arrow-resizable, which is worth making visible. */
+.resize-handle:focus-visible {
+  outline: 2px solid Highlight;
+  outline-offset: -1px;
 }
 
 /* ── Rendered markdown (brief + research answers) ─────────────────────── */
