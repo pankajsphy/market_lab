@@ -1969,13 +1969,42 @@
 /* Every pane scrolls its own content, so a long brief never pushes the
    sidebar off screen. `min-height: 0` is what lets a flex child actually
    shrink instead of being floored at its content height. */
+/* The Panel itself only sizes. `react-resizable-panels` writes
+   `overflow: hidden` inline on it, so a scroll rule here would lose to that
+   silently -- which is how a 1468px brief ended up clipped inside a 380px
+   pane with no scrollbar. */
 .research-pane {
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  overflow: auto;
 }
+
+/* ...so the scrolling happens on a child, which nothing overrides. */
+.research-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  /* Reserve the gutter so content does not reflow the moment a scrollbar
+     appears mid-stream while a brief is still being written. */
+  scrollbar-gutter: stable;
+  padding-right: 2px;
+}
+
+/* macOS hides overlay scrollbars until you scroll, which makes a clipped
+   panel look like a finished one. These stay visible so it is obvious there
+   is more below. */
+.research-scroll::-webkit-scrollbar { width: 10px; }
+.research-scroll::-webkit-scrollbar-track { background: transparent; }
+.research-scroll::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, CanvasText 28%, Canvas);
+  border-radius: 5px;
+  border: 2px solid Canvas;
+}
+.research-scroll::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, CanvasText 45%, Canvas);
+}
+.research-scroll { scrollbar-width: thin; }
 
 .research-side {
   display: flex;
@@ -1984,6 +2013,7 @@
   min-width: 0;
   padding: 0 2px;
 }
+.research-side.research-scroll { padding-right: 4px; }
 
 .research-chat {
   border: 1px solid color-mix(in srgb, CanvasText 15%, Canvas);

@@ -86,7 +86,13 @@ export default function ResearchPage() {
           <Panel defaultSize={68} minSize={30} className="research-pane">
             <PanelGroup direction="vertical" autoSaveId="research-documents">
               <Panel defaultSize={45} minSize={12} className="research-pane">
-                <TickerBrief symbol={symbol} onSaved={() => setNotesKey((n) => n + 1)} />
+                {/* The scroll lives on a child, not on the Panel: the library
+                    sets `overflow: hidden` inline on every Panel, which beats
+                    any class rule, so a long brief was clipped with no way to
+                    reach the rest of it. */}
+                <div className="research-scroll">
+                  <TickerBrief symbol={symbol} onSaved={() => setNotesKey((n) => n + 1)} />
+                </div>
               </Panel>
               <PanelResizeHandle className="resize-handle resize-handle-vertical" />
               <Panel defaultSize={55} minSize={20} className="research-pane research-chat">
@@ -108,7 +114,7 @@ export default function ResearchPage() {
 
           {/* The measurements the documents argue from. */}
           <Panel defaultSize={32} minSize={15} className="research-pane">
-            <aside className="research-side">
+            <aside className="research-side research-scroll">
               <WordCloud symbol={symbol} />
               <ShortInterest symbol={symbol} />
               <WaveEntries symbol={symbol} />
