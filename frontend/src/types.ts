@@ -990,3 +990,9 @@ export interface ArchiveJob {
   elapsed?: number;
   error?: string;
 }
+
+export interface WatchlistTicker {
+  ticker: string;
+  market: string;
+  name: string;
+}

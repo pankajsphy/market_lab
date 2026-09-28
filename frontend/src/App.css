@@ -1875,9 +1875,9 @@
 
 .brief-body {
   margin-top: 8px;
-  /* Measured, not full width: a brief is read, and a 200-character line is
-     not. */
-  max-width: 68ch;
+  /* Measured for prose, but a table may need more than a prose column, so the
+     cap is on the text rather than the container. */
+  max-width: 82ch;
 }
 
 .brief-body p {
@@ -1930,3 +1930,115 @@
 @media (prefers-reduced-motion: reduce) {
   .brief-caret { animation: none; }
 }
+
+/* ── Research page ────────────────────────────────────────────────────────
+   Deliberately NOT `.claude-panel`, which caps at 900px and 70vh. That was
+   right for a chat box and wrong for a brief with tables in it. */
+.research-page {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px 16px 24px;
+  min-height: 0;
+}
+
+.research-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.research-bar select,
+.research-bar input {
+  font: inherit;
+  padding: 4px 6px;
+}
+.research-bar input { min-width: 14ch; }
+
+.research-empty { padding: 32px 0; }
+
+/* Documents left, the measurements they argue from on the right. Collapses
+   to one column before the two get too narrow to read. */
+.research-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2.2fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.research-main,
+.research-side {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.research-chat {
+  border: 1px solid color-mix(in srgb, CanvasText 15%, Canvas);
+  border-radius: 4px;
+  padding: 10px 12px;
+  height: 60vh;
+  display: flex;
+  min-height: 0;
+}
+
+@media (max-width: 1100px) {
+  .research-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ── Rendered markdown (brief + research answers) ─────────────────────── */
+.md { min-width: 0; }
+
+.md > :first-child { margin-top: 0; }
+.md > :last-child { margin-bottom: 0; }
+
+.md h1 { font-size: 15px; font-weight: 600; margin: 0 0 10px; line-height: 1.35; }
+
+/* Section labels carry the structure, so they are set apart rather than
+   merely made bolder than the body. */
+.md h2 {
+  margin: 16px 0 6px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, CanvasText 60%, Canvas);
+}
+.md h3 { font-size: 12.5px; font-weight: 600; margin: 12px 0 4px; }
+
+.md p { margin: 0 0 8px; line-height: 1.5; }
+.md ul, .md ol { margin: 0 0 8px; padding-left: 20px; }
+.md li { margin-bottom: 3px; line-height: 1.5; }
+
+.md code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.92em;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: color-mix(in srgb, CanvasText 8%, Canvas);
+}
+.md pre {
+  overflow-x: auto;
+  padding: 8px 10px;
+  border-radius: 4px;
+  background: color-mix(in srgb, CanvasText 6%, Canvas);
+}
+.md pre code { background: none; padding: 0; }
+
+.md blockquote {
+  margin: 0 0 8px;
+  padding-left: 10px;
+  border-left: 2px solid color-mix(in srgb, CanvasText 25%, Canvas);
+  color: color-mix(in srgb, CanvasText 75%, Canvas);
+}
+
+/* A wide table scrolls in its own box rather than widening the page. */
+.md-table-wrap {
+  overflow-x: auto;
+  margin: 0 0 10px;
+}
+.md-table-wrap .data-table { margin: 0; }
+/* Figures line up for comparison, which is the reason the table exists. */
+.md-table-wrap .data-table td { font-variant-numeric: tabular-nums; }

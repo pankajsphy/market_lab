@@ -44,6 +44,7 @@ import type {
   TradeSide,
   Transaction,
   UnusualOptionEvent,
+  WatchlistTicker,
   WaveEntries,
   WordCloudData,
 } from "./types";
@@ -663,4 +664,9 @@ export function startArchiveRefresh(): Promise<ArchiveJob> {
 export function fetchArchiveJob(): Promise<ArchiveJob> {
   return fetch("/api/options/sim/marks/refresh").then((res) =>
     unwrap<ArchiveJob>(res, "Archive refresh"));
+}
+
+export function fetchWatchlist(): Promise<{ tickers: WatchlistTicker[]; detail: string | null }> {
+  return fetch("/api/watchlist").then((res) =>
+    unwrap<{ tickers: WatchlistTicker[]; detail: string | null }>(res, "Watchlist"));
 }

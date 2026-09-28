@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { askClaude, fetchClaudeStatus } from "../api";
 import { useClaudeConversation } from "../useClaudeConversation";
+import Markdown from "./Markdown";
 import type { ChatTurn, ClaudeStatus } from "../types";
 
 interface Props {
@@ -169,10 +170,20 @@ export default function ClaudeChat({
                 {[...new Set(turn.tools)].join(" · ")}
               </div>
             )}
+            {/* A user's own question is shown verbatim -- rendering it as
+                markdown would reformat what they typed. Claude's side is
+                markdown, because the prompts now ask for headings, tables and
+                numbered points and they would otherwise arrive as pipes and
+                asterisks. A failed turn carries an error string, not
+                markdown. */}
             <div className="claude-text">
-              {turn.text || (turn.role === "claude" && busy && i === turns.length - 1
-                ? "thinking…"
-                : turn.text)}
+              {turn.role === "claude" && turn.text && !turn.failed ? (
+                <Markdown>{turn.text}</Markdown>
+              ) : (
+                turn.text || (turn.role === "claude" && busy && i === turns.length - 1
+                  ? "thinking…"
+                  : turn.text)
+              )}
             </div>
             {turn.durationMs !== undefined && (
               <div className="claude-duration">{(turn.durationMs / 1000).toFixed(1)}s</div>

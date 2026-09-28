@@ -1,6 +1,6 @@
-import type { ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { askClaude } from "../api";
+import Markdown from "./Markdown";
 
 // A standing structured read on one ticker, in the shape BigBeluga publishes
 // an idea: a named level, a bias conditional on it, the scenarios committed to
@@ -18,39 +18,6 @@ import { askClaude } from "../api";
 //
 // The brief is saved as research like any other answer, so the next question
 // about the name starts from it.
-
-type Block =
-  | { kind: "title"; text: string }
-  | { kind: "heading"; text: string }
-  | { kind: "bullet"; text: string }
-  | { kind: "para"; text: string };
-
-// A deliberately small reader for the one format we generate ourselves — `#`,
-// `##`, `-` and inline `**bold**`, which is exactly what the prompt asks for.
-// A markdown library would be a dependency carried for a page that renders a
-// document it also authored.
-function parse(markdown: string): Block[] {
-  const blocks: Block[] = [];
-  for (const raw of markdown.split("\n")) {
-    const line = raw.trim();
-    if (!line) continue;
-    if (line.startsWith("## ")) blocks.push({ kind: "heading", text: line.slice(3) });
-    else if (line.startsWith("# ")) blocks.push({ kind: "title", text: line.slice(2) });
-    else if (/^[-*]\s+/.test(line)) blocks.push({ kind: "bullet", text: line.replace(/^[-*]\s+/, "") });
-    else blocks.push({ kind: "para", text: line });
-  }
-  return blocks;
-}
-
-// `**bold**` only. Returned as nodes rather than HTML so nothing the model
-// writes can become markup.
-function inline(text: string): ReactNode[] {
-  return text.split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
-    part.startsWith("**") && part.endsWith("**")
-      ? <strong key={i}>{part.slice(2, -2)}</strong>
-      : part,
-  );
-}
 
 export default function TickerBrief({
   symbol,
@@ -134,12 +101,7 @@ export default function TickerBrief({
 
       {text ? (
         <article className="brief-body">
-          {parse(text).map((block, i) => {
-            if (block.kind === "title") return <h3 key={i} className="brief-title">{block.text}</h3>;
-            if (block.kind === "heading") return <h4 key={i} className="brief-heading">{block.text}</h4>;
-            if (block.kind === "bullet") return <p key={i} className="brief-bullet">{inline(block.text)}</p>;
-            return <p key={i}>{inline(block.text)}</p>;
-          })}
+          <Markdown>{text}</Markdown>
           {busy && <span className="brief-caret" />}
         </article>
       ) : (

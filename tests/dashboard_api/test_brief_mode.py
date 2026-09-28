@@ -48,7 +48,11 @@ def test_only_the_shape_differs():
     research_tail = _RESEARCH_PROMPT[len(_RESEARCH_BODY):]
 
     assert "Scenario A" in brief_tail and "Scenario A" not in research_tail
-    assert "a few short paragraphs" in research_tail
+    # Research answers a question and may be one sentence; the brief is a
+    # standing document with fixed sections. Both may use tables now, but
+    # only the brief mandates where.
+    assert "Do not impose structure the answer lacks" in research_tail
+    assert "Do not impose structure" not in brief_tail
 
 
 def test_the_brief_is_its_own_mode():
@@ -275,3 +279,31 @@ def test_a_clean_turn_is_still_cached(monkeypatch, isolated_db):
         "question": "brief", "mode": "brief", "symbol": "ZIP.AX"})
 
     assert len(isolated_db.list("ZIP.AX")) == 1
+
+
+def test_both_modes_are_told_they_render_as_markdown():
+    """They are rendered by the same component, so neither should be emitting
+    pipes and asterisks as literal text."""
+    for prompt in (_BRIEF_PROMPT, _RESEARCH_PROMPT):
+        tail = prompt[len(_RESEARCH_BODY):].replace("\\\n", "")
+        assert "table" in tail
+
+
+def test_the_brief_puts_its_levels_in_a_table():
+    """Three levels with a role and a provenance each is the same three fields
+    repeated -- which is what a table is for. As prose the reader has to hold
+    three prices in their head to compare them."""
+    tail = _BRIEF_PROMPT[len(_RESEARCH_BODY):].replace("\\\n", "")
+
+    assert "levels** section is a table" in tail
+    assert "Everything else is prose" in tail
+
+
+def test_research_is_told_when_not_to_use_structure():
+    """The failure mode of 'you may use tables' is a two-row table wrapping a
+    one-sentence answer. The restraint clause is the half that keeps short
+    answers short."""
+    tail = _RESEARCH_PROMPT[len(_RESEARCH_BODY):].replace("\\\n", "")
+
+    assert "Do not impose structure the answer lacks" in tail
+    assert "is a sentence" in tail
