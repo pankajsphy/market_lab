@@ -184,6 +184,12 @@ def _measured(symbol: str, ktype: str, lookback_days: int) -> list[str]:
 
     try:
         if swings:
+            out.extend(_liquidity_pool_lines(df, swings, label=" (daily)"))
+    except Exception:
+        logger.exception("claude digest: liquidity pools failed for %s", symbol)
+
+    try:
+        if swings:
             out.extend(_channel_lines(df, swings))
     except Exception:
         logger.exception("claude digest: channel failed for %s", symbol)
@@ -690,6 +696,73 @@ def _wave_entry_lines(df, swings=None, *, label: str = "", limit: int = 4) -> li
         if entry.kind == "wave_four":
             # The lesson's own sizing warning, and it is easy to lose.
             out.append("    note: the target is wave 5, usually smaller than wave 3")
+    return out
+
+
+def _liquidity_pool_lines(df, swings=None, *, label: str = "", limit: int = 3) -> list[str]:
+    """Unswept liquidity, nearest first, on both sides of price.
+
+    **Both sides, because they mean different things.** The pool above is the
+    draw -- where price is being pulled. The pool below is what a pullback
+    would collect before continuing, which is the shape BigBeluga calls "the
+    first pool price has to collect". A block that reported only one side
+    would describe half the map.
+
+    Liquidity already reached `_key_level_lines` as a contributing *family*
+    inside a stack, which named neither the pool nor its depth nor whether it
+    was still resting -- enough for a narrator to invent a draw from and not
+    enough to report one. This block exists so the pools can be named.
+
+    `pool_size` is the part worth having: stops stack at an obvious double
+    top, so four near-equal swings at a level is a heavier pool than a lone
+    one, and the detector already collapses them for exactly that reason.
+
+    Swept levels are omitted rather than listed. A pool closed through is
+    spent, and a pool swept by a wick was defended -- both are history, and
+    the question this block answers is what is still resting.
+    """
+    from market_lab.core.indicators import atr as compute_atr
+    from market_lab.core.liquidity import find_liquidity_levels
+    from market_lab.core.structure import find_swings
+
+    if df is None or df.empty:
+        return []
+
+    try:
+        swings = swings if swings is not None else find_swings(df, lookback=3)
+        levels = find_liquidity_levels(df, swings)
+        atr_now = float(compute_atr(df).iloc[-1])
+        price = float(df["close"].iloc[-1])
+    except Exception:
+        logger.exception("liquidity pools failed")
+        return []
+
+    resting = [lv for lv in levels if not lv.swept]
+    if not resting or not atr_now:
+        return [
+            f"liquidity pools{label}: none resting -- every detected pool has"
+            " already been swept, so there is no identified draw on this frame"
+        ]
+
+    above = sorted((lv for lv in resting if lv.price > price), key=lambda lv: lv.price)
+    below = sorted((lv for lv in resting if lv.price < price), key=lambda lv: -lv.price)
+
+    out = [
+        f"liquidity pools{label}: unswept only, nearest first. A pool is a"
+        " location, not a forecast -- how often price reaches one has not been"
+        " measured here. `stacked` counts near-equal swings resting together:"
+        " more stacked is a heavier pool."
+    ]
+    for name, group in (("above (the draw)", above), ("below (a pullback would collect)", below)):
+        if not group:
+            out.append(f"  {name}: none resting")
+            continue
+        for lv in group[:limit]:
+            distance = abs(lv.price - price) / atr_now
+            out.append(
+                f"  {name}: {lv.price:.4f}, {distance:.1f} ATR away,"
+                f" stacked {lv.pool_size}, resting since {lv.start_date:%Y-%m-%d}"
+            )
     return out
 
 

@@ -573,22 +573,31 @@ On **targets** there are three kinds, and they are not interchangeable.
 
 A **projection** -- a measured move, a wave extension -- is computed, and \
 may be quoted only where this repo has measured how often such a target is \
-reached, with the rate directly beside it. The one attainment rate measured \
+reached, with the rate directly beside it. **Say whether it has already \
+been delivered**: an extension price has cleared is history, and listing it \
+as though it were still pending is the easiest way for a brief to look \
+prescient about something that already happened. The one attainment rate measured \
 here is for channel and wedge breaks: 40.5% reach a full channel height and \
 48.2% close back inside within ten bars. A measured-move projection carries \
 those numbers every time.
 
 A **liquidity pool** is different in kind, and is the better answer when \
 the CONTEXT has one. It is not extrapolated -- it is a place where stops \
-are resting, detected from the swings that formed it. **Only the line \
-beginning "the draw: untouched liquidity at" carries one.** If that line is \
-absent there is no draw to report, and you must not assemble one from the \
-key-level stacks: those name "liquidity" as a contributing *family* without \
-saying which pool, how deep it is, or whether it is still unswept. Say \
-there is no identified draw instead. Where the line is present, name it \
-with how far away it is in ATR, and with **how many swings are stacked \
-there whenever the CONTEXT states it** -- four near-equal swings are a \
-heavier draw than a lone one, and that count is the part worth reporting. Say explicitly what is and is not known about it -- the location \
+are resting, detected from the swings that formed it. The \
+`liquidity pools` block lists the unswept ones nearest first, with an ATR \
+distance and a `stacked` count; the `the draw:` line on a stop-hunt read \
+carries one too. Use those and nothing else -- in particular never assemble \
+a pool from the key-level stacks, which name "liquidity" as a contributing \
+*family* without saying which pool, how deep, or whether it still rests. \
+When no pool is resting, say so.
+
+**Report both sides, because they answer different questions.** The pool \
+above is the draw -- where price is being pulled. The pool below is what a \
+pullback would collect on the way, and naming it is what lets Scenario A \
+say where a dip would be met instead of merely predicting one. Give the \
+`stacked` count every time: four near-equal swings resting together is a \
+heavier pool than a lone swing, and that is the part a reader cannot \
+reconstruct. Say explicitly what is and is not known about it -- the location \
 is measured, the chance of price reaching it is not. A pool the CONTEXT \
 marks as swept **by a close** is spent and must never be offered as a live \
 draw; one swept by a wick was defended and may still matter.
@@ -624,6 +633,14 @@ dead setup is still alive.
 If the level you named in "the level that decides" is a wave entry, the \
 second rule is the one to state, and the word "sweep" does not belong in \
 this section at all.
+
+**Where the CONTEXT supports one, give the earlier warning as well as the \
+invalidation.** They are different events: the warning is the level at which \
+the read stops behaving as described while the thesis is still technically \
+alive -- a close below the pool a pullback was meant to collect, without a \
+reclaim, turns a sweep into a breakdown long before the protected low goes. \
+Saying only the far level makes a read look intact through the whole move \
+that ruins it. Name both, say which is which, and give each its own rule.
 
 `## News backdrop` -- what the coverage is about and whether it argues with \
 the technical read, both sides where both exist. Say when the last \

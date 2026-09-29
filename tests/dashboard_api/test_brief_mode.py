@@ -87,14 +87,49 @@ def test_a_liquidity_pool_is_named_as_a_located_draw_not_a_projection():
     flat = tail.replace("\\\n", "")
 
     assert "the draw" in flat
-    assert "how many swings are stacked there whenever the CONTEXT states it" in flat
-    # And it may only come from the one CONTEXT line that actually carries a
-    # pool. The key-level stacks name "liquidity" as a contributing family
-    # without the price, the depth, or whether it is still unswept -- which is
-    # exactly enough to invent a draw from and not enough to report one.
-    assert "must not assemble one from the key-level stacks" in flat
-    assert "no identified draw" in flat
-    assert "the location \\\nis measured" in tail or "the location is measured" in tail.replace("\\\n", "")
+    assert "`stacked` count every time" in flat
+    # It may only come from a block that actually carries a pool. The
+    # key-level stacks name "liquidity" as a contributing family without the
+    # price, the depth, or whether it still rests -- exactly enough to invent
+    # a draw from and not enough to report one.
+    assert "never assemble" in flat and "key-level stacks" in flat
+    # The honesty that separates a located pool from a projection.
+    assert "not a forecast" in flat or "location is measured" in flat
+
+
+def test_pools_are_reported_on_both_sides():
+    """The third BigBeluga post makes this the heart of the format: the pool
+    above is the draw, the pool below is what a pullback collects on the way
+    ("the first pool price has to collect"). Reporting one side describes half
+    the map, and leaves Scenario A predicting a dip without saying where it
+    would be met."""
+    flat = _BRIEF_PROMPT[len(_RESEARCH_BODY):].replace("\
+", "")
+
+    assert "Report both sides" in flat
+    assert "pool below is what a pullback would collect" in flat
+
+
+def test_the_warning_level_is_distinct_from_the_invalidation():
+    """They are different events. A close below the pool the pullback was
+    meant to collect turns a sweep into a breakdown long before the protected
+    low goes, and a brief that names only the far level reads as intact
+    through the entire move that ruins it."""
+    flat = _BRIEF_PROMPT[len(_RESEARCH_BODY):].replace("\
+", "")
+
+    assert "earlier warning" in flat
+    assert "turns a sweep into a breakdown" in flat
+
+
+def test_a_delivered_objective_is_named_as_delivered():
+    """An extension price has already cleared is history. Listing it as
+    pending is the easiest way for a brief to look prescient about something
+    that already happened."""
+    flat = _BRIEF_PROMPT[len(_RESEARCH_BODY):].replace("\
+", "")
+
+    assert "already been delivered" in flat
 
 
 def test_a_spent_liquidity_pool_is_never_offered_as_a_draw():
