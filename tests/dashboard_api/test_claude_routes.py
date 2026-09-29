@@ -784,3 +784,35 @@ def test_the_cache_is_bounded(monkeypatch):
         cr._research(f"T{i}")
 
     assert len(cr._research_cache) <= 33
+
+
+# ------------------------------------------------- naming the channel figure
+from market_lab.dashboard_api.claude_routes import _channel_lines  # noqa: E402
+
+
+def _converging_frame():
+    """Highs falling and lows rising: converging without travelling, which is
+    a symmetrical triangle rather than any kind of channel."""
+    highs, lows = [], []
+    for i in range(60):
+        highs.append(120 - i * 0.5)
+        lows.append(80 + i * 0.5)
+    idx = pd.date_range("2026-01-01", periods=60, freq="B")
+    mid = [(h + l) / 2 for h, l in zip(highs, lows)]
+    return pd.DataFrame(
+        {"open": mid, "high": highs, "low": lows, "close": mid, "volume": [1000] * 60},
+        index=idx,
+    )
+
+
+def test_a_converging_pattern_is_named_a_triangle_not_a_channel():
+    """The CONTEXT emitted the bare adjective "symmetrical" under a heading
+    reading "channel/wedge", and a brief duly called it a symmetrical
+    *channel*. It converges without travelling, so it is a triangle --
+    `core/channels.py` says exactly that in its own comment."""
+    lines = _channel_lines(_converging_frame())
+
+    text = " ".join(lines)
+    if "symmetrical" in text:
+        assert "symmetrical triangle" in text
+        assert "symmetrical channel" not in text

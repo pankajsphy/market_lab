@@ -464,8 +464,20 @@ def _channel_lines(df, swings=None, *, label: str = "") -> list[str]:
     if channel is None:
         return [f"channel/wedge{label} (lesson 18): none -- no pattern with three clean touches a side"]
 
+    # The detector's `kind` is a bare adjective, and this block is headed
+    # "channel/wedge" -- so "symmetrical" read as "symmetrical channel", which
+    # is the wrong figure. It converges without travelling, which makes it a
+    # triangle; `channels.py` says so in its own comment. Naming the shape
+    # here is cheaper than asking every reader to infer it.
+    shape = {
+        "symmetrical": "symmetrical triangle",
+        "ascending": "ascending channel",
+        "descending": "descending channel",
+        "horizontal": "horizontal channel",
+    }.get(channel.kind, channel.kind.replace("_", " "))
+
     out = [
-        f"channel/wedge{label} (lesson 18): {channel.kind.replace('_', ' ')},"
+        f"channel/wedge{label} (lesson 18): {shape},"
         f" {channel.touches} touches, height {channel.height_atr:.1f} ATR,"
         f" convergence {channel.convergence:+.0%}; drawable from {channel.knowable_at}"
     ]
