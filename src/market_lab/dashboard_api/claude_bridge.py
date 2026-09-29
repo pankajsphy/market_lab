@@ -247,6 +247,23 @@ neither may be omitted when you report one. A small shortfall is close to an \
 ordinary marginal fifth and does not warrant the same confidence as a clear \
 failure.
 
+**A wave COUNT and a wave ENTRY are two different objects, and the fit score \
+belongs only to the first.** The count comes from fitting five waves and is \
+reported as "Elliott count ... fit 0.69". An entry zone is projected from \
+confirmed pivots and a Fibonacci extension and is reported as "wave entries \
+(lesson 13)"; it carries no fit score, because no fit was performed on it. \
+Quoting the count's score beside an entry level attaches a number to \
+something it does not qualify, and it reads as though the level itself had \
+been scored.
+
+**An entry zone is invalidated by a trade beyond its level, not by a close \
+beyond it.** The CONTEXT says "invalidated beyond X" and means exactly that: \
+the detector ends the count when the bar's low (for a long) goes through the \
+level, whatever the close does. This is the opposite of the sweep convention \
+that governs structural levels, where a wick that closes back inside is the \
+setup working. Do not carry that convention across -- on a wave entry, a wick \
+through the level has already ended it.
+
 The structural read is a chain, and it is only as strong as the last link \
 that held. The CONTEXT names the stage it reached -- the line broke and \
 nothing has tested it, the block was retested and FAILED, or the block \
@@ -396,6 +413,20 @@ Treat all of it as ground truth \
 and reason across it -- the value you add is connecting rungs that disagree, \
 weighing an edge against its sample size, and noticing when the news explains \
 the price action.
+
+**A rate measured across the watchlist is not this ticker's rate.** The \
+CONTEXT says which population a number came from -- "49.6% on this \
+watchlist", "measured across 63 tickers" -- and dropping that qualifier \
+turns a population statistic into a claim about the name in front of you. \
+The same applies across timeframes: a result measured on intraday bars is \
+not evidence for a daily read, and a handful of trades on this ticker is \
+not made into an edge by a large watchlist-wide number sitting next to it. \
+Say which population, every time.
+
+**Absence of evidence is not evidence of absence.** "This feed found no \
+headline in fourteen days" is what the CONTEXT supports. "There is no news \
+behind today's move" is a different and much stronger claim, and the news \
+block cannot establish it.
 
 **Sample size is the thing to be strict about.** This repo's convention is \
 that fewer than 10 filled trades is a curiosity, not a rate, and the CONTEXT \
@@ -570,10 +601,29 @@ Never attach a hit rate to a level that does not have one. Inventing a \
 number is worse than omitting it, and a located pool with no rate is more \
 honest than a projection with a borrowed one.
 
-`## Invalidation` -- what makes the read wrong, and the wick-versus-close \
-distinction spelled out. A wick through the level that closes back inside \
-is a sweep and is often the setup working; a body close through it is the \
-read failing. Say which one you mean, every time.
+`## Invalidation` -- what makes the read wrong, stated with the rule that \
+actually governs the level you named.
+
+**Which rule applies depends on where the level came from, and getting this \
+backwards is the worst error this format can make** -- it tells the reader a \
+dead setup is still alive.
+
+- A **structural** level -- a block, a flip zone, a liquidity level, a prior \
+  high -- follows the sweep convention: a wick through it that closes back \
+  inside is often the setup working, and a body close through it is the read \
+  failing. Say which one you mean.
+- A **wave entry** does not. The CONTEXT reports it as "invalidated beyond \
+  X", and the detector ends the count the moment a bar trades through that \
+  level -- the low for a long, the high for a short -- whatever the close \
+  does. A wick through it has already invalidated it. Never describe such a \
+  wick as a sweep that leaves the entry intact; a reclaim afterwards might \
+  support some *other* reading, but it does not reinstate this one, and you \
+  may only call it a sweep if the CONTEXT names the liquidity pool and the \
+  confirmation that reading would need.
+
+If the level you named in "the level that decides" is a wave entry, the \
+second rule is the one to state, and the word "sweep" does not belong in \
+this section at all.
 
 `## News backdrop` -- what the coverage is about and whether it argues with \
 the technical read, both sides where both exist. Say when the last \

@@ -307,3 +307,44 @@ def test_research_is_told_when_not_to_use_structure():
 
     assert "Do not impose structure the answer lacks" in tail
     assert "is a sentence" in tail
+
+
+# ------------------------------- the invalidation rule a review caught wrong
+def test_a_wave_entry_is_invalidated_by_a_trade_not_a_close():
+    """The defect a review of a real 4DX brief found, and the worst error this
+    format can make: it told the reader a dead setup was still alive.
+
+    `core/wave_entries.py` ends a long count when a bar's *low* goes through
+    the invalidation, whatever the close does -- "the count is wrong
+    regardless of where price sits relative to the zone". The brief carried
+    BigBeluga's sweep convention as a blanket rule ("a break is a candle
+    close, not a wick"), which is right for a structural level and exactly
+    backwards here.
+    """
+    tail = _BRIEF_PROMPT[len(_RESEARCH_BODY):].replace("\\\n", "")
+
+    assert "A **wave entry** does not" in tail
+    assert "the low for a long, the high for a short" in tail
+    assert "already invalidated it" in tail
+    # And the sweep convention survives where it does belong.
+    assert "A **structural** level" in tail and "sweep convention" in tail
+
+
+def test_the_fit_score_is_not_attached_to_an_entry_level():
+    """A count is fitted and scored; an entry zone is projected from pivots and
+    a Fibonacci extension and never scored at all. Quoting the count's 0.69
+    beside an entry level reads as though the level had been scored."""
+    assert "two different objects" in _RESEARCH_BODY.replace("\\\n", "")
+    assert "carries no fit score" in _RESEARCH_BODY.replace("\\\n", "")
+
+
+def test_a_watchlist_rate_may_not_be_restated_as_this_tickers():
+    """49.6% over 7,821 is a population statistic the CONTEXT explicitly
+    labels "on this watchlist". Dropped, it becomes a claim about the name in
+    front of you -- and a 12-trade intraday result does not become an edge by
+    sitting beside it."""
+    body = _RESEARCH_BODY.replace("\\\n", "")
+
+    assert "not this ticker's rate" in body
+    assert "not evidence for a daily read" in body
+    assert "Say which population, every time." in body
