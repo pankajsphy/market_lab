@@ -909,7 +909,11 @@ def _stop_hunt_lines(df, swings=None, *, label: str = "") -> list[str]:
         " the other.",
         f"  real break {hunt.real_date:%Y-%m-%d} at {hunt.real_price:.4f}"
         f" ({hunt.bars_since_real} bars ago), not failed since."
-        " Reported as a ChoCH, not an MSS -- this repo has no MSS detector.",
+        " Reported as a ChoCH. An MSS detector now exists"
+        " (`core.market_structure_shift`) and an MSS is a ChoCH that displaced,"
+        " but it is NOT a stronger signal: measured over 287 breaks, plain"
+        " ChoCHs followed through 71.3% (Wilson 0.638) against 63.1% (0.545)"
+        " for those that displaced. Never present one as an upgrade.",
     ]
 
     if hunt.gap is not None:
@@ -995,7 +999,9 @@ def _narrative_lines(df, swings=None, *, label: str = "", news_dates=None) -> li
     ]
 
     if setup.shift_event is not None:
-        # Never the word "MSS": `core.structure` has no such label, and using
+        # The word "MSS" stays out of this line. A detector exists now, but it
+        # measured *worse* than a plain ChoCH for follow-through, so promoting
+        # the label here would imply a strength the measurement denies. See
         # the source's word would imply a detector that does not exist.
         together = "the same move" if abs(setup.shift_gap_bars or 0) <= 2 else (
             f"{abs(setup.shift_gap_bars)} bars apart"
@@ -1003,8 +1009,10 @@ def _narrative_lines(df, swings=None, *, label: str = "", news_dates=None) -> li
         out.append(
             f"  structure shift: {setup.shift_event.direction}"
             f" {setup.shift_event.label} {setup.shift_event.date:%Y-%m-%d} --"
-            f" {together}. Reported as a ChoCH, not an MSS: this repo has no"
-            " MSS detector, and a ChoCH is the first break against the trend."
+            f" {together}. Reported as a ChoCH -- the first break against the"
+            " trend. `core.market_structure_shift` can say whether it also"
+            " displaced, which measured *weaker* for follow-through, not"
+            " stronger."
         )
     else:
         out.append("  no structure shift near the break -- the line gave way on its own")

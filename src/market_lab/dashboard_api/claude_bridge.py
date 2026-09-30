@@ -270,8 +270,12 @@ nothing has tested it, the block was retested and FAILED, or the block \
 HELD -- and those are three different statements. "Retested" alone is not \
 "held": a retrace that closed back through the zone is the setup failing, \
 and the CONTEXT distinguishes them so you do not have to guess. The \
-structure shift is reported as a ChoCH because this repo has no MSS \
-detector; do not upgrade the word. And whenever you describe the setup, \
+structure shift is reported as a ChoCH. An MSS detector does now exist, \
+and an MSS is a ChoCH whose break displaced -- but **it measured weaker, \
+not stronger**: over 287 breaks, plain ChoCHs followed through 71.3% \
+(Wilson lower bound 0.638) against 63.1% (0.545) for those that displaced. \
+So do not upgrade the word, and if the CONTEXT does name an MSS, never \
+present it as the stronger event. And whenever you describe the setup, \
 quote the invalidation level -- a read without the level that would end it \
 is not an analysis. If there is no recent chain, say so; do not assemble \
 one from the other blocks.

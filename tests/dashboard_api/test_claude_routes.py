@@ -118,14 +118,23 @@ def test_the_invalidation_level_is_always_quoted():
     assert "ends the premise" in text
 
 
-def test_the_shift_is_never_called_an_mss():
-    """`core.structure` has no MSS label; using the source's word would imply
-    a detector that does not exist.
+def test_the_shift_is_reported_as_a_choch_and_never_upgraded():
+    """The reason changed but the rule did not.
+
+    This used to hold because no MSS detector existed.
+    `core.market_structure_shift` now does -- and it measured *weaker* for
+    follow-through than a plain ChoCH (71.3% against 63.1%, Wilson 0.638
+    against 0.545 over 287 breaks). So the word still stays out of this
+    line, now because promoting it would imply a strength the measurement
+    denies rather than a detector that is missing.
     """
     text = "\n".join(_narrative_lines(_held_frame()))
 
     assert "ChoCH" in text
-    assert "not an MSS" in text
+    # Never presented as the stronger event.
+    assert "upgrade" not in text.lower()
+    if "MSS" in text:
+        assert "weaker" in text or "not an upgrade" in text.lower()
 
 
 def test_the_label_names_the_frame():
