@@ -57,4 +57,7 @@ Two things this repo has learned the hard way are worth carrying in:
 
 ## Starting points
 
-`00_start_here.ipynb` loads bars and runs the main detectors against them.
+- `00_start_here.ipynb` — loads bars and runs the main detectors against them.
+- `01_streak_conditional_probability.ipynb` — P(next bar up | the last k bars
+  went one way), for a ticker, a timeframe and a bar count, against the base
+  rate rather than against 50%.
