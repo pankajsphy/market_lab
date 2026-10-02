@@ -60,4 +60,6 @@ Two things this repo has learned the hard way are worth carrying in:
 - `00_start_here.ipynb` — loads bars and runs the main detectors against them.
 - `01_streak_conditional_probability.ipynb` — P(next bar up | the last k bars
   went one way), for a ticker, a timeframe and a bar count, against the base
-  rate rather than against 50%.
+  rate rather than against 50%. Also conditions on an indicator (RSI, MACD,
+  volume, Bollinger — swappable in one line) and scores the run against what
+  that indicator achieves *alone*, since RSI is high because price went up.
