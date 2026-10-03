@@ -383,3 +383,26 @@ def test_a_watchlist_rate_may_not_be_restated_as_this_tickers():
     assert "not this ticker's rate" in body
     assert "not evidence for a daily read" in body
     assert "Say which population, every time." in body
+
+
+def test_a_rate_is_always_read_against_what_it_has_to_beat():
+    """Three baselines, because a bare percentage hides all of them: the
+    unconditional rate, the breakeven its own reward:risk demands, and how
+    many cells were tested to find it."""
+    body = _RESEARCH_BODY.replace("\\\n", "")
+
+    assert "not a finding; it needs the rate it has to beat" in body
+    assert "unconditional rate beside the conditional" in body
+    assert "55% is strong at 1:2 and losing at 1:0.5" in body
+    assert "chances for noise to look like a result" in body
+
+
+def test_overlapping_measurements_are_flagged_as_arithmetic():
+    """The cheapest way to manufacture a correlation is to measure the same
+    price move twice. Reproduced on NFLX: 73.9% on overlapping windows
+    against 54.1% measured open-to-close within each."""
+    body = _RESEARCH_BODY.replace("\\\n", "")
+
+    assert "share their inputs will agree" in body
+    assert "19 of 24 hours" in body
+    assert "after that window has closed" in body

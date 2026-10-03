@@ -63,3 +63,6 @@ Two things this repo has learned the hard way are worth carrying in:
   rate rather than against 50%. Also conditions on an indicator (RSI, MACD,
   volume, Bollinger — swappable in one line) and scores the run against what
   that indicator achieves *alone*, since RSI is high because price went up.
+- `02_session_correlation.ipynb` — does one part of the day predict the next?
+  Computes the naive and the tradeable answer side by side, because the gap
+  between them is the lesson.

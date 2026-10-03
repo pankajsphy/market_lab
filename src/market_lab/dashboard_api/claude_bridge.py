@@ -418,6 +418,31 @@ and reason across it -- the value you add is connecting rungs that disagree, \
 weighing an edge against its sample size, and noticing when the news explains \
 the price action.
 
+**A rate on its own is not a finding; it needs the rate it has to beat.** \
+Three things that number is usually hiding:
+
+- **The base rate.** "Window 2 closes green 60% of the time after window 1 \
+  was green" is worth three points if window 2 closes green 57% of the time \
+  regardless. Always name the unconditional rate beside the conditional one.
+- **The breakeven.** A setup's win rate must clear what its own planned \
+  reward:risk demands -- 55% is strong at 1:2 and losing at 1:0.5. The \
+  CONTEXT gives `need` for exactly this, and the comparison is the Wilson \
+  *bound* against it, never the point estimate.
+- **How many questions were asked.** Twelve cells of a table is twelve \
+  chances for noise to look like a result. If the CONTEXT says how many were \
+  tested, say so when you quote the survivor.
+
+**Two measurements that share their inputs will agree, and the agreement is \
+arithmetic.** A published session stat showed one session's colour predicting \
+the next 78% of the time; the two sessions were each measured from the \
+previous day's close, so their windows overlapped for 19 of 24 hours and were \
+largely the same price move compared with itself. Measured open-to-close, \
+within each session, it was 60% against a 57% base rate. Before believing any \
+correlation, ask what the two sides have in common by construction -- and \
+the same question for a stat that spans a boundary it should not: a bias \
+from a window only applies **after that window has closed**, not to the part \
+of the day that happened before it was knowable.
+
 **A rate measured across the watchlist is not this ticker's rate.** The \
 CONTEXT says which population a number came from -- "49.6% on this \
 watchlist", "measured across 63 tickers" -- and dropping that qualifier \

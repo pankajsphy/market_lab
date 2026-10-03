@@ -1189,12 +1189,26 @@ def _edges(symbol: str) -> list[str]:
         rows = rows[rows["entered"] > 0].sort_values("win_rate_lb", ascending=False).head(5)
         if rows.empty:
             continue
-        out.append(f"measured setups on {symbol} -- {horizon} (Wilson lower bound, ranked):")
+        out.append(
+            f"measured setups on {symbol} -- {horizon} (Wilson lower bound, ranked)."
+            " `need` is the win rate this setup's own planned reward:risk has to"
+            " clear to break even -- a win rate without it is a number with"
+            " nothing to beat, and 55% is strong at 1:2 and losing at 1:0.5:"
+        )
         for _, r in rows.iterrows():
             thin = "  <-- too few trades to read as a rate" if r["entered"] < MIN_MEANINGFUL_SAMPLE else ""
+            rrr = r.get("planned_rrr")
+            if rrr is not None and rrr == rrr and rrr > 0:
+                breakeven = 1.0 / (1.0 + float(rrr))
+                # The honest comparison is the *bound* against breakeven, not
+                # the rate: a point estimate over the line has not shown it.
+                verdict = "" if r["win_rate_lb"] > breakeven else "  <-- bound is under its own breakeven"
+                need = f" rrr 1:{rrr:.1f} need {breakeven:.0%}{verdict}"
+            else:
+                need = " rrr unrecorded, so the win rate has no breakeven to clear"
             out.append(
                 f"  {r['setup']:26s} n={int(r['entered']):3d} win {r['win_rate']:.0%}"
-                f" lb {r['win_rate_lb']:.0%} avgR {r['avg_r']:+.2f}{thin}"
+                f" lb {r['win_rate_lb']:.0%} avgR {r['avg_r']:+.2f}{need}{thin}"
             )
     if not out:
         out.append(
