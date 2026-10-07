@@ -330,7 +330,7 @@ def test_the_brief_puts_its_levels_in_a_table():
     three prices in their head to compare them."""
     tail = _BRIEF_PROMPT[len(_RESEARCH_BODY):].replace("\\\n", "")
 
-    assert "levels** section is a table" in tail
+    assert "levels** section is a ladder table" in tail
     assert "Everything else is prose" in tail
 
 
@@ -406,3 +406,42 @@ def test_overlapping_measurements_are_flagged_as_arithmetic():
     assert "share their inputs will agree" in body
     assert "19 of 24 hours" in body
     assert "after that window has closed" in body
+
+
+# ----------------------------------------- the restructure, after a worked example
+def test_the_levels_are_a_ladder_with_both_sides_of_price():
+    """Restructured against a vendor write-up whose most useful element was a
+    resistance/support ladder with a 'why' column. One decisive level still
+    anchors the read -- that is what makes a brief checkable -- but a reader
+    acting on it needs the map around it, not a single price."""
+    tail = _BRIEF_PROMPT[len(_RESEARCH_BODY):].replace("\\\n", "")
+
+    assert "## The levels" in tail
+    assert "nearest-first above and below" in tail
+    assert "what makes it one" in tail
+    # The anchor survives the restructure, demoted to a subsection.
+    assert "### The level that decides" in tail
+    assert "Never round a level into a tidy number" in tail
+
+
+def test_the_opening_section_leads_with_figures():
+    """A brief that opens with adjectives is not checkable. Price, the day's
+    range and the position in the 52-week range are the things a reader can
+    verify before trusting anything that follows."""
+    tail = _BRIEF_PROMPT[len(_RESEARCH_BODY):].replace("\\\n", "")
+
+    assert "## Where it stands" in tail
+    assert "52-week range" in tail
+    assert "Lead with figures, not adjectives" in tail
+
+
+def test_analyst_targets_are_labelled_a_poll_not_a_forecast():
+    """The enrichment most likely to be misread. A consensus target is a poll
+    of opinions with no hit rate attached; quoting the mean alone turns twelve
+    people disagreeing from 3.20 to 5.84 into a destination."""
+    tail = _BRIEF_PROMPT[len(_RESEARCH_BODY):].replace("\\\n", "")
+
+    assert "poll of opinions, never as a probability" in tail
+    assert "spread and the count rather than the mean alone" in tail
+    # And the vendor is named, because fundamentals disagree between them.
+    assert "Say the vendor" in tail

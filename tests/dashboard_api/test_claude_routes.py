@@ -559,6 +559,13 @@ def test_every_measured_block_is_reachable_from_both_chains():
     The allowlist below is the pre-existing gap, recorded rather than fixed
     here: `_narrative_lines` and `_stop_hunt_lines` are research-only today.
     Anything *new* must appear in both.
+
+    **Checked in both directions, after the one-way version missed one.**
+    This used to assert only that a research block also fed Ask Claude.
+    `_liquidity_pool_lines` then landed in `_measured` alone, passed, and
+    reached the Analysis page nowhere -- so briefs reported "the CONTEXT lists
+    no unswept liquidity pool" while the detector ran fine on the other path.
+    A block absent from either side is now a failure.
     """
     import inspect
 
@@ -586,6 +593,15 @@ def test_every_measured_block_is_reachable_from_both_chains():
         h for h in helpers
         if h not in measured and h in research and h not in ALLOWED_RESEARCH_ONLY
     }
+    measured_only = {
+        name for name in helpers
+        if f"{name}(" in measured and f"{name}(" not in research
+    }
+    assert not measured_only, (
+        "these blocks feed Ask Claude but not the Analysis page: "
+        f"{sorted(measured_only)}"
+    )
+
     assert not missing_from_measured, (
         f"these blocks feed the Analysis page but not Ask Claude: {sorted(missing_from_measured)}"
     )

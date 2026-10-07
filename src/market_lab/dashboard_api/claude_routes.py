@@ -184,12 +184,6 @@ def _measured(symbol: str, ktype: str, lookback_days: int) -> list[str]:
 
     try:
         if swings:
-            out.extend(_liquidity_pool_lines(df, swings, label=" (daily)"))
-    except Exception:
-        logger.exception("claude digest: liquidity pools failed for %s", symbol)
-
-    try:
-        if swings:
             out.extend(_channel_lines(df, swings))
     except Exception:
         logger.exception("claude digest: channel failed for %s", symbol)
@@ -198,6 +192,17 @@ def _measured(symbol: str, ktype: str, lookback_days: int) -> list[str]:
         out.extend(_nwo_lines(df))
     except Exception:
         logger.exception("claude digest: nwo failed for %s", symbol)
+
+    try:
+        if swings:
+            out.extend(_liquidity_pool_lines(df, swings))
+    except Exception:
+        logger.exception("claude digest: liquidity pools failed for %s", symbol)
+
+    try:
+        out.extend(_quote_and_estimates_lines(symbol))
+    except Exception:
+        logger.exception("claude digest: quote/estimates failed for %s", symbol)
 
     _digest_cache[key] = (time.monotonic(), out)
     if len(_digest_cache) > 32:
@@ -696,6 +701,78 @@ def _wave_entry_lines(df, swings=None, *, label: str = "", limit: int = 4) -> li
         if entry.kind == "wave_four":
             # The lesson's own sizing warning, and it is easy to lose.
             out.append("    note: the target is wave 5, usually smaller than wave 3")
+    return out
+
+
+def _quote_and_estimates_lines(symbol: str, *, label: str = "") -> list[str]:
+    """Where price sits in its own year, and what analysts say about it.
+
+    **Two different kinds of thing, and the block keeps them apart.** The
+    quote and the 52-week position are measurements. A price target is an
+    opinion with a person behind it, and a consensus of them is a poll, not a
+    probability -- which is why they are labelled rather than dropped: knowing
+    the Street is 2x above the price is context worth having and is not
+    evidence about the next bar.
+
+    Fundamentals here come from one vendor and vendors disagree. Checked
+    against a second source on ZIP.AX on the same day: current ratio 3.80 here
+    against 1.21 there, beta 3.31 against 2.62. So the source is named and the
+    figures are not presented as facts about the company.
+    """
+    try:
+        import yfinance as yf
+    except Exception:
+        return []
+
+    try:
+        info = yf.Ticker(symbol).info or {}
+    except Exception:
+        logger.warning("quote/estimates unavailable for %s", symbol)
+        return []
+    if not info.get("regularMarketPrice") and not info.get("currentPrice"):
+        return []
+
+    def num(key):
+        value = info.get(key)
+        return value if isinstance(value, (int, float)) else None
+
+    price = num("currentPrice") or num("regularMarketPrice")
+    low52, high52 = num("fiftyTwoWeekLow"), num("fiftyTwoWeekHigh")
+    out = [f"quote and estimates{label} (source: Yahoo Finance; fundamentals differ"
+           f" between vendors, so treat them as that vendor's figures):"]
+
+    day = ""
+    if num("dayLow") and num("dayHigh"):
+        day = f", day range {num('dayLow'):.4g}-{num('dayHigh'):.4g}"
+    change = f", {num('regularMarketChangePercent'):+.2f}% today" if num("regularMarketChangePercent") is not None else ""
+    out.append(f"  last {price:.4g}{day}{change}")
+
+    if low52 and high52 and high52 > low52:
+        # Position in the year's range is a measurement, unlike everything
+        # below it -- it is arithmetic on prices that happened.
+        pct = (price - low52) / (high52 - low52)
+        out.append(f"  52-week {low52:.4g}-{high52:.4g}; price sits {pct:.0%} up that range"
+                   f" ({(price / high52 - 1):+.0%} from the high, {(price / low52 - 1):+.0%} from the low)")
+
+    valuation = [f"{name} {num(key):.4g}" for name, key in
+                 (("PE", "trailingPE"), ("fwd PE", "forwardPE"), ("EPS", "trailingEps"),
+                  ("fwd EPS", "forwardEps"), ("beta", "beta")) if num(key) is not None]
+    if valuation:
+        out.append("  " + ", ".join(valuation))
+
+    n = num("numberOfAnalystOpinions")
+    mean = num("targetMeanPrice")
+    if n and mean:
+        span = (f" (low {num('targetLowPrice'):.4g}, high {num('targetHighPrice'):.4g})"
+                if num("targetLowPrice") and num("targetHighPrice") else "")
+        out.append(
+            f"  analyst targets: mean {mean:.4g}{span} across {int(n)} analysts,"
+            f" {(mean / price - 1):+.0%} from here. **A poll of opinions, not a"
+            " measurement** -- no hit rate attaches to it and it says nothing"
+            " about the next bar."
+        )
+
+    out.append(f"  verify: https://finance.yahoo.com/quote/{symbol}")
     return out
 
 
@@ -1983,6 +2060,23 @@ def _key_levels(symbol: str) -> list[str]:
         return ["key levels: unavailable"]
 
 
+def _liquidity_pools(symbol: str) -> list[str]:
+    """Unswept liquidity on the daily frame, both sides of price."""
+    from market_lab.core.structure import find_swings
+
+    from .chart_service import _fetch_ohlcv_with_timeout
+
+    try:
+        df = _fetch_ohlcv_with_timeout(symbol, "daily", 730)
+        if df is None or df.empty:
+            return []
+        df.columns = [str(c).lower() for c in df.columns]
+        return _liquidity_pool_lines(df, find_swings(df, lookback=3), label=" (daily)")
+    except Exception:
+        logger.exception("research: liquidity pools failed for %s", symbol)
+        return []
+
+
 def _gather_research(symbol: str) -> list[str]:
     """The Analysis page's wider context: ladder, structural read, waves,
     combos, divergences, profile, key levels, channel/wedge, the ported
@@ -2003,6 +2097,7 @@ def _gather_research(symbol: str) -> list[str]:
         + _daily_profile(symbol) + [""]
         + _vwap_band_profile(symbol) + [""]
         + _key_levels(symbol) + [""]
+        + _liquidity_pools(symbol) + [""]
         + _channel(symbol) + [""]
         + _nwo(symbol) + [""]
         + _edges(symbol) + [""]
@@ -2010,6 +2105,7 @@ def _gather_research(symbol: str) -> list[str]:
         + _flow(symbol) + [""]
         + _reference(symbol) + [""]
         + _shorts_block(symbol)
+        + _quote_and_estimates_lines(symbol) + [""]
         + _news(symbol) + [""]
         + _cloud(symbol)
     )

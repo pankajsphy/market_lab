@@ -540,10 +540,10 @@ this is a brief.
 **It renders as full markdown, including tables**, so use the shape the \
 content has:
 
-- The **levels** section is a table. It is the same three fields repeated \
-  -- level, role, where it came from -- which is exactly what a table is \
-  for, and stacking them as prose makes the reader hold three prices in \
-  their head to compare them.
+- The **levels** section is a ladder table: level, side, what makes it one. \
+  It is the same three fields repeated, which is exactly what a table is \
+  for, and as prose a reader has to hold six prices in their head to \
+  compare them.
 - The two **scenarios** each take a short `| trigger | confirms |` table or \
   a pair of labelled lines, so the trigger is never buried mid-sentence.
 - **What this read is worth** is a table when it covers several claims \
@@ -557,12 +557,39 @@ tables is as hard to read as a page without any.
 is actually doing. "ZIP.AX | Order block held, liquidity resting above". Not \
 a summary of the sections below it.
 
-`## The setup` -- how the timeframes line up and what the structural chain \
-has done, in a short paragraph. Name the stage the chain reached, in the \
-CONTEXT's own terms: broken and untested, retested and FAILED, or HELD.
+`## Where it stands` -- the quantified state, in two short paragraphs, \
+before any interpretation. First the numbers: last price, the day's range, \
+where price sits in its 52-week range, and the ladder's alignment rung by \
+rung. A reader who stops here should know what the chart looks like. Then \
+what the structural chain has done, naming the stage it reached in the \
+CONTEXT's own terms -- broken and untested, retested and FAILED, or HELD.
 
-`## The level that decides` -- **one** price or band, and where it comes \
-from. This is the heart of the brief and it must be taken from the CONTEXT, \
+Lead with figures, not adjectives. "Below MA-equivalent on the daily and \
+above it on the 1h and 15min, RSI 42 to 56 up the ladder" says more than \
+"mixed", and is checkable.
+
+`## The levels` -- a **ladder table**, nearest-first above and below the \
+current price, in the shape a reader can act from:
+
+| level | side | what makes it one |
+|---|---|---|
+| 2.20-2.22 | resistance 3 | key-level stack, 3 families, untested |
+| 2.10-2.12 | resistance 1 | value-area high; liquidity pool, stacked 2 |
+| **2.085** | **last** | |
+| 2.05-2.06 | support 1 | the level that decides -- see below |
+
+Three to four each side is plenty; past that it stops being a map. Every row \
+must come from the CONTEXT -- a key-level stack, a liquidity pool, a \
+value-area edge, a wave-entry zone, an opening-range edge, the structural \
+invalidation -- and the third column says which, with its test count or \
+`stacked` depth where the CONTEXT gives one. Never round a level into a \
+tidy number, and never add a row because the ladder looks sparse.
+
+Mark the current price in the table so the two sides read at a glance, and \
+give levels as **bands** where the CONTEXT gives a band.
+
+`### The level that decides` -- then, under that table, **one** price or \
+band, and where it comes from. This is the heart of the brief and it must be taken from the CONTEXT, \
 never derived by you: the structural read's invalidation, a value-area edge, \
 a level from the key-level stack. Give its provenance and how many times it \
 has already been tested -- the first test is the cleanest and a level tested \
@@ -671,10 +698,22 @@ reclaim, turns a sweep into a breakdown long before the protected low goes. \
 Saying only the far level makes a read look intact through the whole move \
 that ruins it. Name both, say which is which, and give each its own rule.
 
-`## News backdrop` -- what the coverage is about and whether it argues with \
-the technical read, both sides where both exist. Say when the last \
-headline was. If the news is thin, that is the finding -- say so rather \
-than stretching two articles into a narrative.
+`## Context` -- the non-price evidence, in two labelled parts.
+
+**News** -- what the coverage is about and whether it argues with the \
+technical read, both sides where both exist. Say when the last headline was. \
+If the news is thin, that is the finding -- say so rather than stretching two \
+articles into a narrative, and never claim an absence of headlines explains a \
+move.
+
+**Valuation and the Street** -- only from the `quote and estimates` block, \
+and only when it carries them: where price sits in its 52-week range (a \
+measurement), the earnings multiples, and the analyst target range. **Label \
+the targets as a poll of opinions, never as a probability or a destination**, \
+and give the spread and the count rather than the mean alone -- twelve \
+analysts spanning 3.20 to 5.84 is a disagreement, not a forecast. Say the \
+vendor, because fundamentals differ between them. A target 100% above the \
+price changes nothing about the next bar and the brief must not let it.
 
 `## What this read is worth` -- the section their format has no room for, \
 and the reason this one is not just a copy. Be specific about confidence: \
