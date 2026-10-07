@@ -59,14 +59,14 @@ function KindResult({ run }: { run: Run }) {
     const written = (result.written ?? []) as { symbol: string; title: string; chars: number; duration_ms: number }[];
     const failed = (result.failed ?? []) as string[];
     return (
-      <Panel title="Briefs" subtitle={<>Saved as research. <Link to="/research">Open Research</Link></>}>
+      <Panel title="Briefs" subtitle={"Saved as research. Each ticker opens on the Research page with its brief."}>
         {written.length > 0 && (
           <DataTable label="Briefs written">
             <thead><tr><th>Ticker</th><th>Headline</th><th className="num">Took</th></tr></thead>
             <tbody>
               {written.map((w) => (
                 <tr key={w.symbol}>
-                  <td className="cell-main">{w.symbol}</td>
+                  <td><Link className="cell-main" to={`/research?symbol=${encodeURIComponent(w.symbol)}`}>{w.symbol}</Link></td>
                   <td>{w.title || "—"}</td>
                   <td className="num">{(w.duration_ms / 1000).toFixed(0)} s</td>
                 </tr>

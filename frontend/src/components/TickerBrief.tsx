@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { askClaude } from "../api";
+import { askClaude, fetchResearchNotes } from "../api";
+import { fmtWhen } from "./ui/primitives";
+import { relative } from "../pages/tasks/api";
+import type { ResearchNote } from "../types";
 import Markdown from "./Markdown";
 
 // A standing structured read on one ticker, in the shape BigBeluga publishes
@@ -18,6 +21,21 @@ import Markdown from "./Markdown";
 //
 // The brief is saved as research like any other answer, so the next question
 // about the name starts from it.
+//
+// **It opens on the latest saved brief.** Briefs are also written by a
+// scheduled task, and a panel that always opened empty left that morning's
+// brief folded away in the research list while inviting a second, identical
+// minute of Claude. The saved one is shown with when it was written and the
+// price then, so its age is read before its levels are.
+
+/** Older than this, a brief's levels are a previous session's. */
+const STALE_HOURS = 20;
+
+function latestBrief(notes: ResearchNote[]): ResearchNote | null {
+  return notes
+    .filter((n) => n.question === "brief")
+    .sort((a, b) => b.asked_at.localeCompare(a.asked_at))[0] ?? null;
+}
 
 export default function TickerBrief({
   symbol,
@@ -31,6 +49,17 @@ export default function TickerBrief({
   const [error, setError] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState<number | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const [saved, setSaved] = useState<ResearchNote | null>(null);
+
+  const loadSaved = useCallback(async () => {
+    if (!symbol) { setSaved(null); return; }
+    try {
+      const data = await fetchResearchNotes(symbol);
+      setSaved(latestBrief(data.notes));
+    } catch {
+      // The saved copy is a convenience; the button still works without it.
+    }
+  }, [symbol]);
 
   // A brief is about one ticker, and nothing on it says which. Left on screen
   // after the ticker changes it reads as a brief for the new name — the same
@@ -41,7 +70,16 @@ export default function TickerBrief({
     setText("");
     setError(null);
     setElapsed(null);
-  }, [symbol]);
+    setSaved(null);
+    void loadSaved();
+  }, [symbol, loadSaved]);
+
+  // A scheduled brief can land while this page is open in a background tab.
+  useEffect(() => {
+    const onFocus = () => { if (!abortRef.current) void loadSaved(); };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [loadSaved]);
 
   const write = useCallback(async () => {
     if (!symbol || busy) return;
@@ -77,9 +115,10 @@ export default function TickerBrief({
     } finally {
       setBusy(false);
       abortRef.current = null;
+      void loadSaved();
       onSaved?.();
     }
-  }, [symbol, busy, onSaved]);
+  }, [symbol, busy, onSaved, loadSaved]);
 
   const stop = () => abortRef.current?.abort();
 
@@ -91,7 +130,7 @@ export default function TickerBrief({
           <button type="button" onClick={stop}>stop</button>
         ) : (
           <button type="button" onClick={() => void write()} disabled={!symbol}>
-            {text ? "Rewrite brief" : "Write brief"}
+            {text || saved ? "Write a new one" : "Write brief"}
           </button>
         )}
       </div>
@@ -104,6 +143,17 @@ export default function TickerBrief({
           <Markdown>{text}</Markdown>
           {busy && <span className="brief-caret" />}
         </article>
+      ) : saved && !busy ? (
+        <>
+          <p className={`hint brief-saved${stale(saved) ? " stale" : ""}`}>
+            Saved {fmtWhen(saved.asked_at)} ({relative(saved.asked_at)})
+            {saved.price_at_ask !== null && <> · price then {saved.price_at_ask.toFixed(2)}</>}
+            {stale(saved) && <> · from an earlier session — its levels may have moved</>}
+          </p>
+          <article className="brief-body">
+            <Markdown>{saved.answer}</Markdown>
+          </article>
+        </>
       ) : (
         symbol && !busy && !error && (
           <p className="hint">
@@ -119,4 +169,8 @@ export default function TickerBrief({
       )}
     </section>
   );
+}
+
+function stale(note: ResearchNote): boolean {
+  return Date.now() - new Date(note.asked_at).getTime() > STALE_HOURS * 3_600_000;
 }

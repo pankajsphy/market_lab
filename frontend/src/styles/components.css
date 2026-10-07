@@ -774,3 +774,4 @@ a.cell-main:hover { color: var(--primary); }
 .gate .quiet-note { margin: 3px 0 8px; }
 .gate.done .gate-title { color: var(--ink-soft); }
 @media (max-width: 680px) { .hide-narrow { display: none; } }
+.brief-saved.stale { color: var(--st-warn-fg); }
