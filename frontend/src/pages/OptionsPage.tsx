@@ -8,6 +8,7 @@ import {
 } from "../api";
 import SymbolInput from "../components/SymbolInput";
 import Term from "../components/Term";
+import VolHistory from "../components/VolHistory";
 import type {
   OptionContract,
   OptionPosition,
@@ -415,6 +416,7 @@ export default function OptionsPage() {
       </div>
 
       <Volatility symbol={symbol} />
+      <VolHistory symbol={symbol} />
       <Chain symbol={symbol} />
       <Unusual />
     </div>

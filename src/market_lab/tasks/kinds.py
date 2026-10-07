@@ -267,6 +267,93 @@ BRIEFS = Kind(
     dry_run_note="Writes one brief, for the first ticker, and saves it as research.",
 )
 
+# ---------------------------------------------------- volatility history
+
+
+class VolHistoryParams(BaseModel):
+    symbols: list[str] | None = Field(
+        None, description="Empty for every US ticker you hold, watch, or archive chains for.")
+
+    _norm = field_validator("symbols")(lambda cls, v: _tickers(v))
+
+
+def vol_history_targets(params: VolHistoryParams) -> list[str]:
+    if params.symbols:
+        return params.symbols
+    from market_lab.data.router import market_of
+    from market_lab.options.archive import load_watch
+    from market_lab.watchlist import load_watchlist
+
+    out: list[str] = []
+    # Archive symbols first, then held, then watched: if a run is stopped part
+    # way, the names with money or chains on them are the ones already done.
+    for t in [s for s, _ in load_watch()] + held_tickers() + [t.ticker for t in load_watchlist()]:
+        if market_of(t) == "US" and t not in out:
+            out.append(t)
+    return out
+
+
+def _run_vol_history(params: VolHistoryParams, ctx: RunContext) -> Outcome:
+    import time
+
+    from moomoo import OpenQuoteContext
+
+    from market_lab.options.vol_history import VolHistoryStore, update
+
+    targets = vol_history_targets(params)[: (1 if ctx.mode == "dry_run" else None)]
+    if not targets:
+        return Outcome("insufficient_data", "no US tickers to record")
+
+    store = VolHistoryStore()
+    done, failed, no_options = [], [], []
+    quote = OpenQuoteContext(host="127.0.0.1", port=11111)
+    try:
+        for i, symbol in enumerate(targets):
+            if ctx.should_stop():
+                failed.append(f"{symbol}: stopped before it ran")
+                continue
+            ctx.progress(f"{symbol} ({i + 1} of {len(targets)})")
+            try:
+                r = update(quote, store, symbol)
+            except Exception as exc:
+                failed.append(f"{symbol}: {exc}")
+                continue
+            if r.fetched == 0 and store.last_session(symbol) is None:
+                no_options.append(symbol)
+            else:
+                done.append({"symbol": symbol, "fetched": r.fetched, "last": r.last})
+            # The history endpoints share the quote budget with the charts.
+            time.sleep(0.3)
+    finally:
+        quote.close()
+
+    payload = {"done": done, "failed": failed, "no_options": no_options, "targets": targets}
+    if not done:
+        return Outcome("failed", f"nothing recorded -- {failed[0] if failed else 'no listed options'}",
+                       result=payload)
+    latest = max((d["last"] for d in done if d["last"]), default=None)
+    note = f"; {len(failed)} failed" if failed else ""
+    return Outcome("succeeded",
+                   f"recorded volatility history for {len(done)} ticker{'s' if len(done) != 1 else ''}"
+                   f" through {latest}{note}",
+                   inputs={"targets": targets}, result=payload)
+
+
+VOL_HISTORY = Kind(
+    name="option_vol_history",
+    label="Record volatility history",
+    summary=("Store each US ticker's daily IV, 30-day realised volatility and put/call positioning, "
+             "so briefs and the Options page can say whether premium is cheap against its own past."),
+    params_model=VolHistoryParams,
+    run=_run_vol_history,
+    describe=lambda p: (f"Record volatility history for {', '.join(p.symbols)}" if p.symbols
+                        else "Record volatility history for every held, watched and archived US ticker"),
+    # Just after the chain archive, so both describe the same session.
+    default_schedule={"type": "weekly_at", "time": "09:15", "tz": "Australia/Sydney", "weekdays": [1, 2, 3, 4, 5]},
+    dry_run_note=("Records one ticker for real. The first fetch takes about three years of history; "
+                  "repeating it only re-reads the last ten days."),
+)
+
 # ------------------------------------------------------------- level watch
 
 _WATCH_KTYPES = ("5min", "15min", "30min", "1h", "4h", "daily")
@@ -399,7 +486,7 @@ LEVEL_WATCH = Kind(
 
 # --------------------------------------------------------------- registry
 
-KINDS: dict[str, Kind] = {k.name: k for k in (REFRESH_MARKS, SWEEP, BRIEFS, LEVEL_WATCH)}
+KINDS: dict[str, Kind] = {k.name: k for k in (REFRESH_MARKS, VOL_HISTORY, SWEEP, BRIEFS, LEVEL_WATCH)}
 
 
 def get_kind(name: str) -> Kind:

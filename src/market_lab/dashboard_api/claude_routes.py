@@ -1811,6 +1811,8 @@ def _options(symbol: str) -> list[str]:
             " volume alone it is a day of hedging"
         )
 
+    out.extend(_vol_history_block(symbol, ctx))
+
     # The usual reason IV rank is elevated. Without it a high reading reads
     # as a view about the stock rather than a scheduled event.
     try:
@@ -1832,6 +1834,71 @@ def _options(symbol: str) -> list[str]:
             " high IV rank this close to one is often the event rather than a view"
         )
     return out
+
+
+def _ordinal(value: float) -> str:
+    n = int(round(value))
+    suffix = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+    return f"{n}{suffix}"
+
+
+def describe_vol_history(summary: dict) -> list[str]:
+    """The stored IV history, in words. Pure, so it is tested on its own.
+
+    The premium line is the one the overview cannot give: whether *this*
+    stock's options usually overcharge for the move that follows, measured
+    over the year rather than asserted. A spread is only "rich" against the
+    stock's own habit -- 7 points is ordinary for NVDA and wide for AAPL.
+    """
+    if not summary.get("sessions") or summary.get("iv") is None:
+        return []
+    out = []
+    n = summary.get("ranked_over", 0)
+    if summary.get("iv_percentile") is not None:
+        lo, hi = summary.get("iv_year_low"), summary.get("iv_year_high")
+        where = ("the lowest of the past year" if summary["iv_percentile"] == 0
+                 else "the highest of the past year" if summary.get("iv_rank") == 100
+                 else f"the {_ordinal(summary['iv_percentile'])} percentile of the past year")
+        change = summary.get("iv_change_5d")
+        out.append(
+            f"  IV history (stored, {summary['sessions']} sessions from {summary['first_session']}):"
+            f" IV {summary['iv']:.1f}% is {where} (range {lo:.1f}-{hi:.1f} over {n} sessions)"
+            + (f", {change:+.1f} pts over 5 sessions" if change is not None else "")
+        )
+    if summary.get("hv30_percentile") is not None and summary.get("hv30") is not None:
+        out.append(f"  30-day realised {summary['hv30']:.1f}% is the {_ordinal(summary['hv30_percentile'])}"
+                   " percentile of its year")
+    vrp = summary.get("vrp") or {}
+    if vrp.get("median_year") is not None:
+        spread, pct = summary.get("iv_minus_hv30"), summary.get("spread_percentile")
+        habit = (f"  premium: IV exceeded the realised move over the following {vrp['forward_sessions']}"
+                 f" sessions on {vrp['share_overpriced_year']:.0f}% of days this year, by a median"
+                 f" {vrp['median_year']:+.1f} pts (n={vrp['samples_year']})")
+        if spread is not None and pct is not None:
+            reading = ("rich against its own habit" if pct >= 80
+                       else "thin against its own habit" if pct <= 20 else "ordinary for this name")
+            habit += (f"; today's IV-over-realised {spread:+.1f} pts is the {_ordinal(pct)} percentile"
+                      f" of its year -- {reading}")
+        out.append(habit)
+    if summary.get("put_call_oi_percentile") is not None:
+        out.append(f"  put/call open interest {summary['put_call_oi']:.2f} ({summary['put_call_oi_session']})"
+                   f" is the {_ordinal(summary['put_call_oi_percentile'])} percentile of its year")
+    return out
+
+
+def _vol_history_block(symbol: str, ctx) -> list[str]:
+    from market_lab.data.router import run_with_timeout
+    from market_lab.options.vol_history import load, summarize
+
+    try:
+        frame, note = run_with_timeout(lambda: load(symbol, ctx=ctx), timeout_seconds=_SHORTS_BUDGET_SECONDS)
+    except Exception as exc:
+        logger.warning("vol history failed for %s: %s", symbol, exc)
+        return ["  IV history: unavailable this time -- unknown, not absent"]
+    lines = describe_vol_history(summarize(frame)) if not frame.empty else []
+    if note and lines:
+        lines.append(f"  (IV history {note})")
+    return lines
 
 
 def _reference(symbol: str) -> list[str]:

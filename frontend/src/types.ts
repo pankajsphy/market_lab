@@ -996,3 +996,53 @@ export interface WatchlistTicker {
   market: string;
   name: string;
 }
+
+/** Stored IV history for one underlying -- `/api/options/vol-history`. */
+export interface VolHistorySummary {
+  sessions: number;
+  first_session?: string;
+  last_session?: string;
+  ranked_over?: number;
+  iv?: number | null;
+  iv_rank?: number | null;
+  iv_percentile?: number | null;
+  iv_change_5d?: number | null;
+  iv_year_low?: number | null;
+  iv_year_high?: number | null;
+  hv30?: number | null;
+  hv30_percentile?: number | null;
+  iv_minus_hv30?: number | null;
+  spread_percentile?: number | null;
+  spread_median_year?: number | null;
+  vrp?: {
+    forward_sessions: number;
+    median_year: number | null;
+    share_overpriced_year: number | null;
+    samples_year: number;
+    median_all: number | null;
+    samples_all: number;
+    latest: { priced_on: string; iv_then: number | null; realised: number | null; premium: number | null } | null;
+  };
+  put_call_oi?: number | null;
+  put_call_oi_session?: string;
+  put_call_oi_percentile?: number | null;
+  put_call_volume_5d?: number | null;
+}
+
+export interface VolHistoryPoint {
+  session: string;
+  iv: number | null;
+  hv30: number | null;
+  realised_after: number | null;
+  underlying_price: number | null;
+}
+
+export interface VolHistory {
+  symbol: string;
+  covered: boolean;
+  listed?: boolean;
+  detail?: string;
+  note?: string | null;
+  summary?: VolHistorySummary;
+  series?: VolHistoryPoint[];
+}

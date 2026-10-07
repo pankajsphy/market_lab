@@ -775,3 +775,4 @@ a.cell-main:hover { color: var(--primary); }
 .gate.done .gate-title { color: var(--ink-soft); }
 @media (max-width: 680px) { .hide-narrow { display: none; } }
 .brief-saved.stale { color: var(--st-warn-fg); }
+.vol-readings { margin: 8px 0 4px; padding-left: 18px; font-size: 12.5px; line-height: 1.7; }
