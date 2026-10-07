@@ -1,10 +1,13 @@
 import { useEffect, useState } from "react";
+import { themedLayout } from "../chartTheme";
+import { useTheme } from "../useTheme";
 import Plot from "react-plotly.js";
 import { fetchPortfolioPerformance } from "../api";
 import { useCrosshair } from "../crosshair";
 import { PERFORMANCE_RANGES, type PerformanceRange, type PlotlyFigure } from "../types";
 
 export default function PortfolioPerformanceChart() {
+  const { resolved: theme } = useTheme();
   const [range, setRange] = useState<PerformanceRange>("6M");
   const [figure, setFigure] = useState<PlotlyFigure | null>(null);
   const [loading, setLoading] = useState(false);
@@ -55,7 +58,7 @@ export default function PortfolioPerformanceChart() {
         <div className="chart-plot-container" style={{ height: "260px" }}>
           <Plot
             data={figure.data as never}
-            layout={{ ...figure.layout, autosize: true }}
+            layout={themedLayout({ ...figure.layout, autosize: true }, theme)}
             style={{ width: "100%", height: "100%" }}
             useResizeHandler
             config={{ displayModeBar: false, responsive: true }}

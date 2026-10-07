@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { themedLayout } from "../chartTheme";
+import { useTheme } from "../useTheme";
 import Plot from "react-plotly.js";
 import {
   evaluatePosition,
@@ -43,6 +45,7 @@ interface Chosen {
 }
 
 export default function OptionsSimPage() {
+  const { resolved: theme } = useTheme();
   const [ticker, setTicker] = useState("");
   const symbol = useDebounced(ticker.trim().toUpperCase(), 400);
   useDocumentTitle(symbol ? `${symbol} simulator` : "Options simulator");
@@ -239,14 +242,13 @@ export default function OptionsSimPage() {
 
           <Plot
             data={traces}
-            layout={{
+            layout={themedLayout({
               autosize: true, height: 420, margin: { l: 56, r: 24, t: 16, b: 40 },
               xaxis: { title: { text: `${symbol} at expiry ${result.expiry}` } },
               yaxis: { title: { text: "profit / loss" } },
               shapes: shapes as never, showlegend: true,
               legend: { orientation: "h", y: -0.18 },
-              paper_bgcolor: "transparent", plot_bgcolor: "transparent",
-            }}
+            }, theme)}
             config={{ displayModeBar: false, responsive: true }}
             style={{ width: "100%" }}
           />

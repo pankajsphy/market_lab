@@ -1,0 +1,170 @@
+/* Design tokens.
+
+   The structure follows cs_alerts: a handful of ink/line/surface tokens, a
+   dark navigation rail, and five desaturated status tint pairs that every
+   badge, note and stat icon draws from -- so severity reads the same whether
+   it appears as a pill, a tile or a paragraph. The *values* are market_lab's
+   own; this is a different product and does not borrow that one's brand.
+
+   Three theme states, not two. A choice made in the topbar stamps
+   `data-theme` on <html>; the default ("follow the system") stamps nothing,
+   and then only `prefers-color-scheme` separates light from dark. So the
+   bare :root block is the complete light palette, the media query redefines
+   the tokens only when no explicit light choice was made, and the explicit
+   dark stamp redefines them again so the toggle wins in both directions.
+
+   `color-scheme` is set in each branch as well as the tokens. App.css still
+   has rules written against the `Canvas`/`CanvasText` system colours, which
+   follow `color-scheme` -- so setting it here makes those unmigrated rules
+   obey the toggle too, instead of following the OS behind the user's back. */
+
+:root {
+  color-scheme: light;
+
+  --bg: #f4f5f7;
+  --surface: #ffffff;
+  --surface-sunk: #f8f9fb;
+  --surface-hover: #f6f8fb;
+  --ink: #1b2230;
+  --ink-soft: #3a4556;
+  --muted: #5f6b7c;
+  --faint: #8a95a5;
+  --line: #e2e5ea;
+  --line-soft: #edf0f3;
+
+  --primary: #2f5d8a;
+  --primary-ink: #ffffff;
+  --primary-tint: #eaf1f8;
+  --focus: #4a90d9;
+
+  /* Markets carry their own two colours, kept apart from the status set:
+     a rising price is not a "healthy" state and a falling one is not an
+     error. */
+  --up: #1f8a5c;
+  --down: #c2453a;
+
+  /* Status tint pairs: background / foreground. Never saturated. */
+  --st-bad-bg: #fbece9;
+  --st-bad-fg: #b0473a;
+  --st-good-bg: #e9f4ee;
+  --st-good-fg: #3e7a55;
+  --st-warn-bg: #fbf3df;
+  --st-warn-fg: #8f6a17;
+  --st-neutral-bg: #eef0f4;
+  --st-neutral-fg: #66717f;
+  --st-info-bg: #eaf1f8;
+  --st-info-fg: #3c6489;
+
+  /* The rail stays dark in both themes; it is the frame, not the page. */
+  --rail-bg: #12161d;
+  --rail-ink: #b9c2ce;
+  --rail-ink-strong: #f1f4f8;
+  --rail-label: #6b7686;
+  --rail-active: #222a36;
+  --rail-line: #232a35;
+
+  --rail: 216px;
+  --topbar: 52px;
+  --radius: 12px;
+  --radius-sm: 7px;
+  --radius-xs: 5px;
+
+  --font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Plotly reads these at render time (see useTheme), so charts follow the
+     theme without the backend knowing there is one. */
+  --chart-bg: #ffffff;
+  --chart-grid: #edf0f3;
+  --chart-ink: #3a4556;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+
+    --bg: #0f1217;
+    --surface: #171b22;
+    --surface-sunk: #13171d;
+    --surface-hover: #1c212a;
+    --ink: #e3e7ec;
+    --ink-soft: #c3cad3;
+    --muted: #9aa4b2;
+    --faint: #6d7785;
+    --line: #2a303a;
+    --line-soft: #222831;
+
+    --primary: #6fa3d6;
+    --primary-ink: #0f1217;
+    --primary-tint: #182638;
+    --focus: #7fb3e8;
+
+    --up: #4cc38a;
+    --down: #ee7a6c;
+
+    --st-bad-bg: #3a1f1c;
+    --st-bad-fg: #f0a597;
+    --st-good-bg: #172d20;
+    --st-good-fg: #8fd1a6;
+    --st-warn-bg: #352a12;
+    --st-warn-fg: #e6c06a;
+    --st-neutral-bg: #222831;
+    --st-neutral-fg: #a6b0bd;
+    --st-info-bg: #172838;
+    --st-info-fg: #8fbbe6;
+
+    --rail-bg: #0a0d12;
+    --rail-active: #1c2330;
+    --rail-line: #1a2029;
+
+    --chart-bg: #171b22;
+    --chart-grid: #262c36;
+    --chart-ink: #c3cad3;
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg: #0f1217;
+  --surface: #171b22;
+  --surface-sunk: #13171d;
+  --surface-hover: #1c212a;
+  --ink: #e3e7ec;
+  --ink-soft: #c3cad3;
+  --muted: #9aa4b2;
+  --faint: #6d7785;
+  --line: #2a303a;
+  --line-soft: #222831;
+
+  --primary: #6fa3d6;
+  --primary-ink: #0f1217;
+  --primary-tint: #182638;
+  --focus: #7fb3e8;
+
+  --up: #4cc38a;
+  --down: #ee7a6c;
+
+  --st-bad-bg: #3a1f1c;
+  --st-bad-fg: #f0a597;
+  --st-good-bg: #172d20;
+  --st-good-fg: #8fd1a6;
+  --st-warn-bg: #352a12;
+  --st-warn-fg: #e6c06a;
+  --st-neutral-bg: #222831;
+  --st-neutral-fg: #a6b0bd;
+  --st-info-bg: #172838;
+  --st-info-fg: #8fbbe6;
+
+  --rail-bg: #0a0d12;
+  --rail-active: #1c2330;
+  --rail-line: #1a2029;
+
+  --chart-bg: #171b22;
+  --chart-grid: #262c36;
+  --chart-ink: #c3cad3;
+}
+
+@media (max-width: 1180px) {
+  :root { --rail: 196px; }
+}

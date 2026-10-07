@@ -13,6 +13,7 @@
   "dependencies": {
     "@types/react-plotly.js": "^2.6.4",
     "plotly.js": "^3.7.0",
+    "radix-ui": "^1.7.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-markdown": "^10.1.0",
