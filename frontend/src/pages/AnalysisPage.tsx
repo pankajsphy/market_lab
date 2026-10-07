@@ -1,11 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import BacktestPanel from "../components/BacktestPanel";
 import Term from "../components/Term";
-import ClaudeChat from "../components/ClaudeChat";
-import ResearchNotes from "../components/ResearchNotes";
-import ShortInterest from "../components/ShortInterest";
-import WaveEntries from "../components/WaveEntries";
-import WordCloud from "../components/WordCloud";
 import {
   fetchMoomooAccount,
   fetchMoomooHealth,
@@ -52,9 +48,6 @@ function signClass(value: number | null | undefined): string {
 
 export default function AnalysisPage() {
   const [panel, setPanel] = useState<Panel>("skills");
-  // Bumped when a research turn finishes so the cached-research list
-  // reloads: the backend has just written the answer to it.
-  const [researchSaved, setResearchSaved] = useState(0);
 
   // ---- skills
   const [skills, setSkills] = useState<SkillInfo[]>([]);
@@ -312,49 +305,11 @@ export default function AnalysisPage() {
       )}
 
       {panel === "claude" && (
-        <div className="claude-panel">
-          {/* Its own ticker field. `.skill-controls` only renders on the Run
-              analysis panel, so without this there is no way to set a ticker
-              from here -- you'd ask with an empty one and get an answer about
-              nothing. Same state, so the two panels stay in sync. */}
-          <div className="claude-ticker">
-            <label htmlFor="research-ticker">Ticker</label>
-            <input
-              id="research-ticker"
-              value={ticker}
-              placeholder="ZIP.AX"
-              onChange={(e) => setTicker(e.target.value)}
-            />
-            {!ticker.trim() && (
-              <span className="hint">needed — Claude gathers the ladder, edges and news for it</span>
-            )}
-          </div>
-          <WordCloud symbol={ticker.trim().toUpperCase() || null} />
-          {/* ASIC for ASX names, moomoo for US; renders nothing where
-              neither feed reaches. */}
-          <ShortInterest symbol={ticker.trim().toUpperCase() || null} />
-          {/* Renders nothing when no zone is live -- an invalidated count is
-              not worth a panel. */}
-          <WaveEntries symbol={ticker.trim().toUpperCase() || null} />
-          <ResearchNotes
-            symbol={ticker.trim().toUpperCase() || null}
-            refreshKey={researchSaved}
-          />
-          {/* Reuses the ticker already typed for a skill run, so asking about
-              what you just analysed needs no retyping. */}
-          <ClaudeChat
-            mode="research"
-            onTurnFinished={() => setResearchSaved((n) => n + 1)}
-            scope={`analysis.${ticker.trim().toUpperCase() || "none"}`}
-            symbol={ticker.trim().toUpperCase() || null}
-            placeholder="Ask about this ticker…"
-            contextLabel={
-              ticker.trim()
-                ? `research on ${ticker.trim().toUpperCase()}`
-                : "no ticker set \u2014 type one above"
-            }
-          />
-        </div>
+        <p className="hint">
+          Research moved to its own page — <Link to="/research">open it</Link>. It has the
+          ticker picker, the brief, the notes and the chat, with room for the tables they
+          now render.
+        </p>
       )}
 
       {panel === "live" && (

@@ -17,7 +17,7 @@ client = TestClient(app)
 
 def _row(strike: float, right: str, **over) -> dict:
     row = {
-        "code": f"US.NFLX261002{right}{int(strike * 1000)}",
+        "code": f"US.NFLX991002{right}{int(strike * 1000)}",
         "option_type": "PUT" if right == "P" else "CALL",
         "option_strike_price": strike, "bid_price": 0.36, "ask_price": 0.38,
         "last_price": 0.37, "option_implied_volatility": 31.8,
@@ -44,8 +44,15 @@ def chain(monkeypatch):
     return _install
 
 
+# **A far-future expiry on purpose.** These contracts used to expire
+# 2026-10-02, and on that morning `test_a_leg_without_a_usable_volatility...`
+# began failing: `years_to` returned 0.0, so the route took its
+# expired-contract branch and never emitted the warning the test asserts. The
+# test was fine; the fixture had a shelf life. A date no run will reach keeps
+# the time-to-expiry positive forever, which is what every test here actually
+# needs.
 def _evaluate(**body):
-    payload = {"symbol": "NFLX", "expiry": "2026-10-02", **body}
+    payload = {"symbol": "NFLX", "expiry": "2099-10-02", **body}
     return client.post("/api/options/sim/evaluate", json=payload)
 
 
@@ -54,8 +61,8 @@ def test_a_spread_returns_the_curve_and_the_exact_answers(chain):
            _row(67, "P", bid_price=0.14, ask_price=0.16)])
 
     body = _evaluate(legs=[
-        {"code": "US.NFLX261002P70000", "quantity": 1},
-        {"code": "US.NFLX261002P67000", "quantity": -1},
+        {"code": "US.NFLX991002P70000", "quantity": 1},
+        {"code": "US.NFLX991002P67000", "quantity": -1},
     ]).json()
 
     assert body["net_cost"] == pytest.approx(44.0)
@@ -72,7 +79,7 @@ def test_every_successful_response_states_its_assumptions(chain):
     """
     chain([_row(70, "P")])
 
-    body = _evaluate(legs=[{"code": "US.NFLX261002P70000", "quantity": 1}]).json()
+    body = _evaluate(legs=[{"code": "US.NFLX991002P70000", "quantity": 1}]).json()
     assumptions = body["assumptions"]
 
     assert assumptions["price_basis"] == "mid"
@@ -96,7 +103,7 @@ def test_a_leg_without_a_usable_volatility_keeps_the_exact_curve(chain):
     """
     chain([_row(70, "P", option_implied_volatility=0.0)])
 
-    body = _evaluate(legs=[{"code": "US.NFLX261002P70000", "quantity": 1}]).json()
+    body = _evaluate(legs=[{"code": "US.NFLX991002P70000", "quantity": 1}]).json()
 
     assert body["expiry_pnl"]            # exact arithmetic, unaffected
     assert body["target_pnl"] is None
@@ -106,7 +113,7 @@ def test_a_leg_without_a_usable_volatility_keeps_the_exact_curve(chain):
 def test_an_asx_symbol_is_answered_not_refused():
     """No AU options feed on this account. 200 with a reason, never a 4xx."""
     resp = client.post("/api/options/sim/evaluate", json={
-        "symbol": "ZIP.AX", "expiry": "2026-10-02",
+        "symbol": "ZIP.AX", "expiry": "2099-10-02",
         "legs": [{"code": "x", "quantity": 1}],
     })
 
@@ -120,16 +127,16 @@ def test_a_leg_that_is_not_in_the_chain_is_refused_by_name(chain):
     not in this expiry's chain is a bug, not something to price anyway."""
     chain([_row(70, "P")])
 
-    resp = _evaluate(legs=[{"code": "US.NFLX261002P99000", "quantity": 1}])
+    resp = _evaluate(legs=[{"code": "US.NFLX991002P99000", "quantity": 1}])
 
     assert resp.status_code == 400
-    assert "not in NFLX's 2026-10-02 chain" in resp.json()["detail"]
+    assert "not in NFLX's 2099-10-02 chain" in resp.json()["detail"]
 
 
 def test_the_natural_basis_costs_more_than_the_mid(chain):
     """Crossing the spread on every leg is what opening actually costs."""
     chain([_row(70, "P", bid_price=0.50, ask_price=0.70)])
-    legs = [{"code": "US.NFLX261002P70000", "quantity": 1}]
+    legs = [{"code": "US.NFLX991002P70000", "quantity": 1}]
 
     mid = _evaluate(legs=legs, price_basis="mid").json()["net_cost"]
     natural = _evaluate(legs=legs, price_basis="natural").json()["net_cost"]
@@ -141,7 +148,7 @@ def test_the_natural_basis_costs_more_than_the_mid(chain):
 def test_a_wide_spread_is_warned_about(chain):
     chain([_row(70, "P", bid_price=0.10, ask_price=0.50)])
 
-    body = _evaluate(legs=[{"code": "US.NFLX261002P70000", "quantity": 1}]).json()
+    body = _evaluate(legs=[{"code": "US.NFLX991002P70000", "quantity": 1}]).json()
 
     assert any("not knowable" in w for w in body["warnings"])
 
@@ -149,7 +156,7 @@ def test_a_wide_spread_is_warned_about(chain):
 def test_an_unknown_price_basis_is_refused(chain):
     chain([_row(70, "P")])
 
-    resp = _evaluate(legs=[{"code": "US.NFLX261002P70000", "quantity": 1}],
+    resp = _evaluate(legs=[{"code": "US.NFLX991002P70000", "quantity": 1}],
                      price_basis="whatever")
 
     assert resp.status_code == 400
@@ -160,7 +167,7 @@ def test_a_stock_leg_prices_off_spot_so_covered_calls_work(chain):
 
     body = _evaluate(legs=[
         {"kind": "stock", "quantity": 100},
-        {"code": "US.NFLX261002C75000", "quantity": -1},
+        {"code": "US.NFLX991002C75000", "quantity": -1},
     ]).json()
 
     # 100 shares at spot 72.16, less the 150 credit.
@@ -187,8 +194,8 @@ def test_a_paper_position_freezes_the_prices_it_was_opened_at(chain, paper):
     chain([_row(70, "P", bid_price=0.58, ask_price=0.60)])
 
     body = client.post("/api/options/sim/paper", json={
-        "name": "test", "symbol": "NFLX", "expiry": "2026-10-02",
-        "legs": [{"code": "US.NFLX261002P70000", "quantity": 1}],
+        "name": "test", "symbol": "NFLX", "expiry": "2099-10-02",
+        "legs": [{"code": "US.NFLX991002P70000", "quantity": 1}],
     }).json()
 
     assert body["net_cost"] == pytest.approx(59.0)
@@ -206,7 +213,7 @@ def test_reading_the_paper_book_never_touches_the_gateway(paper, monkeypatch):
     monkeypatch.setattr(sim, "_quote", _never)
     db, _ = paper
     db.open_position(name="x", symbol="NFLX", net_cost=59.0,
-                     legs=[{"code": "US.NFLX261002P70000", "quantity": 1,
+                     legs=[{"code": "US.NFLX991002P70000", "quantity": 1,
                             "price": 0.59, "multiplier": 100}])
 
     assert client.get("/api/options/sim/paper").status_code == 200
@@ -217,7 +224,7 @@ def test_the_books_p_and_l_carries_the_archives_own_freshness(paper):
     nothing else on the page would say so."""
     db, _ = paper
     db.open_position(name="x", symbol="NFLX", net_cost=59.0,
-                     legs=[{"code": "US.NFLX261002P70000", "quantity": 1,
+                     legs=[{"code": "US.NFLX991002P70000", "quantity": 1,
                             "price": 0.59, "multiplier": 100}])
 
     body = client.get("/api/options/sim/paper").json()
@@ -229,7 +236,7 @@ def test_the_books_p_and_l_carries_the_archives_own_freshness(paper):
 def test_a_hypothesis_can_be_deleted(paper):
     db, _ = paper
     position_id = db.open_position(name="x", symbol="NFLX", net_cost=59.0,
-                                   legs=[{"code": "US.NFLX261002P70000", "quantity": 1,
+                                   legs=[{"code": "US.NFLX991002P70000", "quantity": 1,
                                           "price": 0.59, "multiplier": 100}])
 
     assert client.delete(f"/api/options/sim/paper/{position_id}").status_code == 200
@@ -238,7 +245,7 @@ def test_a_hypothesis_can_be_deleted(paper):
 
 def test_an_asx_symbol_cannot_be_paper_traded_either(paper):
     resp = client.post("/api/options/sim/paper", json={
-        "name": "x", "symbol": "ZIP.AX", "expiry": "2026-10-02",
+        "name": "x", "symbol": "ZIP.AX", "expiry": "2099-10-02",
         "legs": [{"code": "x", "quantity": 1}],
     })
 
@@ -330,8 +337,8 @@ def test_the_status_route_names_a_symbol_that_dropped_out(archive):
     for day, symbols in (("2026-09-21", ("NFLX", "AAPL")), ("2026-09-22", ("NFLX",))):
         for symbol in symbols:
             archive.record([{
-                "code": f"US.{symbol}261002C100000", "symbol": symbol,
-                "expiry": "2026-10-02", "right": "C", "strike": 100.0,
+                "code": f"US.{symbol}991002C100000", "symbol": symbol,
+                "expiry": "2099-10-02", "right": "C", "strike": 100.0,
                 "last_price": 1.1, "underlying_spot": 100.0,
             }], as_of=dt.date.fromisoformat(day))
 

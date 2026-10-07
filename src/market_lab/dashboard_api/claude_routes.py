@@ -41,6 +41,8 @@ class AskRequest(BaseModel):
     # Analysis page: the whole timeframe ladder, the measured setup edges from
     # the probability sweep, and recent news -- the questions you'd ask before
     # opening a position rather than about the candles in front of you.
+    # "brief" gathers the same context as research but returns the standing
+    # structured read instead of a conversational answer.
     mode: str = "chart"
     # Omitted on the first question; the browser echoes back whatever the
     # `session` event gave it, which is what keeps the conversation going.
@@ -190,6 +192,17 @@ def _measured(symbol: str, ktype: str, lookback_days: int) -> list[str]:
         out.extend(_nwo_lines(df))
     except Exception:
         logger.exception("claude digest: nwo failed for %s", symbol)
+
+    try:
+        if swings:
+            out.extend(_liquidity_pool_lines(df, swings))
+    except Exception:
+        logger.exception("claude digest: liquidity pools failed for %s", symbol)
+
+    try:
+        out.extend(_quote_and_estimates_lines(symbol))
+    except Exception:
+        logger.exception("claude digest: quote/estimates failed for %s", symbol)
 
     _digest_cache[key] = (time.monotonic(), out)
     if len(_digest_cache) > 32:
@@ -462,8 +475,20 @@ def _channel_lines(df, swings=None, *, label: str = "") -> list[str]:
     if channel is None:
         return [f"channel/wedge{label} (lesson 18): none -- no pattern with three clean touches a side"]
 
+    # The detector's `kind` is a bare adjective, and this block is headed
+    # "channel/wedge" -- so "symmetrical" read as "symmetrical channel", which
+    # is the wrong figure. It converges without travelling, which makes it a
+    # triangle; `channels.py` says so in its own comment. Naming the shape
+    # here is cheaper than asking every reader to infer it.
+    shape = {
+        "symmetrical": "symmetrical triangle",
+        "ascending": "ascending channel",
+        "descending": "descending channel",
+        "horizontal": "horizontal channel",
+    }.get(channel.kind, channel.kind.replace("_", " "))
+
     out = [
-        f"channel/wedge{label} (lesson 18): {channel.kind.replace('_', ' ')},"
+        f"channel/wedge{label} (lesson 18): {shape},"
         f" {channel.touches} touches, height {channel.height_atr:.1f} ATR,"
         f" convergence {channel.convergence:+.0%}; drawable from {channel.knowable_at}"
     ]
@@ -679,6 +704,145 @@ def _wave_entry_lines(df, swings=None, *, label: str = "", limit: int = 4) -> li
     return out
 
 
+def _quote_and_estimates_lines(symbol: str, *, label: str = "") -> list[str]:
+    """Where price sits in its own year, and what analysts say about it.
+
+    **Two different kinds of thing, and the block keeps them apart.** The
+    quote and the 52-week position are measurements. A price target is an
+    opinion with a person behind it, and a consensus of them is a poll, not a
+    probability -- which is why they are labelled rather than dropped: knowing
+    the Street is 2x above the price is context worth having and is not
+    evidence about the next bar.
+
+    Fundamentals here come from one vendor and vendors disagree. Checked
+    against a second source on ZIP.AX on the same day: current ratio 3.80 here
+    against 1.21 there, beta 3.31 against 2.62. So the source is named and the
+    figures are not presented as facts about the company.
+    """
+    try:
+        import yfinance as yf
+    except Exception:
+        return []
+
+    try:
+        info = yf.Ticker(symbol).info or {}
+    except Exception:
+        logger.warning("quote/estimates unavailable for %s", symbol)
+        return []
+    if not info.get("regularMarketPrice") and not info.get("currentPrice"):
+        return []
+
+    def num(key):
+        value = info.get(key)
+        return value if isinstance(value, (int, float)) else None
+
+    price = num("currentPrice") or num("regularMarketPrice")
+    low52, high52 = num("fiftyTwoWeekLow"), num("fiftyTwoWeekHigh")
+    out = [f"quote and estimates{label} (source: Yahoo Finance; fundamentals differ"
+           f" between vendors, so treat them as that vendor's figures):"]
+
+    day = ""
+    if num("dayLow") and num("dayHigh"):
+        day = f", day range {num('dayLow'):.4g}-{num('dayHigh'):.4g}"
+    change = f", {num('regularMarketChangePercent'):+.2f}% today" if num("regularMarketChangePercent") is not None else ""
+    out.append(f"  last {price:.4g}{day}{change}")
+
+    if low52 and high52 and high52 > low52:
+        # Position in the year's range is a measurement, unlike everything
+        # below it -- it is arithmetic on prices that happened.
+        pct = (price - low52) / (high52 - low52)
+        out.append(f"  52-week {low52:.4g}-{high52:.4g}; price sits {pct:.0%} up that range"
+                   f" ({(price / high52 - 1):+.0%} from the high, {(price / low52 - 1):+.0%} from the low)")
+
+    valuation = [f"{name} {num(key):.4g}" for name, key in
+                 (("PE", "trailingPE"), ("fwd PE", "forwardPE"), ("EPS", "trailingEps"),
+                  ("fwd EPS", "forwardEps"), ("beta", "beta")) if num(key) is not None]
+    if valuation:
+        out.append("  " + ", ".join(valuation))
+
+    n = num("numberOfAnalystOpinions")
+    mean = num("targetMeanPrice")
+    if n and mean:
+        span = (f" (low {num('targetLowPrice'):.4g}, high {num('targetHighPrice'):.4g})"
+                if num("targetLowPrice") and num("targetHighPrice") else "")
+        out.append(
+            f"  analyst targets: mean {mean:.4g}{span} across {int(n)} analysts,"
+            f" {(mean / price - 1):+.0%} from here. **A poll of opinions, not a"
+            " measurement** -- no hit rate attaches to it and it says nothing"
+            " about the next bar."
+        )
+
+    out.append(f"  verify: https://finance.yahoo.com/quote/{symbol}")
+    return out
+
+
+def _liquidity_pool_lines(df, swings=None, *, label: str = "", limit: int = 3) -> list[str]:
+    """Unswept liquidity, nearest first, on both sides of price.
+
+    **Both sides, because they mean different things.** The pool above is the
+    draw -- where price is being pulled. The pool below is what a pullback
+    would collect before continuing, which is the shape BigBeluga calls "the
+    first pool price has to collect". A block that reported only one side
+    would describe half the map.
+
+    Liquidity already reached `_key_level_lines` as a contributing *family*
+    inside a stack, which named neither the pool nor its depth nor whether it
+    was still resting -- enough for a narrator to invent a draw from and not
+    enough to report one. This block exists so the pools can be named.
+
+    `pool_size` is the part worth having: stops stack at an obvious double
+    top, so four near-equal swings at a level is a heavier pool than a lone
+    one, and the detector already collapses them for exactly that reason.
+
+    Swept levels are omitted rather than listed. A pool closed through is
+    spent, and a pool swept by a wick was defended -- both are history, and
+    the question this block answers is what is still resting.
+    """
+    from market_lab.core.indicators import atr as compute_atr
+    from market_lab.core.liquidity import find_liquidity_levels
+    from market_lab.core.structure import find_swings
+
+    if df is None or df.empty:
+        return []
+
+    try:
+        swings = swings if swings is not None else find_swings(df, lookback=3)
+        levels = find_liquidity_levels(df, swings)
+        atr_now = float(compute_atr(df).iloc[-1])
+        price = float(df["close"].iloc[-1])
+    except Exception:
+        logger.exception("liquidity pools failed")
+        return []
+
+    resting = [lv for lv in levels if not lv.swept]
+    if not resting or not atr_now:
+        return [
+            f"liquidity pools{label}: none resting -- every detected pool has"
+            " already been swept, so there is no identified draw on this frame"
+        ]
+
+    above = sorted((lv for lv in resting if lv.price > price), key=lambda lv: lv.price)
+    below = sorted((lv for lv in resting if lv.price < price), key=lambda lv: -lv.price)
+
+    out = [
+        f"liquidity pools{label}: unswept only, nearest first. A pool is a"
+        " location, not a forecast -- how often price reaches one has not been"
+        " measured here. `stacked` counts near-equal swings resting together:"
+        " more stacked is a heavier pool."
+    ]
+    for name, group in (("above (the draw)", above), ("below (a pullback would collect)", below)):
+        if not group:
+            out.append(f"  {name}: none resting")
+            continue
+        for lv in group[:limit]:
+            distance = abs(lv.price - price) / atr_now
+            out.append(
+                f"  {name}: {lv.price:.4f}, {distance:.1f} ATR away,"
+                f" stacked {lv.pool_size}, resting since {lv.start_date:%Y-%m-%d}"
+            )
+    return out
+
+
 def _key_level_lines(df, swings=None, *, label: str = "", limit: int = 5) -> list[str]:
     """Volume nodes and the prices several families of level agree on.
 
@@ -822,7 +986,11 @@ def _stop_hunt_lines(df, swings=None, *, label: str = "") -> list[str]:
         " the other.",
         f"  real break {hunt.real_date:%Y-%m-%d} at {hunt.real_price:.4f}"
         f" ({hunt.bars_since_real} bars ago), not failed since."
-        " Reported as a ChoCH, not an MSS -- this repo has no MSS detector.",
+        " Reported as a ChoCH. An MSS detector now exists"
+        " (`core.market_structure_shift`) and an MSS is a ChoCH that displaced,"
+        " but it is NOT a stronger signal: measured over 287 breaks, plain"
+        " ChoCHs followed through 71.3% (Wilson 0.638) against 63.1% (0.545)"
+        " for those that displaced. Never present one as an upgrade.",
     ]
 
     if hunt.gap is not None:
@@ -908,7 +1076,9 @@ def _narrative_lines(df, swings=None, *, label: str = "", news_dates=None) -> li
     ]
 
     if setup.shift_event is not None:
-        # Never the word "MSS": `core.structure` has no such label, and using
+        # The word "MSS" stays out of this line. A detector exists now, but it
+        # measured *worse* than a plain ChoCH for follow-through, so promoting
+        # the label here would imply a strength the measurement denies. See
         # the source's word would imply a detector that does not exist.
         together = "the same move" if abs(setup.shift_gap_bars or 0) <= 2 else (
             f"{abs(setup.shift_gap_bars)} bars apart"
@@ -916,8 +1086,10 @@ def _narrative_lines(df, swings=None, *, label: str = "", news_dates=None) -> li
         out.append(
             f"  structure shift: {setup.shift_event.direction}"
             f" {setup.shift_event.label} {setup.shift_event.date:%Y-%m-%d} --"
-            f" {together}. Reported as a ChoCH, not an MSS: this repo has no"
-            " MSS detector, and a ChoCH is the first break against the trend."
+            f" {together}. Reported as a ChoCH -- the first break against the"
+            " trend. `core.market_structure_shift` can say whether it also"
+            " displaced, which measured *weaker* for follow-through, not"
+            " stronger."
         )
     else:
         out.append("  no structure shift near the break -- the line gave way on its own")
@@ -1094,12 +1266,26 @@ def _edges(symbol: str) -> list[str]:
         rows = rows[rows["entered"] > 0].sort_values("win_rate_lb", ascending=False).head(5)
         if rows.empty:
             continue
-        out.append(f"measured setups on {symbol} -- {horizon} (Wilson lower bound, ranked):")
+        out.append(
+            f"measured setups on {symbol} -- {horizon} (Wilson lower bound, ranked)."
+            " `need` is the win rate this setup's own planned reward:risk has to"
+            " clear to break even -- a win rate without it is a number with"
+            " nothing to beat, and 55% is strong at 1:2 and losing at 1:0.5:"
+        )
         for _, r in rows.iterrows():
             thin = "  <-- too few trades to read as a rate" if r["entered"] < MIN_MEANINGFUL_SAMPLE else ""
+            rrr = r.get("planned_rrr")
+            if rrr is not None and rrr == rrr and rrr > 0:
+                breakeven = 1.0 / (1.0 + float(rrr))
+                # The honest comparison is the *bound* against breakeven, not
+                # the rate: a point estimate over the line has not shown it.
+                verdict = "" if r["win_rate_lb"] > breakeven else "  <-- bound is under its own breakeven"
+                need = f" rrr 1:{rrr:.1f} need {breakeven:.0%}{verdict}"
+            else:
+                need = " rrr unrecorded, so the win rate has no breakeven to clear"
             out.append(
                 f"  {r['setup']:26s} n={int(r['entered']):3d} win {r['win_rate']:.0%}"
-                f" lb {r['win_rate_lb']:.0%} avgR {r['avg_r']:+.2f}{thin}"
+                f" lb {r['win_rate_lb']:.0%} avgR {r['avg_r']:+.2f}{need}{thin}"
             )
     if not out:
         out.append(
@@ -1874,6 +2060,23 @@ def _key_levels(symbol: str) -> list[str]:
         return ["key levels: unavailable"]
 
 
+def _liquidity_pools(symbol: str) -> list[str]:
+    """Unswept liquidity on the daily frame, both sides of price."""
+    from market_lab.core.structure import find_swings
+
+    from .chart_service import _fetch_ohlcv_with_timeout
+
+    try:
+        df = _fetch_ohlcv_with_timeout(symbol, "daily", 730)
+        if df is None or df.empty:
+            return []
+        df.columns = [str(c).lower() for c in df.columns]
+        return _liquidity_pool_lines(df, find_swings(df, lookback=3), label=" (daily)")
+    except Exception:
+        logger.exception("research: liquidity pools failed for %s", symbol)
+        return []
+
+
 def _gather_research(symbol: str) -> list[str]:
     """The Analysis page's wider context: ladder, structural read, waves,
     combos, divergences, profile, key levels, channel/wedge, the ported
@@ -1894,6 +2097,7 @@ def _gather_research(symbol: str) -> list[str]:
         + _daily_profile(symbol) + [""]
         + _vwap_band_profile(symbol) + [""]
         + _key_levels(symbol) + [""]
+        + _liquidity_pools(symbol) + [""]
         + _channel(symbol) + [""]
         + _nwo(symbol) + [""]
         + _edges(symbol) + [""]
@@ -1901,6 +2105,7 @@ def _gather_research(symbol: str) -> list[str]:
         + _flow(symbol) + [""]
         + _reference(symbol) + [""]
         + _shorts_block(symbol)
+        + _quote_and_estimates_lines(symbol) + [""]
         + _news(symbol) + [""]
         + _cloud(symbol)
     )
@@ -1929,13 +2134,24 @@ def _research(symbol: str) -> list[str]:
     return gathered + [""] + prior if prior else gathered
 
 
+# What a brief asks for. Owned here rather than typed by the browser: the
+# button sends no prose, so the request cannot drift from the format the
+# system prompt describes, and there is one place to change it.
+_BRIEF_REQUEST = (
+    "Write the brief for this ticker, in the sections given, from the CONTEXT "
+    "above. Where a section has no evidence behind it, say so in one line "
+    "rather than filling it."
+)
+
+
 def _prompt(req: AskRequest) -> str:
     """The user's question, prefixed with what they're looking at."""
-    if req.mode == "research":
+    if req.mode in ("research", "brief"):
+        asked = _BRIEF_REQUEST if req.mode == "brief" else req.question
         if not req.symbol:
             return (
                 "CONTEXT: no ticker set -- the user hasn't named one yet, so no "
-                f"measurements were gathered.\n\n{req.question}"
+                f"measurements were gathered.\n\n{asked}"
             )
         try:
             gathered = _research(req.symbol)
@@ -1945,8 +2161,9 @@ def _prompt(req: AskRequest) -> str:
         return (
             f"CONTEXT (research on {req.symbol}, gathered by market_lab)\n"
             + "\n".join(gathered)
-            + f"\n\n{req.question}"
+            + f"\n\n{asked}"
         )
+
 
     if not req.symbol:
         return req.question
@@ -2004,6 +2221,12 @@ def ask(req: AskRequest) -> StreamingResponse:
                     parts.append(event.get("text", ""))
                 elif event.get("type") == "error":
                     failed = True
+                elif event.get("type") == "done" and event.get("is_error"):
+                    # The CLI can end a turn badly without ever emitting an
+                    # `error` event -- it reports it on the closing `done`
+                    # instead. Checking only for `error` cached those turns as
+                    # settled research.
+                    failed = True
                 yield from _sse([event])
         except ClaudeUnavailableError as exc:
             failed = True
@@ -2012,7 +2235,7 @@ def ask(req: AskRequest) -> StreamingResponse:
         # Only research-mode answers, only with a ticker to key them to, and
         # never a turn that errored -- a half-streamed answer saved as
         # research would poison every later question about the name.
-        if req.mode == "research" and req.symbol and not failed:
+        if req.mode in ("research", "brief") and req.symbol and not failed:
             try:
                 research_db.add(
                     req.symbol, req.question, "".join(parts),

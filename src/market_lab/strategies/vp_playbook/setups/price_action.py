@@ -343,16 +343,27 @@ def ab_cd(df: pd.DataFrame, *, swing_lookback: int = 3, min_retracement: float =
     the original A->B move (bullish A-high/B-low/C-high -> long at D;
     bearish A-low/B-high/C-low -> short at D).
 
-    `timestamp` is set to C's date, matching `structure.find_swings`'s own
-    convention of dating a swing at its pivot bar rather than
-    `lookback` bars later, when it's actually confirmed -- the same
-    convention every other swing-based detector in this package inherits
-    from that function.
+    `timestamp` is the bar C became **knowable**, not C itself.
+    `find_swings` uses a centred rolling window, so a pivot at bar t is only
+    identifiable once bar t + `swing_lookback` has printed -- and the
+    backtester treats `timestamp` as "tradeable strictly after this", so
+    dating the level at C let it fill in the three bars *before* C could have
+    been recognised. That is lookahead, not a convention: it made the level
+    available on exactly the retrace toward D that the setup is about.
+
+    This previously claimed to follow a convention shared by the package.
+    It did not -- `three_drives` and `head_and_shoulders` in this same file
+    both stamp `confirm_date`, `volume_accumulation` and `trend` stamp
+    `breakout_date`, `fair_value_gap` stamps `formed_at`, and
+    `rsi_divergence_reversal` computes `pivot_i + swing_lookback` under a
+    comment calling it "the whole causality of the setup". `ab_cd` was the
+    outlier. C's own date is kept in `metadata["c_date"]` for drawing.
     """
     swings = label_swings(find_swings(df, lookback=swing_lookback))
     if len(swings) < 3:
         return []
 
+    position_of = {stamp: i for i, stamp in enumerate(df.index)}
     levels: list[TradeLevel] = []
     for k in range(len(swings) - 2):
         a, b, c = swings[k], swings[k + 1], swings[k + 2]
@@ -376,15 +387,25 @@ def ab_cd(df: pd.DataFrame, *, swing_lookback: int = 3, min_retracement: float =
         else:
             continue
 
+        # C is confirmed `swing_lookback` bars after it prints; a level whose
+        # confirmation bar falls outside the frame was never tradeable at all.
+        c_position = position_of.get(c.date)
+        if c_position is None:
+            continue
+        known_position = c_position + swing_lookback
+        if known_position >= len(df):
+            continue
+
         levels.append(
             TradeLevel(
-                timestamp=c.date,
+                timestamp=df.index[known_position],
                 price=d_price,
                 direction=direction,
                 setup_kind="ab_cd",
                 window_start=a.date,
                 window_end=c.date,
-                metadata={"a_price": a.price, "b_price": b.price, "c_price": c.price},
+                metadata={"a_price": a.price, "b_price": b.price, "c_price": c.price,
+                          "c_date": c.date},
             )
         )
 

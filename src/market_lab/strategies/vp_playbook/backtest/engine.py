@@ -15,7 +15,7 @@ import pandas as pd
 from market_lab.core.sessions import split_into_sessions
 from market_lab.scanning.risk import fixed_distance
 from ..setups.base import TradeLevel
-from .exit_rules import ExitState, FixedExitRule
+from .exit_rules import Exit, ExitState, FixedExitRule, entry_bar_exit
 
 StopFn = Callable[[pd.DataFrame, pd.Series, TradeLevel, float], float]
 TargetFn = Callable[[pd.DataFrame, pd.Series, TradeLevel, float], float]
@@ -70,6 +70,30 @@ def _find_entry_index(df: pd.DataFrame, level: TradeLevel, positions: dict, max_
         if df["low"].iloc[i] <= level.price <= df["high"].iloc[i]:
             return i
     return None
+
+
+def _fill_price(exit: Exit, bar: pd.Series, direction: str, *, gapped: bool) -> float:
+    """What the exit actually fills at, allowing for gaps.
+
+    A touched level is only available if price traded there. When a bar
+    *opens* already beyond the stop, the fill is the open -- worse than the
+    stop, and the difference is the whole reason a gap is feared. The same
+    rule in reverse gives a target that gaps in your favour the better price.
+
+    `gapped=False` on the entry bar: the position did not exist at that bar's
+    open, so its open says nothing about the fill. The level itself is the
+    only defensible price there.
+
+    A close-triggered exit is never adjusted -- it fills at the close it
+    reacted to, which by definition already happened.
+    """
+    if not exit.on_touch or not gapped:
+        return exit.price
+
+    open_price = float(bar["open"])
+    if exit.reason == "stop":
+        return min(exit.price, open_price) if direction == "long" else max(exit.price, open_price)
+    return max(exit.price, open_price) if direction == "long" else min(exit.price, open_price)
 
 
 def _session_end_indices(df: pd.DataFrame) -> list[int]:
@@ -205,13 +229,37 @@ def simulate_trades(
             end = min(end, session_end + 1)
 
         exit_date, exit_price, exit_reason = None, None, None
-        for i in range(entry_index + 1, end):
+        # **From the entry bar, not the bar after it.** `_find_entry_index`
+        # returns the bar whose range contains the level, so the fill happens
+        # *inside* that bar -- and the same bar can trade straight through the
+        # stop. Skipping it recorded a long entered at 100 with a 99 stop, on a
+        # bar that traded to 98, as a +1R target win several bars later. The
+        # rules' own docstring always said "from the trade's entry bar onward";
+        # only the loop disagreed.
+        #
+        # **On the entry bar, adverse outcomes only.** Intrabar order is
+        # unknowable from OHLC, and the two sides of that ignorance are not
+        # symmetric. A stop inside the entry bar's range may have happened
+        # before the fill, so assuming it happened after is the safe reading.
+        # A *target* inside that range is the same ambiguity pointing the
+        # other way -- a long filled at 100 on a bar whose high was 103 may
+        # well have printed that high on the way down, before the fill --
+        # and booking it is the unsafe reading.
+        #
+        # Measured, not reasoned: checking the entry bar symmetrically moved
+        # 179 trades from loss to win across the sweep and nearly doubled
+        # total R. A fix for an optimistic bug cannot be allowed to introduce
+        # a larger one.
+        for i in range(entry_index, end):
             bar = df.iloc[i]
-            result = exit_rule.check(state, bar)
+            first_bar = i == entry_index
+            result = (entry_bar_exit(exit_rule, state, bar) if first_bar
+                      else exit_rule.check(state, bar))
             if result is not None:
                 exit_date = df.index[i]
-                exit_price = state.target_price if result == "target" else state.stop_price
-                exit_reason = result
+                exit_price = _fill_price(result, bar, state.direction,
+                                         gapped=i > entry_index)
+                exit_reason = result.reason
                 break
 
         if exit_reason is None:

@@ -117,6 +117,13 @@ uv run vp-backtest data/US_AAPL_daily.csv --include-reversals
 uv run python cli/analyze.py US.AAPL
 ```
 
+## Analysis notebooks
+
+Exploratory work lives in [`notebooks/`](notebooks/README.md) — `uv sync --group notebook`,
+then `uv run jupyter lab`. `00_start_here.ipynb` loads bars and runs the detectors against
+them. A finding only counts once it is a script with its result written down beside the
+thing it qualifies; the notebook is how you found out, not where the finding lives.
+
 ## React web app
 
 Three pages, served by Vite against the FastAPI backend:

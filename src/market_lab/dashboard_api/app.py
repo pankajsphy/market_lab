@@ -65,6 +65,7 @@ from .options_sim_routes import router as options_sim_router
 from .backtest_routes import router as backtest_router
 from .templates_routes import router as templates_router
 from .waves_routes import router as waves_router
+from .watchlist_routes import router as watchlist_router
 from .wordcloud_routes import router as wordcloud_router
 from .skills_routes import router as skills_router
 
@@ -99,6 +100,7 @@ app.include_router(screener_router)
 app.include_router(skills_router)
 app.include_router(moomoo_router)
 app.include_router(claude_router)
+app.include_router(watchlist_router)
 app.include_router(wordcloud_router)
 app.include_router(shorts_router)
 app.include_router(options_router)

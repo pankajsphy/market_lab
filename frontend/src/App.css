@@ -1861,3 +1861,251 @@
   font-size: 12px;
   color: color-mix(in srgb, CanvasText 72%, Canvas);
 }
+
+/* The ticker brief.
+   Set as a document rather than as chat: the format is the point, so the
+   sections need to read as sections. Colours come from `Canvas`/`CanvasText`
+   like the rest of this sheet — there are no custom properties here. */
+.brief {
+  border: 1px solid color-mix(in srgb, CanvasText 15%, Canvas);
+  border-radius: 4px;
+  padding: 10px 12px;
+  margin-bottom: 14px;
+}
+
+.brief-body { margin-top: 8px; }
+
+.brief-body p {
+  margin: 0 0 8px;
+  line-height: 1.5;
+}
+
+.brief-title {
+  margin: 0 0 10px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+/* The section labels carry the structure, so they are set apart from the body
+   rather than merely bolder than it. */
+.brief-heading {
+  margin: 14px 0 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, CanvasText 60%, Canvas);
+}
+
+.brief-heading:first-child { margin-top: 0; }
+
+.brief-bullet {
+  padding-left: 14px;
+  text-indent: -14px;
+}
+.brief-bullet::before {
+  content: "— ";
+  color: color-mix(in srgb, CanvasText 45%, Canvas);
+}
+
+/* Shows where the text is still arriving, so a pause reads as streaming
+   rather than as finished. */
+.brief-caret {
+  display: inline-block;
+  width: 7px;
+  height: 13px;
+  vertical-align: text-bottom;
+  background: color-mix(in srgb, CanvasText 55%, Canvas);
+  animation: brief-blink 1s steps(2, start) infinite;
+}
+
+@keyframes brief-blink { to { visibility: hidden; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .brief-caret { animation: none; }
+}
+
+/* ── Research page ────────────────────────────────────────────────────────
+   Deliberately NOT `.claude-panel`, which caps at 900px and 70vh. That was
+   right for a chat box and wrong for a brief with tables in it. */
+.research-page {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px 16px 16px;
+  /* Fills the viewport below the tab bar. Resizable panels divide a fixed
+     height -- with the page free to grow, dragging a divider would just make
+     the document longer instead of giving one panel the other's space. So
+     the page stops scrolling and each pane scrolls itself. */
+  flex: 1;
+  min-height: 0;
+}
+
+.research-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.research-bar select,
+.research-bar input {
+  font: inherit;
+  padding: 4px 6px;
+}
+.research-bar input { min-width: 14ch; }
+
+.research-empty { padding: 32px 0; }
+
+/* Documents left, the measurements they argue from on the right. Collapses
+   to one column before the two get too narrow to read. */
+/* The PanelGroup itself: it must have a height to divide. */
+.research-grid {
+  flex: 1;
+  min-height: 0;
+}
+
+/* Every pane scrolls its own content, so a long brief never pushes the
+   sidebar off screen. `min-height: 0` is what lets a flex child actually
+   shrink instead of being floored at its content height. */
+/* The Panel itself only sizes. `react-resizable-panels` writes
+   `overflow: hidden` inline on it, so a scroll rule here would lose to that
+   silently -- which is how a 1468px brief ended up clipped inside a 380px
+   pane with no scrollbar. */
+.research-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* ...so the scrolling happens on a child, which nothing overrides. */
+.research-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  /* Reserve the gutter so content does not reflow the moment a scrollbar
+     appears mid-stream while a brief is still being written. */
+  scrollbar-gutter: stable;
+  padding-right: 2px;
+}
+
+/* macOS hides overlay scrollbars until you scroll, which makes a clipped
+   panel look like a finished one. These stay visible so it is obvious there
+   is more below. */
+.research-scroll::-webkit-scrollbar { width: 10px; }
+.research-scroll::-webkit-scrollbar-track { background: transparent; }
+.research-scroll::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, CanvasText 28%, Canvas);
+  border-radius: 5px;
+  border: 2px solid Canvas;
+}
+.research-scroll::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, CanvasText 45%, Canvas);
+}
+.research-scroll { scrollbar-width: thin; }
+
+.research-side {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  padding: 0 2px;
+}
+.research-side.research-scroll { padding-right: 4px; }
+
+.research-chat {
+  border: 1px solid color-mix(in srgb, CanvasText 15%, Canvas);
+  border-radius: 4px;
+  padding: 10px 12px;
+  /* The chat manages its own inner scrolling, so the pane must not add a
+     second scrollbar around it. */
+  overflow: hidden;
+}
+
+/* The divider the removed usage already styled; only the row variant is new. */
+.resize-handle-vertical {
+  height: 5px;
+  cursor: row-resize;
+}
+
+/* Keyboard users get the same affordance -- the library makes the handle
+   focusable and arrow-resizable, which is worth making visible. */
+.resize-handle:focus-visible {
+  outline: 2px solid Highlight;
+  outline-offset: -1px;
+}
+
+/* ── Rendered markdown (brief + research answers) ─────────────────────── */
+.md { min-width: 0; }
+
+.md > :first-child { margin-top: 0; }
+.md > :last-child { margin-bottom: 0; }
+
+.md h1 { font-size: 15px; font-weight: 600; margin: 0 0 10px; line-height: 1.35; }
+
+/* Section labels carry the structure, so they are set apart rather than
+   merely made bolder than the body. */
+.md h2 {
+  margin: 16px 0 6px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, CanvasText 60%, Canvas);
+}
+.md h3 { font-size: 12.5px; font-weight: 600; margin: 12px 0 4px; }
+
+.md p { margin: 0 0 8px; line-height: 1.5; }
+.md ul, .md ol { margin: 0 0 8px; padding-left: 20px; }
+.md li { margin-bottom: 3px; line-height: 1.5; }
+
+.md code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.92em;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: color-mix(in srgb, CanvasText 8%, Canvas);
+}
+.md pre {
+  overflow-x: auto;
+  padding: 8px 10px;
+  border-radius: 4px;
+  background: color-mix(in srgb, CanvasText 6%, Canvas);
+}
+.md pre code { background: none; padding: 0; }
+
+.md blockquote {
+  margin: 0 0 8px;
+  padding-left: 10px;
+  border-left: 2px solid color-mix(in srgb, CanvasText 25%, Canvas);
+  color: color-mix(in srgb, CanvasText 75%, Canvas);
+}
+
+/* The reading measure belongs to the prose, not to the block that contains
+   it: a table of levels and their provenance needs more width than a
+   comfortable line of text, and capping the container clipped its last
+   column. */
+.md p,
+.md li,
+.md blockquote { max-width: 82ch; }
+
+/* A wide table scrolls in its own box rather than widening the page. */
+.md-table-wrap {
+  overflow-x: auto;
+  margin: 0 0 10px;
+}
+.md-table-wrap .data-table { margin: 0; }
+/* Figures line up for comparison, which is the reason the table exists. */
+.md-table-wrap .data-table td { font-variant-numeric: tabular-nums; }
+/* `.data-table` is nowrap by default, which suits the numeric tables it was
+   written for. These cells hold sentences -- a role, a provenance -- and
+   nowrap pushed them out of sight instead of wrapping them. */
+.md-table-wrap .data-table th,
+.md-table-wrap .data-table td {
+  white-space: normal;
+  vertical-align: top;
+}
+.md-table-wrap .data-table th:first-child,
+.md-table-wrap .data-table td:first-child { white-space: nowrap; }

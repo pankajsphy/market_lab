@@ -118,14 +118,23 @@ def test_the_invalidation_level_is_always_quoted():
     assert "ends the premise" in text
 
 
-def test_the_shift_is_never_called_an_mss():
-    """`core.structure` has no MSS label; using the source's word would imply
-    a detector that does not exist.
+def test_the_shift_is_reported_as_a_choch_and_never_upgraded():
+    """The reason changed but the rule did not.
+
+    This used to hold because no MSS detector existed.
+    `core.market_structure_shift` now does -- and it measured *weaker* for
+    follow-through than a plain ChoCH (71.3% against 63.1%, Wilson 0.638
+    against 0.545 over 287 breaks). So the word still stays out of this
+    line, now because promoting it would imply a strength the measurement
+    denies rather than a detector that is missing.
     """
     text = "\n".join(_narrative_lines(_held_frame()))
 
     assert "ChoCH" in text
-    assert "not an MSS" in text
+    # Never presented as the stronger event.
+    assert "upgrade" not in text.lower()
+    if "MSS" in text:
+        assert "weaker" in text or "not an upgrade" in text.lower()
 
 
 def test_the_label_names_the_frame():
@@ -550,6 +559,13 @@ def test_every_measured_block_is_reachable_from_both_chains():
     The allowlist below is the pre-existing gap, recorded rather than fixed
     here: `_narrative_lines` and `_stop_hunt_lines` are research-only today.
     Anything *new* must appear in both.
+
+    **Checked in both directions, after the one-way version missed one.**
+    This used to assert only that a research block also fed Ask Claude.
+    `_liquidity_pool_lines` then landed in `_measured` alone, passed, and
+    reached the Analysis page nowhere -- so briefs reported "the CONTEXT lists
+    no unswept liquidity pool" while the detector ran fine on the other path.
+    A block absent from either side is now a failure.
     """
     import inspect
 
@@ -577,6 +593,15 @@ def test_every_measured_block_is_reachable_from_both_chains():
         h for h in helpers
         if h not in measured and h in research and h not in ALLOWED_RESEARCH_ONLY
     }
+    measured_only = {
+        name for name in helpers
+        if f"{name}(" in measured and f"{name}(" not in research
+    }
+    assert not measured_only, (
+        "these blocks feed Ask Claude but not the Analysis page: "
+        f"{sorted(measured_only)}"
+    )
+
     assert not missing_from_measured, (
         f"these blocks feed the Analysis page but not Ask Claude: {sorted(missing_from_measured)}"
     )
@@ -784,3 +809,35 @@ def test_the_cache_is_bounded(monkeypatch):
         cr._research(f"T{i}")
 
     assert len(cr._research_cache) <= 33
+
+
+# ------------------------------------------------- naming the channel figure
+from market_lab.dashboard_api.claude_routes import _channel_lines  # noqa: E402
+
+
+def _converging_frame():
+    """Highs falling and lows rising: converging without travelling, which is
+    a symmetrical triangle rather than any kind of channel."""
+    highs, lows = [], []
+    for i in range(60):
+        highs.append(120 - i * 0.5)
+        lows.append(80 + i * 0.5)
+    idx = pd.date_range("2026-01-01", periods=60, freq="B")
+    mid = [(h + l) / 2 for h, l in zip(highs, lows)]
+    return pd.DataFrame(
+        {"open": mid, "high": highs, "low": lows, "close": mid, "volume": [1000] * 60},
+        index=idx,
+    )
+
+
+def test_a_converging_pattern_is_named_a_triangle_not_a_channel():
+    """The CONTEXT emitted the bare adjective "symmetrical" under a heading
+    reading "channel/wedge", and a brief duly called it a symmetrical
+    *channel*. It converges without travelling, so it is a triangle --
+    `core/channels.py` says exactly that in its own comment."""
+    lines = _channel_lines(_converging_frame())
+
+    text = " ".join(lines)
+    if "symmetrical" in text:
+        assert "symmetrical triangle" in text
+        assert "symmetrical channel" not in text

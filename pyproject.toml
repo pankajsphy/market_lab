@@ -33,6 +33,14 @@ dev = [
     "pytest>=8.0.0",
     "httpx>=0.27.0",
 ]
+# Opt-in: `uv sync --group notebook`. Kept out of the default environment
+# because the backend, the CLI and the test suite never need a kernel, and
+# JupyterLab is a large tree to install for a machine that only serves the
+# dashboard.
+notebook = [
+    "jupyterlab>=4.2",
+    "ipykernel>=6.29",
+]
 
 [build-system]
 requires = ["hatchling"]

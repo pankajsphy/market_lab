@@ -3,10 +3,19 @@ checked (and, for the trailing variants, adjusted) bar by bar, mechanizing
 the book's "Stop-loss management" chapter's three styles (Aggressive/
 Neutral/Conservative) plus the "Alternative SL approach".
 
-Every rule shares the same shape: a `check(state, bar) -> str | None`
+Every rule shares the same shape: a `check(state, bar) -> Exit | None`
 method, called once per bar from the trade's entry bar onward, returning
-"stop", "target", or None (still open) -- and, for the trailing rules,
-mutating `state.stop_price` in place as the trade progresses.
+where the trade came out or None (still open) -- and, for the trailing
+rules, mutating `state.stop_price` in place as the trade progresses.
+
+**A rule returns the price, not just the reason.** It used to return the
+bare string "stop", and the engine then priced every stop at
+`state.stop_price`. That silently understated the catastrophic stop, whose
+whole purpose is to exit *further* out than the ordinary one: a long stopped
+catastrophically at 98.5 was booked at the ordinary 99. The same loss of
+information understated an AlternativeStopRule exit triggered by a close --
+a bar closing at 97 through a 99 stop was booked at 99. A reason without its
+price cannot express either, so the reason now carries one.
 """
 
 from __future__ import annotations
@@ -18,6 +27,22 @@ import pandas as pd
 from market_lab.scanning.risk import catastrophic_stop
 
 
+@dataclass(frozen=True)
+class Exit:
+    """Where a trade came out, and at what price.
+
+    `on_touch` says whether the level was hit intrabar or established by the
+    bar's close. Only a touch can be gapped through -- a bar that opens
+    already beyond a stop fills at the open, not at the stop -- and the
+    engine applies that; a close-triggered exit fills at the close it
+    reacted to, which no gap can improve or worsen.
+    """
+
+    reason: str          # "stop" | "target"
+    price: float
+    on_touch: bool = True
+
+
 @dataclass(kw_only=True)
 class ExitState:
     entry_price: float
@@ -27,6 +52,42 @@ class ExitState:
     extra: dict = field(default_factory=dict)
 
 
+def plain_stop(state: ExitState, bar: pd.Series) -> Exit | None:
+    """A touch of the stop as it currently stands, and nothing else.
+
+    This is the entry bar's whole vocabulary. See `entry_bar_exit`.
+    """
+    if state.direction == "long":
+        if bar["low"] <= state.stop_price:
+            return Exit("stop", state.stop_price)
+    elif bar["high"] >= state.stop_price:
+        return Exit("stop", state.stop_price)
+    return None
+
+
+def entry_bar_exit(rule, state: ExitState, bar: pd.Series) -> Exit | None:
+    """Adverse-only evaluation of the bar the entry filled on.
+
+    **Not `rule.check`.** Two things must not happen on this bar, and both are
+    favourable-to-us readings of an ordering we cannot establish from OHLC:
+
+    - A target inside the bar's range must not be booked. A long filled at 100
+      on a bar whose high was 103 may have printed that high on the way down,
+      before the fill.
+    - A trailing rule must not advance the stop. `check` moves the stop *and
+      then* tests it in one call, so the movement cannot be rolled back
+      afterwards -- the returned exit already carries the advanced price. It
+      has to be prevented, which means not calling `check` at all here.
+
+    A rule with its own adverse conditions -- `AlternativeStopRule`, whose
+    catastrophic backstop and close-beyond-stop both belong on this bar --
+    provides `check_entry_bar`. Everything else gets a plain stop touch
+    against the stop as it stood at entry.
+    """
+    own = getattr(rule, "check_entry_bar", None)
+    return own(state, bar) if own is not None else plain_stop(state, bar)
+
+
 class FixedExitRule:
     """Aggressive approach: no management at all -- exit only on a plain
     touch of the (unmoving) Stop-loss or Profit Target. If both would be
@@ -34,17 +95,17 @@ class FixedExitRule:
     assumption, since intrabar order is unknown from OHLC alone).
     """
 
-    def check(self, state: ExitState, bar: pd.Series) -> str | None:
+    def check(self, state: ExitState, bar: pd.Series) -> Exit | None:
         if state.direction == "long":
             if bar["low"] <= state.stop_price:
-                return "stop"
+                return Exit("stop", state.stop_price)
             if bar["high"] >= state.target_price:
-                return "target"
+                return Exit("target", state.target_price)
         else:
             if bar["high"] >= state.stop_price:
-                return "stop"
+                return Exit("stop", state.stop_price)
             if bar["low"] <= state.target_price:
-                return "target"
+                return Exit("target", state.target_price)
         return None
 
 
@@ -61,7 +122,30 @@ class AlternativeStopRule:
     def __init__(self, *, catastrophic_multiplier: float = 1.5):
         self.catastrophic_multiplier = catastrophic_multiplier
 
-    def check(self, state: ExitState, bar: pd.Series) -> str | None:
+    def check_entry_bar(self, state: ExitState, bar: pd.Series) -> Exit | None:
+        """Both adverse triggers apply on the entry bar, for different reasons.
+
+        The catastrophic touch is ambiguous in timing but adverse, so the safe
+        reading is to take it. The close beyond the stop is not ambiguous at
+        all -- the close is the last thing in the bar, so it is unarguably
+        after the fill.
+        """
+        catastrophic_price = catastrophic_stop(
+            state.entry_price, state.stop_price, multiplier=self.catastrophic_multiplier)
+
+        if state.direction == "long":
+            if bar["low"] <= catastrophic_price:
+                return Exit("stop", catastrophic_price)
+            if bar["close"] <= state.stop_price:
+                return Exit("stop", float(bar["close"]), on_touch=False)
+        else:
+            if bar["high"] >= catastrophic_price:
+                return Exit("stop", catastrophic_price)
+            if bar["close"] >= state.stop_price:
+                return Exit("stop", float(bar["close"]), on_touch=False)
+        return None
+
+    def check(self, state: ExitState, bar: pd.Series) -> Exit | None:
         catastrophic_price = state.extra.setdefault(
             "catastrophic_price",
             catastrophic_stop(state.entry_price, state.stop_price, multiplier=self.catastrophic_multiplier),
@@ -69,18 +153,20 @@ class AlternativeStopRule:
 
         if state.direction == "long":
             if bar["low"] <= catastrophic_price:
-                return "stop"
+                return Exit("stop", catastrophic_price)
+            # Triggered by the close, so that is the fill -- booking it at the
+            # untouched stop would report a 3R loss as a 1R one.
             if bar["close"] <= state.stop_price:
-                return "stop"
+                return Exit("stop", float(bar["close"]), on_touch=False)
             if bar["high"] >= state.target_price:
-                return "target"
+                return Exit("target", state.target_price)
         else:
             if bar["high"] >= catastrophic_price:
-                return "stop"
+                return Exit("stop", catastrophic_price)
             if bar["close"] >= state.stop_price:
-                return "stop"
+                return Exit("stop", float(bar["close"]), on_touch=False)
             if bar["low"] <= state.target_price:
-                return "target"
+                return Exit("target", state.target_price)
         return None
 
 
@@ -93,7 +179,7 @@ class BreakevenAtProgressRule:
     def __init__(self, *, trigger_frac: float = 0.75):
         self.trigger_frac = trigger_frac
 
-    def check(self, state: ExitState, bar: pd.Series) -> str | None:
+    def check(self, state: ExitState, bar: pd.Series) -> Exit | None:
         distance = state.target_price - state.entry_price  # signed: + for long, - for short
         trigger_price = state.entry_price + distance * self.trigger_frac
         progress_price = bar["high"] if state.direction == "long" else bar["low"]
@@ -105,14 +191,14 @@ class BreakevenAtProgressRule:
 
         if state.direction == "long":
             if bar["low"] <= state.stop_price:
-                return "stop"
+                return Exit("stop", state.stop_price)
             if bar["high"] >= state.target_price:
-                return "target"
+                return Exit("target", state.target_price)
         else:
             if bar["high"] >= state.stop_price:
-                return "stop"
+                return Exit("stop", state.stop_price)
             if bar["low"] <= state.target_price:
-                return "target"
+                return Exit("target", state.target_price)
         return None
 
 
@@ -131,7 +217,7 @@ class LockInProfitAtProgressRule:
         self.trigger_frac = trigger_frac
         self.lock_in_frac = lock_in_frac
 
-    def check(self, state: ExitState, bar: pd.Series) -> str | None:
+    def check(self, state: ExitState, bar: pd.Series) -> Exit | None:
         distance = state.target_price - state.entry_price
         trigger_price = state.entry_price + distance * self.trigger_frac
         progress_price = bar["high"] if state.direction == "long" else bar["low"]
@@ -143,12 +229,12 @@ class LockInProfitAtProgressRule:
 
         if state.direction == "long":
             if bar["low"] <= state.stop_price:
-                return "stop"
+                return Exit("stop", state.stop_price)
             if bar["high"] >= state.target_price:
-                return "target"
+                return Exit("target", state.target_price)
         else:
             if bar["high"] >= state.stop_price:
-                return "stop"
+                return Exit("stop", state.stop_price)
             if bar["low"] <= state.target_price:
-                return "target"
+                return Exit("target", state.target_price)
         return None

@@ -1,5 +1,6 @@
 import { BrowserRouter, NavLink, Navigate, Route, Routes } from "react-router-dom";
 import AnalysisPage from "./pages/AnalysisPage";
+import ResearchPage from "./pages/ResearchPage";
 import OptionsPage from "./pages/OptionsPage";
 import OptionsSimPage from "./pages/OptionsSimPage";
 import DashboardPage from "./pages/DashboardPage";
@@ -29,6 +30,9 @@ export default function App() {
           <NavLink to="/options" className={({ isActive }) => (isActive ? "tab active" : "tab")}>
             Options
           </NavLink>
+          <NavLink to="/research" className={({ isActive }) => (isActive ? "tab active" : "tab")}>
+            Research
+          </NavLink>
           <NavLink to="/analysis" className={({ isActive }) => (isActive ? "tab active" : "tab")}>
             Analysis
           </NavLink>
@@ -43,6 +47,7 @@ export default function App() {
           <Route path="/options" element={<OptionsPage />} />
           {/* Linked from the Options page rather than a sixth nav tab. */}
           <Route path="/options/sim" element={<OptionsSimPage />} />
+          <Route path="/research" element={<ResearchPage />} />
           <Route path="/analysis" element={<AnalysisPage />} />
           {/* Full-size single chart, opened in its own browser tab from a card. */}
           <Route path="/chart/:cardId" element={<FullChartPage />} />
