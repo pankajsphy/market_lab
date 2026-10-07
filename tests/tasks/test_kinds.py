@@ -194,6 +194,6 @@ def test_catalogue_exposes_schemas():
     from market_lab.tasks.service import kinds_catalogue
 
     cat = {k["name"]: k for k in kinds_catalogue()}
-    assert set(cat) == {"refresh_option_marks", "probability_sweep", "watchlist_briefs", "level_watch"}
+    assert set(cat) == {"refresh_option_marks", "option_vol_history", "probability_sweep", "watchlist_briefs", "level_watch"}
     assert "rule" in cat["level_watch"]["params_schema"]["properties"]
     assert cat["level_watch"]["raises_alerts"] and not cat["probability_sweep"]["raises_alerts"]

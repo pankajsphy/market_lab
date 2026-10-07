@@ -44,6 +44,7 @@ import type {
   TradeSide,
   Transaction,
   UnusualOptionEvent,
+  VolHistory,
   WatchlistTicker,
   WaveEntries,
   WordCloudData,
@@ -580,6 +581,12 @@ export function fetchOptionVolatility(symbol: string): Promise<OptionVolatility>
   const query = new URLSearchParams({ symbol });
   return fetch(`/api/options/volatility?${query}`).then((res) =>
     unwrap<OptionVolatility>(res, "Option volatility"));
+}
+
+export function fetchVolHistory(symbol: string, sessions = 252): Promise<VolHistory> {
+  const query = new URLSearchParams({ symbol, sessions: String(sessions) });
+  return fetch(`/api/options/vol-history?${query}`).then((res) =>
+    unwrap<VolHistory>(res, "Volatility history"));
 }
 
 export function fetchOptionExpirations(

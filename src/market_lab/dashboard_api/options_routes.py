@@ -92,6 +92,36 @@ def volatility(symbol: str = Query(...)) -> dict:
             "earnings": _next_earnings(symbol), **overview}
 
 
+@router.get("/vol-history")
+def vol_history(symbol: str = Query(...), sessions: int = Query(252, ge=21, le=1000)) -> dict:
+    """IV against realised, over time, and what that says about premium.
+
+    Refreshes a symbol that is behind the last US session (one or two calls,
+    or ~8 on a ticker never fetched), otherwise serves the stored history.
+    """
+    from market_lab.options.vol_history import load, series, summarize
+
+    symbol = symbol.strip().upper()
+    gated = _gate(symbol)
+    if gated:
+        return gated
+    try:
+        ctx = _quote()
+    except Exception:
+        ctx = None
+    try:
+        frame, note = load(symbol, ctx=ctx)
+    except Exception as exc:
+        if _is_unknown_symbol(exc):
+            return _not_found(symbol)
+        _fail("volatility history", exc)
+    if frame.empty:
+        return {"symbol": symbol, "covered": True, "listed": False,
+                "detail": note or "no volatility history -- the symbol may have no listed options"}
+    return {"symbol": symbol, "covered": True, "listed": True, "note": note,
+            "summary": summarize(frame), "series": series(frame, sessions)}
+
+
 def _next_earnings(symbol: str) -> dict | None:
     """The next scheduled report, or None.
 
