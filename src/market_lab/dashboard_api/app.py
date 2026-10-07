@@ -32,6 +32,7 @@ Dev usage:
 
 from __future__ import annotations
 
+import os
 from contextlib import asynccontextmanager
 
 # Loaded before anything reads os.environ. The repo keeps its secrets and
@@ -68,16 +69,29 @@ from .waves_routes import router as waves_router
 from .watchlist_routes import router as watchlist_router
 from .wordcloud_routes import router as wordcloud_router
 from .skills_routes import router as skills_router
+from .tasks_routes import router as tasks_router
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    """Release the OpenD sockets on shutdown.
+    """Start the task scheduler; release the OpenD sockets on shutdown.
 
     The moomoo SDK's contexts run non-daemon reader threads, so a process
     that opened one will not exit on its own until they are closed.
+
+    The scheduler stops first, so a run in progress finishes (or reaches its
+    next stop check) while the gateway it is using is still open.
+    `MARKET_LAB_SCHEDULER=0` serves the API without scheduling anything.
     """
+    scheduler = None
+    if os.environ.get("MARKET_LAB_SCHEDULER", "1") != "0":
+        from market_lab.tasks.scheduler import get_scheduler
+
+        scheduler = get_scheduler()
+        scheduler.start()
     yield
+    if scheduler is not None:
+        scheduler.stop()
     close_contexts()
     _claude_bridge.close_all()
 
@@ -108,6 +122,7 @@ app.include_router(options_sim_router)
 app.include_router(waves_router)
 app.include_router(templates_router)
 app.include_router(backtest_router)
+app.include_router(tasks_router)
 
 
 @app.get("/api/indicators")

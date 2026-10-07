@@ -12,6 +12,8 @@ shape stays server-side, next to the code that knows what a card is.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import json
 from collections.abc import Iterator
 from typing import Optional
@@ -2201,6 +2203,70 @@ def status() -> dict:
     return bridge.status()
 
 
+def _turn_failed(event: dict) -> bool:
+    """Whether a bridge event says the turn went wrong.
+
+    Shared by the streaming route and `write_brief` so the two cannot drift
+    on what counts as failure. The CLI reports failure two ways -- an
+    `error` event, or `is_error` on the closing `done` -- and checking only
+    the first once cached failed turns as settled research.
+    """
+    return event.get("type") == "error" or (
+        event.get("type") == "done" and bool(event.get("is_error"))
+    )
+
+
+@dataclass
+class BriefResult:
+    symbol: str
+    text: str
+    saved: bool
+    error: str | None = None
+    duration_ms: int | None = None
+
+
+def write_brief(symbol: str) -> BriefResult:
+    """Write the structured brief for one ticker, without a browser.
+
+    The same request the Research page's button makes -- same CONTEXT, same
+    prompt, a fresh session so it gets the brief system prompt -- collected
+    rather than streamed, for callers with nobody watching: the scheduled
+    `watchlist_briefs` task. Saved as research only when the turn succeeded,
+    exactly as the route does, so a half-written brief never becomes a note.
+    """
+    symbol = symbol.strip().upper()
+    if not cli_available():
+        return BriefResult(symbol=symbol, text="", saved=False,
+                           error="the `claude` CLI is not on PATH")
+
+    req = AskRequest(question="brief", mode="brief", symbol=symbol)
+    parts: list[str] = []
+    failed: str | None = None
+    duration = None
+    try:
+        for event in bridge.ask(_prompt(req), session_id=None, mode="brief"):
+            if event.get("type") == "text":
+                parts.append(event.get("text", ""))
+            elif _turn_failed(event):
+                failed = str(event.get("error") or "the turn ended in an error")
+            if event.get("type") == "done":
+                duration = event.get("duration_ms")
+    except ClaudeUnavailableError as exc:
+        failed = str(exc)
+
+    text = "".join(parts)
+    if failed or not text.strip():
+        return BriefResult(symbol=symbol, text=text, saved=False,
+                           error=failed or "empty response", duration_ms=duration)
+    try:
+        research_db.add(symbol, req.question, text, price_at_ask=_last_close(symbol))
+    except Exception as exc:
+        logger.exception("could not store brief for %s", symbol)
+        return BriefResult(symbol=symbol, text=text, saved=False,
+                           error=f"written but not saved: {exc}", duration_ms=duration)
+    return BriefResult(symbol=symbol, text=text, saved=True, duration_ms=duration)
+
+
 @router.post("/ask")
 def ask(req: AskRequest) -> StreamingResponse:
     if not cli_available():
@@ -2219,13 +2285,7 @@ def ask(req: AskRequest) -> StreamingResponse:
             for event in bridge.ask(_prompt(req), session_id=req.session_id, mode=req.mode):
                 if event.get("type") == "text":
                     parts.append(event.get("text", ""))
-                elif event.get("type") == "error":
-                    failed = True
-                elif event.get("type") == "done" and event.get("is_error"):
-                    # The CLI can end a turn badly without ever emitting an
-                    # `error` event -- it reports it on the closing `done`
-                    # instead. Checking only for `error` cached those turns as
-                    # settled research.
+                elif _turn_failed(event):
                     failed = True
                 yield from _sse([event])
         except ClaudeUnavailableError as exc:

@@ -19,51 +19,25 @@ from __future__ import annotations
 
 import argparse
 import sys
-import warnings
-from functools import partial
 
-import pandas as pd
-
-from market_lab.core.indicators import atr as compute_atr
-from market_lab.data.moomoo_extras import kline_quota_or_none
-from market_lab.data.router import OPEND_SUPPORTED_MARKETS, get_ohlcv_with_timeout, market_of
-from market_lab.horizons import HORIZONS, resolve
-from market_lab.probabilities.adapters import measure_strategy
+from market_lab.horizons import HORIZONS
 from market_lab.probabilities.db import ProbabilityDB
-from market_lab.probabilities.matrix import to_markdown, rank_setups
-from market_lab.probabilities.measure import measure_setup
-from market_lab.strategies.registry import SETUP_REGISTRY, STRATEGY_REGISTRY, build_strategy
+from market_lab.probabilities.matrix import rank_setups, to_markdown
+from market_lab.probabilities.sweep import (
+    DEFAULT_HORIZONS,
+    DEFAULT_VARIANTS,
+    level_filter_for,
+    run_sweep,
+)
 from market_lab.strategies.setups import filters
-from market_lab.watchlist import load_watchlist
-
-DEFAULT_HORIZONS = ("swing", "intraday")
-DEFAULT_VARIANTS = ("raw",)
 
 
 def _csv(value: str) -> tuple[str, ...]:
     return tuple(v.strip() for v in value.split(",") if v.strip())
 
 
-def _level_filter(variant: str, *, atr: pd.Series):
-    """The filter callable for `variant`, or None for the unfiltered run."""
-    if variant == "raw":
-        return None
-    if variant == "htf_bias":
-        # Needs a second, coarser frame the sweep doesn't fetch. Available
-        # through the backtest skill, which fetches one on demand.
-        raise ValueError("the htf_bias variant needs a higher-timeframe frame; not available in the sweep")
-    if variant not in filters.FILTERS:
-        raise ValueError(f"unknown variant '{variant}'. Available: raw, {', '.join(filters.FILTER_NAMES)}")
-
-    fn = filters.FILTERS[variant]
-    if variant == "volume_node":
-        return partial(fn, atr=atr)
-    return fn
-
-
-def _setups_for(horizon_key: str, requested: tuple[str, ...] | None) -> list[str]:
-    keys = requested or tuple(SETUP_REGISTRY)
-    return [k for k in keys if horizon_key in SETUP_REGISTRY[k].horizons]
+# Kept under their old names for anything importing them from here.
+_level_filter = level_filter_for
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -94,97 +68,26 @@ def main(argv: list[str] | None = None) -> int:
         if horizon_key not in HORIZONS:
             parser.error(f"unknown horizon '{horizon_key}'. Available: {', '.join(HORIZONS)}")
 
-    if args.tickers:
-        entries = [(t, "") for t in args.tickers]
-    else:
-        entries = [(w.ticker, w.market) for w in load_watchlist()]
-    if args.limit:
-        entries = entries[: args.limit]
-
-    run_date = args.run_date or pd.Timestamp.now(tz="UTC").date().isoformat()
-    created_at = pd.Timestamp.now(tz="UTC").isoformat()
     db = ProbabilityDB(args.db)
+    try:
+        result = run_sweep(
+            horizons=args.horizons, variants=args.variants, tickers=args.tickers,
+            limit=args.limit, setups=args.setups, include_strategies=args.include_strategies,
+            exit_rule=args.exit_rule, stop_atr=args.stop_atr, target_atr=args.target_atr,
+            run_date=args.run_date, db=db, timeout=args.timeout,
+            ignore_quota=args.ignore_quota, on_progress=lambda m: print(f"  {m}", flush=True),
+        )
+    except ValueError as exc:   # an unknown horizon or variant, caught before any fetch
+        parser.error(str(exc))
+    if result.refused:
+        print(f"  {result.refused}")
+        return 1
+    run_date = result.run_date
 
-    print(f"Sweep {run_date}: {len(entries)} tickers x {len(args.horizons)} horizons "
-          f"x variants {', '.join(args.variants)}")
-
-    # Pre-flight: one historical-K-line request per (OpenD ticker, horizon), and
-    # running dry halfway leaves a half-measured table whose gaps read as setups
-    # that found nothing. ASX names go through yfinance and need no quota, so a
-    # missing gateway is a reason to skip this check, not to stop.
-    opend_fetches = sum(
-        len(args.horizons) for ticker, market in entries
-        if (market or market_of(ticker)) in OPEND_SUPPORTED_MARKETS
-    )
-    if opend_fetches:
-        quota = kline_quota_or_none()
-        if quota is None:
-            print("  (OpenD not reachable -- skipping the K-line quota check)")
-        else:
-            print(f"  OpenD K-line quota: {quota.remaining} remaining of {quota.total}; "
-                  f"this run needs about {opend_fetches}")
-            if quota.remaining < opend_fetches and not args.ignore_quota:
-                print("  Not enough quota for a complete run. Narrow it with --limit/--horizons, "
-                      "or pass --ignore-quota to start anyway.")
-                return 1
-
-    failures: list[str] = []
-    measured = 0
-
-    for ticker, market in entries:
-        for horizon_key in args.horizons:
-            horizon = resolve(horizon_key, market or "US")
-            try:
-                with warnings.catch_warnings():
-                    warnings.simplefilter("ignore")
-                    df = get_ohlcv_with_timeout(
-                        ticker, ktype=horizon.ktype, lookback_days=horizon.lookback_days,
-                        timeout_seconds=args.timeout,
-                    )
-            except Exception as exc:  # includes OhlcvTimeoutError -- record it and carry on
-                failures.append(f"{ticker}/{horizon_key}: fetch failed ({type(exc).__name__}: {exc})")
-                continue
-
-            if df.empty:
-                failures.append(f"{ticker}/{horizon_key}: no data")
-                continue
-
-            atr = compute_atr(df, window=horizon.atr_window)
-            setup_keys = _setups_for(horizon_key, args.setups)
-            print(f"  {ticker:10} {horizon_key:9} {len(df):5} bars, {df.index.normalize().nunique():4} sessions, "
-                  f"{len(setup_keys)} setups", flush=True)
-
-            for variant in args.variants:
-                try:
-                    level_filter = _level_filter(variant, atr=atr)
-                except ValueError as exc:
-                    parser.error(str(exc))
-
-                for setup_key in setup_keys:
-                    definition = SETUP_REGISTRY[setup_key]
-                    measurement, _, _ = measure_setup(
-                        df, atr, setup_key, definition.detect_fn, horizon,
-                        variant=variant, level_filter=level_filter,
-                        exit_rule=args.exit_rule,
-                        stop_atr_mult=args.stop_atr, target_atr_mult=args.target_atr,
-                    )
-                    db.save(run_date, ticker, market or "", definition.family,
-                            horizon.ktype, horizon.lookback_days, measurement, created_at)
-                    measured += 1
-
-            if args.include_strategies:
-                for key, definition in STRATEGY_REGISTRY.items():
-                    measurement, _ = measure_strategy(
-                        df, ticker, key, build_strategy(key), horizon,
-                    )
-                    db.save(run_date, ticker, market or "", definition.family,
-                            horizon.ktype, horizon.lookback_days, measurement, created_at)
-                    measured += 1
-
-    print(f"\n{measured} measurements saved to {db.db_path}")
-    if failures:
-        print(f"{len(failures)} fetches failed:")
-        for failure in failures:
+    print(f"\n{result.measured} measurements saved to {db.db_path}")
+    if result.failures:
+        print(f"{len(result.failures)} fetches failed:")
+        for failure in result.failures:
             print(f"  - {failure}")
 
     rows = db.load_run(run_date)
