@@ -349,6 +349,12 @@ def kinds_catalogue() -> list[dict[str, Any]]:
         {
             "name": k.name, "label": k.label, "summary": k.summary,
             "params_schema": k.params_model.model_json_schema(),
+            # Defaults the schema cannot carry: a `default_factory` list has
+            # no "default" in JSON Schema, so the builder would start it empty.
+            "default_params": {
+                name: f.get_default(call_default_factory=True)
+                for name, f in k.params_model.model_fields.items() if not f.is_required()
+            },
             "default_schedule": k.default_schedule,
             "default_schedule_text": describe(parse_schedule(k.default_schedule)),
             "dry_run_note": k.dry_run_note,

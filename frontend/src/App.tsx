@@ -9,6 +9,10 @@ import DashboardPage from "./pages/DashboardPage";
 import FullChartPage from "./pages/FullChartPage";
 import PortfolioView from "./components/PortfolioView";
 import ScreenerPage from "./pages/ScreenerPage";
+import TasksPage from "./pages/tasks/TasksPage";
+import TaskDetailPage from "./pages/tasks/TaskDetailPage";
+import TaskBuilderPage from "./pages/tasks/TaskBuilderPage";
+import RunDetailPage, { RunsPage } from "./pages/tasks/RunDetailPage";
 import "./App.css";
 
 // Page shell. Navigation is real routing rather than the `activeView`
@@ -39,6 +43,12 @@ export default function App() {
                   <Route path="/options/sim" element={<OptionsSimPage />} />
                   <Route path="/research" element={<ResearchPage />} />
                   <Route path="/analysis" element={<AnalysisPage />} />
+                  <Route path="/tasks" element={<TasksPage />} />
+                  <Route path="/tasks/new" element={<TaskBuilderPage />} />
+                  <Route path="/tasks/:taskId" element={<TaskDetailPage />} />
+                  <Route path="/tasks/:taskId/edit" element={<TaskBuilderPage />} />
+                  <Route path="/runs" element={<RunsPage />} />
+                  <Route path="/runs/:runId" element={<RunDetailPage />} />
                   <Route path="*" element={<Navigate to="/dashboard" replace />} />
                 </Routes>
               </AppShell>
