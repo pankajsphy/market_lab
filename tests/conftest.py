@@ -38,3 +38,14 @@ def _no_live_gateway(monkeypatch):
 
     monkeypatch.setattr(OpenQuoteContext, "__init__", refuse)
     monkeypatch.setattr(OpenTradeContextBase, "__init__", refuse)
+
+
+@pytest.fixture(autouse=True)
+def _no_task_scheduler(monkeypatch):
+    """A test that enters the app's lifespan must not start the real scheduler.
+
+    It would take the lock on the real tasks.db and start executing whatever
+    tasks are enabled there -- archiving, sweeping, writing briefs -- from
+    inside a test run.
+    """
+    monkeypatch.setenv("MARKET_LAB_SCHEDULER", "0")

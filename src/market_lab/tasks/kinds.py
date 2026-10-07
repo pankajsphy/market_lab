@@ -1,0 +1,446 @@
+"""What a task can do.
+
+cs_alerts has one task kind -- every task is an alert check whose behaviour
+comes from a JSON plan. Here the four kinds run genuinely different code, so
+each is a registry entry: a pydantic params model (which doubles as the
+builder form's schema, via `/api/tasks/kinds`), a `run` function, a sentence
+describing a configured instance, and a default schedule.
+
+**Kinds never decide whether a run counts.** They return an outcome; the
+service records it, applies alert transitions, and moves the task's state.
+That keeps every kind free of storage and lifecycle concerns, and it keeps
+the alert logic in one pure function (`transition`) that is tested on its
+own rather than once per kind.
+
+**A dry run is a real run, cut down.** Its purpose is to prove the
+configuration works against live data before the task is enabled, so each
+kind says what its dry run does: the archiver archives (idempotent per
+session), the sweep measures one ticker under a throwaway label, the brief
+writer writes one brief, the level watch evaluates without opening alerts.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+from dataclasses import dataclass, field
+from typing import Any, Callable, Literal
+
+from pydantic import BaseModel, Field, field_validator
+
+# ------------------------------------------------------------------ contract
+
+
+@dataclass
+class RunContext:
+    scheduled_for: dt.datetime
+    mode: Literal["scheduled", "dry_run"]
+    run_id: str
+    should_stop: Callable[[], bool] = lambda: False
+    progress: Callable[[str], None] = lambda _msg: None
+
+
+@dataclass
+class Outcome:
+    # succeeded / failed / insufficient_data. "insufficient_data" is never
+    # read as success: it is the run saying it could not decide.
+    status: Literal["succeeded", "failed", "insufficient_data"]
+    summary: str
+    inputs: dict[str, Any] = field(default_factory=dict)
+    result: dict[str, Any] = field(default_factory=dict)
+    # Only alerting kinds set this. True/False is a decision; None is "no
+    # decision", which must never resolve an open alert.
+    breached: bool | None = None
+
+
+@dataclass(frozen=True)
+class Kind:
+    name: str
+    label: str
+    summary: str
+    params_model: type[BaseModel]
+    run: Callable[[BaseModel, RunContext], Outcome]
+    describe: Callable[[BaseModel], str]
+    default_schedule: dict
+    dry_run_note: str
+    raises_alerts: bool = False
+
+
+def _tickers(raw: list[str] | None) -> list[str] | None:
+    if not raw:
+        return None
+    cleaned = [t.strip().upper() for t in raw if t and t.strip()]
+    return cleaned or None
+
+
+# ------------------------------------------------- refresh the option archive
+
+
+class RefreshMarksParams(BaseModel):
+    symbols: list[str] | None = Field(None, description="Empty for the watch file in config/option_watch.csv.")
+    expiries: int | None = Field(None, ge=1, le=12, description="Expiries per symbol; empty for the watch file's own.")
+
+    _norm = field_validator("symbols")(lambda cls, v: _tickers(v))
+
+
+def _run_refresh_marks(params: RefreshMarksParams, ctx: RunContext) -> Outcome:
+    from market_lab.options.archive import refresh
+    from market_lab.options.marks_db import OptionMarksDB, export_parquet
+
+    db = OptionMarksDB()
+    result = refresh(params.symbols, params.expiries, db=db,
+                     on_symbol=lambda s, n: ctx.progress(f"{s}: {n} contracts"))
+    exported = [p.name for p in export_parquet(db)]
+    payload = {**result.as_dict(), "exported": exported}
+    if result.rows == 0:
+        return Outcome("failed", "nothing archived -- " + ("; ".join(result.notes) or "no rows returned"),
+                       inputs={"as_of": result.as_of}, result=payload)
+    return Outcome(
+        "succeeded",
+        f"archived {result.rows} contracts across {len(result.by_symbol)} symbols for session {result.as_of}",
+        inputs={"as_of": result.as_of}, result=payload,
+    )
+
+
+REFRESH_MARKS = Kind(
+    name="refresh_option_marks",
+    label="Refresh option-chain archive",
+    summary="Record today's option chains for the watched symbols. A price not archived on the day cannot be recovered.",
+    params_model=RefreshMarksParams,
+    run=_run_refresh_marks,
+    describe=lambda p: (f"Archive option chains for {', '.join(p.symbols)}" if p.symbols
+                        else "Archive option chains for the watch file"),
+    # The US close lands 06:00-08:00 Sydney depending on both countries' DST;
+    # 09:00 clears the latest by an hour. Tue-Sat because a US Monday close
+    # is a Sydney Tuesday morning.
+    default_schedule={"type": "weekly_at", "time": "09:00", "tz": "Australia/Sydney", "weekdays": [1, 2, 3, 4, 5]},
+    dry_run_note="Archives for real. Safe to repeat: the archive is keyed by (contract, session), so a second run overwrites rather than duplicates.",
+)
+
+# ---------------------------------------------------------- probability sweep
+
+
+class SweepParams(BaseModel):
+    horizons: list[Literal["swing", "intraday"]] = Field(default_factory=lambda: ["swing", "intraday"])
+    variants: list[str] = Field(default_factory=lambda: ["raw"], description="raw plus any registered filter.")
+    tickers: list[str] | None = Field(None, description="Empty for the whole watchlist.")
+    limit: int | None = Field(None, ge=1, le=500)
+
+    _norm = field_validator("tickers")(lambda cls, v: _tickers(v))
+
+
+def _run_sweep(params: SweepParams, ctx: RunContext) -> Outcome:
+    from market_lab.probabilities.db import ProbabilityDB
+    from market_lab.probabilities.sweep import run_sweep
+
+    db = ProbabilityDB()
+    dry = ctx.mode == "dry_run"
+    # A dry run proves the sweep works without writing a run anyone would
+    # mistake for a measurement: one ticker, under a throwaway label that is
+    # deleted afterwards.
+    label = f"dry-run-{ctx.run_id[:8]}" if dry else None
+    result = run_sweep(
+        horizons=tuple(params.horizons), variants=tuple(params.variants),
+        tickers=tuple(params.tickers) if params.tickers else None,
+        limit=1 if dry else params.limit, run_date=label, db=db,
+        on_progress=ctx.progress, should_stop=ctx.should_stop,
+    )
+    if dry:
+        import sqlite3
+
+        with sqlite3.connect(db.db_path) as conn:
+            conn.execute("DELETE FROM setup_stats WHERE run_date = ?", (label,))
+
+    payload = {"run_date": result.run_date, "measured": result.measured,
+               "tickers": result.tickers, "failures": result.failures, "refused": result.refused}
+    if result.refused:
+        return Outcome("failed", f"refused to start: {result.refused}", result=payload)
+    if result.measured == 0:
+        return Outcome("failed", f"no measurements -- {len(result.failures)} fetches failed", result=payload)
+    note = f"; {len(result.failures)} fetches failed" if result.failures else ""
+    what = "dry run measured" if dry else "measured"
+    return Outcome("succeeded", f"{what} {result.measured} setup rows over {result.tickers} tickers{note}",
+                   inputs={"run_date": result.run_date}, result=payload)
+
+
+SWEEP = Kind(
+    name="probability_sweep",
+    label="Rerun probability sweep",
+    summary="Measure every setup on every watchlist ticker and store the win rates, Wilson bounds and expectancy.",
+    params_model=SweepParams,
+    run=_run_sweep,
+    describe=lambda p: (f"Sweep {', '.join(p.horizons)} on {', '.join(p.tickers)}" if p.tickers
+                        else f"Sweep {', '.join(p.horizons)} across the watchlist"
+                        + (f" (first {p.limit})" if p.limit else "")),
+    default_schedule={"type": "weekly_at", "time": "10:00", "tz": "Australia/Sydney", "weekdays": [5]},
+    dry_run_note="Measures one ticker under a throwaway label, then deletes it -- nothing a later reader would mistake for a run.",
+)
+
+# -------------------------------------------------------- watchlist briefs
+
+
+class BriefsParams(BaseModel):
+    source: Literal["tickers", "held", "watchlist"] = "held"
+    tickers: list[str] | None = Field(None, description="Used when source is 'tickers'.")
+    limit: int = Field(8, ge=1, le=40, description="Each brief takes about a minute of the Claude CLI.")
+
+    _norm = field_validator("tickers")(lambda cls, v: _tickers(v))
+
+
+def _brief_targets(params: BriefsParams) -> list[str]:
+    if params.source == "tickers":
+        return params.tickers or []
+    if params.source == "watchlist":
+        from market_lab.watchlist import load_watchlist
+
+        return [t.ticker for t in load_watchlist()]
+    return held_tickers()
+
+
+def held_tickers() -> list[str]:
+    """Open, non-option positions across every owner, from the ledger alone.
+
+    Not `portfolio_service.list_holdings`: that prices every holding with a
+    live quote, which is the pattern that once tripped the 60-per-30s
+    candlestick limit on the Options page. A scheduled job that only needs
+    the ticker list has no reason to spend that budget.
+    """
+    from market_lab.portfolio import ledger
+    from market_lab.portfolio.contracts import parse_option_symbol
+    from market_lab.portfolio.db import PortfolioDB
+
+    trades = PortfolioDB().list_trades()
+    if trades.empty:
+        return []
+    out: list[str] = []
+    for _, part in trades.groupby("owner"):
+        for position in ledger.compute_holdings(ledger.group_trades_by_ticker(part)):
+            if position.status != "Open" or position.shares <= 0:
+                continue
+            # NFLX261002P69000 is a contract, not something to write a brief about.
+            if parse_option_symbol(position.ticker.split(".", 1)[-1]) is not None:
+                continue
+            if position.ticker not in out:
+                out.append(position.ticker)
+    return out
+
+
+def _run_briefs(params: BriefsParams, ctx: RunContext) -> Outcome:
+    from market_lab.dashboard_api.claude_routes import write_brief
+
+    targets = _brief_targets(params)[: (1 if ctx.mode == "dry_run" else params.limit)]
+    if not targets:
+        return Outcome("insufficient_data", f"no tickers to brief from source '{params.source}'")
+
+    written, failed = [], []
+    for symbol in targets:
+        if ctx.should_stop():
+            failed.append(f"{symbol}: stopped before it ran")
+            continue
+        ctx.progress(f"writing brief for {symbol}")
+        brief = write_brief(symbol)
+        if brief.saved:
+            written.append({"symbol": symbol, "chars": len(brief.text),
+                            "duration_ms": brief.duration_ms,
+                            # The headline line is what a run list needs.
+                            "title": next((ln.lstrip("# ").strip() for ln in brief.text.splitlines()
+                                           if ln.startswith("# ")), "")})
+        else:
+            failed.append(f"{symbol}: {brief.error}")
+
+    payload = {"written": written, "failed": failed, "targets": targets}
+    if not written:
+        return Outcome("failed", f"no briefs saved -- {failed[0] if failed else 'unknown'}", result=payload)
+    note = f"; {len(failed)} failed" if failed else ""
+    return Outcome("succeeded", f"wrote {len(written)} brief{'s' if len(written) != 1 else ''}{note}",
+                   inputs={"targets": targets}, result=payload)
+
+
+BRIEFS = Kind(
+    name="watchlist_briefs",
+    label="Write briefs for a watchlist",
+    summary="Write the structured brief for a set of tickers and save each as research, so the next question starts from it.",
+    params_model=BriefsParams,
+    run=_run_briefs,
+    describe=lambda p: (f"Brief {', '.join(p.tickers or [])}" if p.source == "tickers"
+                        else f"Brief the {'held positions' if p.source == 'held' else 'watchlist'} (up to {p.limit})"),
+    default_schedule={"type": "weekly_at", "time": "09:30", "tz": "Australia/Sydney", "weekdays": [1, 2, 3, 4, 5]},
+    dry_run_note="Writes one brief, for the first ticker, and saves it as research.",
+)
+
+# ------------------------------------------------------------- level watch
+
+_WATCH_KTYPES = ("5min", "15min", "30min", "1h", "4h", "daily")
+
+
+class LevelWatchParams(BaseModel):
+    symbol: str
+    level: float = Field(gt=0)
+    direction: Literal["above", "below"] = Field(
+        description="Breached when price goes above / below the level.")
+    rule: Literal["trade", "close"] = Field(
+        "close",
+        description=("'trade' breaches on any bar that trades through the level (a wave-entry "
+                     "invalidation); 'close' needs a bar to close beyond it (a structural level, "
+                     "where a wick back inside is a sweep, not a break)."))
+    ktype: Literal["5min", "15min", "30min", "1h", "4h", "daily"] = "15min"
+    note: str = Field("", max_length=300, description="Why this level matters, for the alert.")
+
+    _sym = field_validator("symbol")(lambda cls, v: v.strip().upper())
+
+
+@dataclass(frozen=True)
+class LevelDecision:
+    breached: bool | None        # None = could not decide
+    bar_time: str | None
+    price: float | None          # the price that decided it: low/high for trade, close for close
+    reason: str
+
+
+def _bar_minutes(ktype: str) -> int:
+    from market_lab.core.ktypes import MINUTES_PER_BAR, resolve_ktype
+
+    return MINUTES_PER_BAR.get(resolve_ktype(ktype), 1440)
+
+
+def evaluate_level(bars: list[dict], *, level: float, direction: str, rule: str,
+                   bar_minutes: int, as_of: dt.datetime) -> LevelDecision:
+    """Pure: did the most recent eligible bar breach the level?
+
+    **Which bar is eligible depends on the rule, and that is the point.** A
+    trade through a level is real the moment it prints, so the forming bar
+    counts. A *close* beyond a level is not real until the bar has closed --
+    the forming bar's latest price is not its close -- so a bar still
+    forming at `as_of` is skipped. This is the same distinction the brief's
+    invalidation section had to learn: wave entries die on a trade, structural
+    levels on a close.
+
+    `bars` are dicts with time/open/high/low/close, oldest first; time is an
+    aware ISO timestamp for the bar's *start*.
+    """
+    if not bars:
+        return LevelDecision(None, None, None, "no bars returned")
+
+    eligible = bars
+    if rule == "close":
+        span = dt.timedelta(minutes=bar_minutes)
+        eligible = [b for b in bars if dt.datetime.fromisoformat(b["time"]) + span <= as_of]
+        if not eligible:
+            return LevelDecision(None, None, None, "no bar has closed yet")
+
+    bar = eligible[-1]
+    if rule == "trade":
+        price = bar["low"] if direction == "below" else bar["high"]
+    else:
+        price = bar["close"]
+    breached = price < level if direction == "below" else price > level
+    verb = ("traded" if rule == "trade" else "closed") + (" below" if direction == "below" else " above")
+    reason = (f"{verb} {level:g}: {'low' if rule == 'trade' and direction == 'below' else 'high' if rule == 'trade' else 'close'} "
+              f"{price:g} on the bar starting {bar['time']}")
+    if not breached:
+        reason = f"not breached: {reason.split(': ', 1)[1]}"
+    return LevelDecision(breached, bar["time"], float(price), reason)
+
+
+def _run_level_watch(params: LevelWatchParams, ctx: RunContext) -> Outcome:
+    from market_lab.data.router import get_ohlcv_with_timeout
+
+    lookback = 10 if params.ktype == "daily" else 5
+    df = get_ohlcv_with_timeout(params.symbol, ktype=params.ktype, lookback_days=lookback, timeout_seconds=30)
+    if df is None or df.empty:
+        return Outcome("insufficient_data", f"no {params.ktype} bars for {params.symbol}", breached=None)
+
+    df.columns = [str(c).lower() for c in df.columns]
+    index = df.index
+    if index.tz is None:
+        # US bars arrive as naive New York wall-clock time, ASX as aware.
+        from market_lab.data.router import market_of
+
+        tz = "Australia/Sydney" if market_of(params.symbol) == "AU" else "America/New_York"
+        index = index.tz_localize(tz)
+    tail = df.tail(6)
+    bars = [
+        {"time": ts.isoformat(), "open": float(r["open"]), "high": float(r["high"]),
+         "low": float(r["low"]), "close": float(r["close"])}
+        for ts, (_, r) in zip(index[-len(tail):], tail.iterrows())
+    ]
+    decision = evaluate_level(bars, level=params.level, direction=params.direction, rule=params.rule,
+                              bar_minutes=_bar_minutes(params.ktype), as_of=ctx.scheduled_for)
+    inputs = {"bars": bars, "level": params.level, "direction": params.direction,
+              "rule": params.rule, "ktype": params.ktype, "as_of": ctx.scheduled_for.isoformat()}
+    result = {"breached": decision.breached, "bar_time": decision.bar_time,
+              "price": decision.price, "reason": decision.reason}
+    if decision.breached is None:
+        return Outcome("insufficient_data", decision.reason, inputs=inputs, result=result, breached=None)
+    return Outcome("succeeded", decision.reason, inputs=inputs, result=result, breached=decision.breached)
+
+
+def replay_level_watch(inputs: dict) -> LevelDecision:
+    """Re-decide from stored inputs, without fetching anything."""
+    return evaluate_level(
+        inputs["bars"], level=inputs["level"], direction=inputs["direction"], rule=inputs["rule"],
+        bar_minutes=_bar_minutes(inputs["ktype"]), as_of=dt.datetime.fromisoformat(inputs["as_of"]),
+    )
+
+
+LEVEL_WATCH = Kind(
+    name="level_watch",
+    label="Level watch",
+    summary="Check whether a ticker traded or closed through a level, and open an alert when it does.",
+    params_model=LevelWatchParams,
+    run=_run_level_watch,
+    describe=lambda p: (f"{p.symbol}: alert on a {p.ktype} {'trade' if p.rule == 'trade' else 'close'} "
+                        f"{p.direction} {p.level:g}"),
+    default_schedule={"type": "interval", "minutes": 30,
+                      "window": {"tz": "America/New_York", "start": "09:30", "end": "16:30",
+                                 "weekdays": [0, 1, 2, 3, 4]}},
+    dry_run_note="Evaluates against live bars and shows the decision, but never opens or resolves an alert.",
+    raises_alerts=True,
+)
+
+# --------------------------------------------------------------- registry
+
+KINDS: dict[str, Kind] = {k.name: k for k in (REFRESH_MARKS, SWEEP, BRIEFS, LEVEL_WATCH)}
+
+
+def get_kind(name: str) -> Kind:
+    try:
+        return KINDS[name]
+    except KeyError:
+        raise ValueError(f"unknown task kind {name!r}; available: {', '.join(KINDS)}") from None
+
+
+# ------------------------------------------------------------ alert logic
+
+
+@dataclass(frozen=True)
+class Transition:
+    open: bool
+    action: Literal["opened", "resolved"] | None
+    healthy_count: int
+    reason: str
+
+
+RECOVERY_RUNS = 2
+
+
+def transition(*, alert_open: bool, healthy_count: int, breached: bool | None) -> Transition:
+    """What an alerting run does to the alert. Pure, so it is tested alone.
+
+    The rules, from cs_alerts' `transition()`:
+    - A run with no decision never resolves anything, and resets the recovery
+      streak. "Could not tell" is not "fine".
+    - A breach opens an alert, or keeps an open one open.
+    - Resolving needs RECOVERY_RUNS clean runs in a row, so one bar that
+      wanders back across the level does not close and reopen the alert.
+    """
+    if breached is None:
+        return Transition(alert_open, None, 0, "no decision; alert state unchanged")
+    if breached:
+        return Transition(True, None if alert_open else "opened", 0,
+                          "still breached" if alert_open else "breached")
+    if not alert_open:
+        return Transition(False, None, 0, "within the level")
+    count = healthy_count + 1
+    if count >= RECOVERY_RUNS:
+        return Transition(False, "resolved", count, f"{count} clean runs in a row")
+    return Transition(True, None, count, f"recovering ({count} of {RECOVERY_RUNS} clean runs)")

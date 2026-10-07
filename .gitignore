@@ -41,3 +41,6 @@ scripts/outputs/
 # Scheduled-job output. Contains ticker names and archive counts, and is
 # regenerated every run -- nothing here belongs in history.
 logs/
+
+# The task scheduler's single-leader lock, next to tasks.db.
+*.db.lock
