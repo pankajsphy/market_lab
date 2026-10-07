@@ -6,6 +6,8 @@ import { useCrosshair } from "../crosshair";
 import { useDrawnAnnotations } from "../useDrawnAnnotations";
 import { useContainerResize, useScrollRefresh } from "../useScrollRefresh";
 import type { PlotlyFigure } from "../types";
+import { themedLayout } from "../chartTheme";
+import { useTheme } from "../useTheme";
 
 interface Props {
   symbol: string;
@@ -132,6 +134,7 @@ export default function ChartView({
   // `onUpdate` again, forever. (The crosshair line is deliberately NOT
   // part of this object -- see crosshair.ts for why: merging its position
   // in here on every mouse-move was the very thing causing that problem.)
+  const { resolved: theme } = useTheme();
   const layout = useMemo(() => {
     if (!figure) return null;
     const existingShapes = (figure.layout.shapes as unknown[] | undefined) ?? [];
@@ -144,14 +147,14 @@ export default function ChartView({
     // panels in Multi-Timeframe) and gets clipped, hiding whatever's
     // lowest -- typically the Volume subchart.
     const { height: _height, width: _width, ...restLayout } = figure.layout;
-    return {
+    return themedLayout({
       ...restLayout,
       autosize: true,
       shapes: [...existingShapes, ...userShapes],
       annotations: [...existingAnnotations, ...userAnnotations],
-    };
+    }, theme);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [figure, userShapes, userAnnotations]);
+  }, [figure, userShapes, userAnnotations, theme]);
 
   if (error) {
     return <p className="error">{error}</p>;

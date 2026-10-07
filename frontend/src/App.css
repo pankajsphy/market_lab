@@ -1,24 +1,3 @@
-.app-root {
-  display: flex;
-  flex-direction: column;
-  height: 100vh;
-  width: 100%;
-}
-
-.tab-bar {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 16px;
-  border-bottom: 1px solid rgba(128, 128, 128, 0.25);
-}
-
-.tab-bar h1 {
-  font-size: 16px;
-  margin: 0 20px 0 0;
-}
-
 /* Applied to both <button> and react-router's <NavLink>, so the anchor's
    default blue-and-underlined styling has to be reset explicitly. */
 .tab {
@@ -59,16 +38,6 @@
 .resize-handle-horizontal {
   width: 5px;
   cursor: col-resize;
-}
-
-.sidebar {
-  /* Width is now driven by react-resizable-panels' <Panel> (see App.tsx) --
-     fills whatever share of the PanelGroup the user has dragged it to. */
-  width: 100%;
-  height: 100%;
-  padding: 16px;
-  overflow-y: auto;
-  box-sizing: border-box;
 }
 
 .symbol-form {
@@ -150,9 +119,9 @@
      hid the dropdown AND left it silently capturing clicks meant for
      whatever was visually underneath it. Matches index.css's own
      light/dark body colors for consistency. */
-  background: #fff;
-  color: #1a1a1a;
-  border: 1px solid rgba(128, 128, 128, 0.35);
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
   border-radius: 4px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
 }
@@ -548,12 +517,6 @@
   background: rgba(128, 128, 128, 0.12);
 }
 
-@media (prefers-color-scheme: dark) {
-  .symbol-input-dropdown {
-    background: #14161a;
-    color: #e5e5e5;
-  }
-}
 
 /* ---------------------------------------------------------- Dashboard */
 
@@ -579,13 +542,23 @@
 .dash-tab {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 10px;
+  gap: 2px;
+  padding: 0 4px 0 0;
   font-size: 12px;
-  cursor: pointer;
   border: 1px solid transparent;
   border-radius: 4px 4px 0 0;
   user-select: none;
+}
+
+/* The link fills the tab so the whole label is the click target, as the
+   old clickable div was -- without the old div's keyboard blindness. */
+.dash-tab-link {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 6px 5px 10px;
+  color: inherit;
+  text-decoration: none;
 }
 
 .dash-tab:hover {
@@ -643,7 +616,7 @@
   align-items: center;
   gap: 8px 12px;
   padding: 8px 16px;
-  background: Canvas;
+  background: var(--surface);
   border-bottom: 1px solid rgba(128, 128, 128, 0.25);
 }
 
@@ -944,7 +917,7 @@
      `.term` tooltip's ::after -- so the definition panel rendered 25%
      transparent and the table row showed straight through it. Mixing toward
      the canvas gives the identical muting without that. */
-  color: color-mix(in srgb, CanvasText 75%, Canvas);
+  color: color-mix(in srgb, var(--ink) 75%, var(--surface));
   border-bottom-width: 2px;
 }
 
@@ -969,7 +942,7 @@
   border-radius: 5px;
 }
 
-.metric-label { font-size: 11px; color: color-mix(in srgb, CanvasText 65%, Canvas); }
+.metric-label { font-size: 11px; color: color-mix(in srgb, var(--ink) 65%, var(--surface)); }
 .metric-value { font-size: 17px; font-variant-numeric: tabular-nums; }
 
 .live-header {
@@ -1088,7 +1061,7 @@
   padding: 10px 12px;
   border: 1px solid rgba(128, 128, 128, 0.35);
   border-radius: 6px;
-  background: Canvas;
+  background: var(--surface);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
 }
 
@@ -1134,10 +1107,12 @@
 /* ------------------------------------------------- Full-size single chart */
 
 .full-chart-page {
-  flex: 1;
-  min-height: 0;
+  /* Renders outside AppShell (it opens in its own browser tab), so it sizes
+     itself rather than inheriting a 100vh column from a wrapper. */
+  height: 100vh;
   display: flex;
   flex-direction: column;
+  background: var(--bg);
 }
 
 .full-chart-header {
@@ -1676,7 +1651,7 @@
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: color-mix(in srgb, CanvasText 75%, Canvas);
+  color: color-mix(in srgb, var(--ink) 75%, var(--surface));
   padding: 0 0.3rem;
 }
 
@@ -1742,13 +1717,9 @@
   padding: 0.5rem 0.65rem;
   border: 1px solid rgba(128, 128, 128, 0.35);
   border-radius: 6px;
-  /* This file defines no custom properties -- it leans on `color-scheme:
-     light dark` from index.css and neutral rgbas that read on either ground.
-     Canvas/CanvasText follow that same color-scheme, so the tooltip stays a
-     solid, readable panel in both themes without a token system. A literal
-     #fff here would be a white box with invisible text in dark mode. */
-  background: Canvas;
-  color: CanvasText;
+  /* Colours come from styles/tokens.css, which follows the theme toggle. */
+  background: var(--surface);
+  color: var(--ink);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
   font-size: 12.5px;
   font-weight: 400;
@@ -1794,7 +1765,7 @@
   font-weight: 700;
   letter-spacing: 0.04em;
   vertical-align: middle;
-  color: color-mix(in srgb, CanvasText 70%, Canvas);
+  color: color-mix(in srgb, var(--ink) 70%, var(--surface));
 }
 
 /* The currency a row of summary cards belongs to. Leads the row rather than
@@ -1859,15 +1830,15 @@
   padding: 10px 12px; margin-top: 4px;
   border-left: 3px solid rgba(128, 128, 128, 0.45);
   font-size: 12px;
-  color: color-mix(in srgb, CanvasText 72%, Canvas);
+  color: color-mix(in srgb, var(--ink) 72%, var(--surface));
 }
 
 /* The ticker brief.
    Set as a document rather than as chat: the format is the point, so the
-   sections need to read as sections. Colours come from `Canvas`/`CanvasText`
+   sections need to read as sections. Colours come from `var(--surface)`/`var(--ink)`
    like the rest of this sheet — there are no custom properties here. */
 .brief {
-  border: 1px solid color-mix(in srgb, CanvasText 15%, Canvas);
+  border: 1px solid color-mix(in srgb, var(--ink) 15%, var(--surface));
   border-radius: 4px;
   padding: 10px 12px;
   margin-bottom: 14px;
@@ -1895,7 +1866,7 @@
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: color-mix(in srgb, CanvasText 60%, Canvas);
+  color: color-mix(in srgb, var(--ink) 60%, var(--surface));
 }
 
 .brief-heading:first-child { margin-top: 0; }
@@ -1906,7 +1877,7 @@
 }
 .brief-bullet::before {
   content: "— ";
-  color: color-mix(in srgb, CanvasText 45%, Canvas);
+  color: color-mix(in srgb, var(--ink) 45%, var(--surface));
 }
 
 /* Shows where the text is still arriving, so a pause reads as streaming
@@ -1916,7 +1887,7 @@
   width: 7px;
   height: 13px;
   vertical-align: text-bottom;
-  background: color-mix(in srgb, CanvasText 55%, Canvas);
+  background: color-mix(in srgb, var(--ink) 55%, var(--surface));
   animation: brief-blink 1s steps(2, start) infinite;
 }
 
@@ -1997,12 +1968,12 @@
 .research-scroll::-webkit-scrollbar { width: 10px; }
 .research-scroll::-webkit-scrollbar-track { background: transparent; }
 .research-scroll::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, CanvasText 28%, Canvas);
+  background: color-mix(in srgb, var(--ink) 28%, var(--surface));
   border-radius: 5px;
-  border: 2px solid Canvas;
+  border: 2px solid var(--surface);
 }
 .research-scroll::-webkit-scrollbar-thumb:hover {
-  background: color-mix(in srgb, CanvasText 45%, Canvas);
+  background: color-mix(in srgb, var(--ink) 45%, var(--surface));
 }
 .research-scroll { scrollbar-width: thin; }
 
@@ -2016,7 +1987,7 @@
 .research-side.research-scroll { padding-right: 4px; }
 
 .research-chat {
-  border: 1px solid color-mix(in srgb, CanvasText 15%, Canvas);
+  border: 1px solid color-mix(in srgb, var(--ink) 15%, var(--surface));
   border-radius: 4px;
   padding: 10px 12px;
   /* The chat manages its own inner scrolling, so the pane must not add a
@@ -2053,7 +2024,7 @@
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: color-mix(in srgb, CanvasText 60%, Canvas);
+  color: color-mix(in srgb, var(--ink) 60%, var(--surface));
 }
 .md h3 { font-size: 12.5px; font-weight: 600; margin: 12px 0 4px; }
 
@@ -2066,21 +2037,21 @@
   font-size: 0.92em;
   padding: 1px 4px;
   border-radius: 3px;
-  background: color-mix(in srgb, CanvasText 8%, Canvas);
+  background: color-mix(in srgb, var(--ink) 8%, var(--surface));
 }
 .md pre {
   overflow-x: auto;
   padding: 8px 10px;
   border-radius: 4px;
-  background: color-mix(in srgb, CanvasText 6%, Canvas);
+  background: color-mix(in srgb, var(--ink) 6%, var(--surface));
 }
 .md pre code { background: none; padding: 0; }
 
 .md blockquote {
   margin: 0 0 8px;
   padding-left: 10px;
-  border-left: 2px solid color-mix(in srgb, CanvasText 25%, Canvas);
-  color: color-mix(in srgb, CanvasText 75%, Canvas);
+  border-left: 2px solid color-mix(in srgb, var(--ink) 25%, var(--surface));
+  color: color-mix(in srgb, var(--ink) 75%, var(--surface));
 }
 
 /* The reading measure belongs to the prose, not to the block that contains

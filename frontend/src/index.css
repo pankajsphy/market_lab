@@ -1,7 +1,6 @@
-:root {
-  color-scheme: light dark;
-  font: 14px/1.4 system-ui, "Segoe UI", Roboto, sans-serif;
-}
+/* Resets only. Colours, the font and `color-scheme` live in
+   styles/tokens.css, which keys them off the theme choice -- setting them
+   here as well would leave two sources fighting over the same properties. */
 
 * {
   box-sizing: border-box;
@@ -15,13 +14,6 @@ body,
 }
 
 body {
-  background: #fff;
-  color: #1a1a1a;
-}
-
-@media (prefers-color-scheme: dark) {
-  body {
-    background: #14161a;
-    color: #e5e5e5;
-  }
+  font-size: 14px;
+  line-height: 1.4;
 }

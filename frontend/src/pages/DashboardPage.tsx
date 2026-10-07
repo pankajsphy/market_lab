@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import CardSettingsBar from "../components/CardSettingsBar";
 import ChartCard from "../components/ChartCard";
 import ClaudeChat from "../components/ClaudeChat";
@@ -192,38 +192,50 @@ export default function DashboardPage() {
 
   return (
     <div className="dashboard">
-      <div className="tab-strip">
+      {/* Each tab is its own URL, so each is a real link: reachable by Tab,
+          opened by Enter, and announced as the current page. It used to be a
+          clickable <div> with the delete button nested inside it -- neither
+          keyboard-reachable nor valid as an interactive element. Rename is
+          double-click or F2; delete is a sibling button, not a child. */}
+      <nav className="tab-strip" aria-label="Dashboard tabs">
         {tabs.map((tab) => (
-          <div
-            key={tab.id}
-            className={tab.id === tabId ? "dash-tab active" : "dash-tab"}
-            onClick={() => navigate(`/dashboard/${tab.id}`)}
-            onDoubleClick={() => setRenaming(tab.id)}
-          >
+          <div key={tab.id} className={tab.id === tabId ? "dash-tab active" : "dash-tab"}>
             {renaming === tab.id ? (
               <input
                 autoFocus
+                aria-label="Tab name"
                 defaultValue={tab.name}
                 onBlur={(event) => renameTab(tab.id, event.target.value.trim() || tab.name)}
                 onKeyDown={(event) => {
                   if (event.key === "Enter") event.currentTarget.blur();
                   if (event.key === "Escape") setRenaming(null);
                 }}
-                onClick={(event) => event.stopPropagation()}
               />
             ) : (
               <>
-                <span>{tab.name}</span>
-                <span className="dash-tab-symbol">{tab.symbol}</span>
+                <Link
+                  to={`/dashboard/${tab.id}`}
+                  className="dash-tab-link"
+                  aria-current={tab.id === tabId ? "page" : undefined}
+                  title="Double-click or press F2 to rename"
+                  onDoubleClick={() => setRenaming(tab.id)}
+                  onKeyDown={(event) => {
+                    if (event.key === "F2") {
+                      event.preventDefault();
+                      setRenaming(tab.id);
+                    }
+                  }}
+                >
+                  <span>{tab.name}</span>
+                  <span className="dash-tab-symbol">{tab.symbol}</span>
+                </Link>
                 {tabs.length > 1 && (
                   <button
                     type="button"
                     className="dash-tab-close"
+                    aria-label={`Delete tab ${tab.name}`}
                     title="Delete tab"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      removeTab(tab.id);
-                    }}
+                    onClick={() => removeTab(tab.id)}
                   >
                     ✕
                   </button>
@@ -232,8 +244,8 @@ export default function DashboardPage() {
             )}
           </div>
         ))}
-        <button type="button" className="dash-tab-add" onClick={addTab} title="New tab">+</button>
-      </div>
+        <button type="button" className="dash-tab-add" onClick={addTab} aria-label="New tab" title="New tab">+</button>
+      </nav>
 
       {error && <p className="error">{error}</p>}
 
