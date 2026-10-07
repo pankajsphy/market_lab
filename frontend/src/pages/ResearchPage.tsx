@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
 import ClaudeChat from "../components/ClaudeChat";
 import ResearchNotes from "../components/ResearchNotes";
@@ -20,7 +21,10 @@ import { useWideViewport } from "../useWideViewport";
 // The ticker is picked once, at the top, and every panel below follows it.
 
 export default function ResearchPage() {
-  const [ticker, setTicker] = useState("");
+  // `?symbol=` opens the page on a ticker -- how a task's run links to the
+  // brief it wrote. The field stays free to change after that.
+  const [params] = useSearchParams();
+  const [ticker, setTicker] = useState(params.get("symbol") ?? "");
   const [notesKey, setNotesKey] = useState(0);
   const choices = useResearchTickers();
   const wide = useWideViewport();
