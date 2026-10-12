@@ -49,3 +49,20 @@ def _no_task_scheduler(monkeypatch):
     inside a test run.
     """
     monkeypatch.setenv("MARKET_LAB_SCHEDULER", "0")
+
+
+@pytest.fixture(autouse=True)
+def _no_bar_downloads(monkeypatch):
+    """Stop-risk readings download daily bars and earnings dates from yfinance.
+
+    A brief or route test that reaches them would quietly go to the network
+    (and pass or fail with the connection). Tests that want a reading patch
+    these themselves, which overrides this.
+    """
+    import market_lab.probabilities.stop_risk as sr
+
+    def refuse(*args, **kwargs):
+        raise RuntimeError("a test reached the network for daily bars -- patch stop_risk.daily_bars")
+
+    monkeypatch.setattr(sr, "daily_bars", refuse)
+    monkeypatch.setattr(sr, "earnings_reports", lambda *a, **k: __import__("pandas").DataFrame(columns=["when"]))

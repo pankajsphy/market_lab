@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import SortableHeader from "../components/SortableHeader";
+import SqueezeScreen from "../components/SqueezeScreen";
 import {
   createCard, fetchScreenerJob, fetchScreenerRun, fetchScreenerRuns, fetchTabs, startScreenerRun,
 } from "../api";
@@ -54,7 +55,30 @@ function fmtCap(value: number | null): string {
 // A scan takes minutes, so it runs as a background job on the backend and
 // this page polls for the result; `scripts/run_screener.py` still writes the
 // same table the same way, for cron or a terminal.
+// Two screens on one page: the setup scan (minutes, over the whole universe)
+// and squeeze scores (seconds, from moomoo's short-interest rank). `?view=`
+// keeps the choice in the URL so either can be linked to.
 export default function ScreenerPage() {
+  const [params, setParams] = useSearchParams();
+  const view = params.get("view") === "squeeze" ? "squeeze" : "setups";
+  return (
+    <>
+      <div className="screener-views">
+        <div className="segmented" role="radiogroup" aria-label="Screen">
+          {([["setups", "Setup scan"], ["squeeze", "Squeeze scores"]] as const).map(([v, l]) => (
+            <button key={v} type="button" role="radio" aria-checked={view === v} className={view === v ? "on" : ""}
+                    onClick={() => setParams(v === "setups" ? {} : { view: v })}>
+              {l}
+            </button>
+          ))}
+        </div>
+      </div>
+      {view === "squeeze" ? <SqueezeScreen /> : <SetupScreener />}
+    </>
+  );
+}
+
+function SetupScreener() {
   useDocumentTitle("Screener");
   const navigate = useNavigate();
   const [runDates, setRunDates] = useState<string[]>([]);

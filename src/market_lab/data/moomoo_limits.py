@@ -9,6 +9,8 @@ gateway's own refusal text rather than from documentation:
 - "Maximum 10 times per 30 seconds" for watchlist calls. `moomoo_extras` has
   paced itself against that since it was written; the rolling-window logic is
   lifted here verbatim so every other endpoint can use it too.
+- "Maximum 30 times per 30 seconds" for short interest and daily short
+  volume, measured 2026-10-12.
 - "Maximum 60 times per 30 seconds" for historical candlesticks. Found the
   hard way: the Options page rendered three option rows by asking
   `list_holdings` for live closes on all fourteen open tickers, tripped this,
@@ -50,9 +52,21 @@ _DEFAULT_BUDGET = (9, 30.0)
 # ours do not start together.
 KLINE_BUDGET = (55, 30.0)
 
+# Measured 2026-10-12, both `get_short_interest` and `get_daily_short_volume`:
+# 30 calls went through in ~7 s and the 31st was refused with "Maximum 30
+# times per 30 seconds". Held two below for the same window-alignment reason.
+SHORT_BUDGET = (28, 30.0)
+
+# Measured 2026-10-12: `get_short_selling_rank` refused the 61st call in 15 s,
+# "Maximum 60 times per 30 seconds". (`get_stock_basicinfo` answered 70 calls
+# in 0.1 s with no refusal -- OpenD serves it locally -- so it is unbudgeted.)
+SHORT_RANK_BUDGET = (55, 30.0)
+
 _BUDGETS: dict[str, tuple[int, float]] = {
     "watchlist": WATCHLIST_BUDGET,
     "kline": KLINE_BUDGET,
+    "short": SHORT_BUDGET,
+    "short_rank": SHORT_RANK_BUDGET,
 }
 
 

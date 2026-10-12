@@ -3,6 +3,7 @@ import AppShell from "./components/shell/AppShell";
 import { ToastProvider } from "./components/ui/controls";
 import AnalysisPage from "./pages/AnalysisPage";
 import ResearchPage from "./pages/ResearchPage";
+import StopRiskPage from "./pages/StopRiskPage";
 import OptionsPage from "./pages/OptionsPage";
 import OptionsSimPage from "./pages/OptionsSimPage";
 import DashboardPage from "./pages/DashboardPage";
@@ -42,6 +43,7 @@ export default function App() {
                   {/* Linked from the Options page rather than a nav item. */}
                   <Route path="/options/sim" element={<OptionsSimPage />} />
                   <Route path="/research" element={<ResearchPage />} />
+                  <Route path="/research/stop-risk" element={<StopRiskPage />} />
                   <Route path="/analysis" element={<AnalysisPage />} />
                   <Route path="/tasks" element={<TasksPage />} />
                   <Route path="/tasks/new" element={<TaskBuilderPage />} />

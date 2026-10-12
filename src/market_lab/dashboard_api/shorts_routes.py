@@ -126,6 +126,13 @@ def _us_short_interest(symbol: str) -> dict:
     if trend is None:
         return {"symbol": symbol, "covered": True, "reported": False, "source": "moomoo",
                 "detail": "nothing reported for this symbol -- not the same as none held short"}
+    try:
+        from market_lab.probabilities.squeeze import live_reading
+
+        trend["squeeze"] = live_reading(moomoo_routes._quote(), symbol, trend.get("percent"),
+                                        trend.get("days_to_cover"))
+    except Exception:
+        logger.exception("squeeze reading failed for %s", symbol)
     return {"symbol": symbol, "covered": True, "reported": True, "source": "moomoo", **trend}
 
 
@@ -149,3 +156,47 @@ def refresh(days: int = Query(_DEFAULT_REFRESH_DAYS, ge=1, le=_MAX_REFRESH_DAYS)
     except Exception as exc:
         logger.exception("ASIC refresh failed")
         raise HTTPException(status_code=502, detail=f"refresh failed: {exc}") from exc
+
+
+@router.get("/stop-risk")
+def stop_risk(symbol: str = Query(...), stop: float = Query(1.20, gt=1.0, le=3.0),
+              sessions: int = Query(5, ge=1, le=60), borrow_bps: float = Query(0.0, ge=0, le=500),
+              refresh: bool = False) -> dict:
+    """How likely a short's stop is to be hit, three ways, with the verdict on which to trust.
+
+    Served from the readings cache (the daily task fills it for the screened
+    names); a miss computes -- a few seconds -- and is cached for the session.
+    Works for any market with daily bars; the market-implied answers need IV
+    and so only appear for US names with options.
+    """
+    from market_lab.probabilities.stop_risk import reading
+
+    symbol = symbol.strip().upper()
+    ctx = None
+    try:
+        from . import moomoo_routes
+
+        ctx = moomoo_routes._quote()
+    except Exception:
+        pass
+    try:
+        return reading(symbol, stop=round(stop, 4), sessions=sessions, borrow_bps=borrow_bps, refresh=refresh, ctx=ctx)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("stop risk failed for %s", symbol)
+        raise HTTPException(status_code=502, detail=f"stop risk failed: {exc}") from exc
+
+
+@router.get("/stop-risk/cached")
+def stop_risk_cached(symbols: str = Query(..., description="comma-separated"), stop: float = 1.20,
+                     sessions: int = 5, borrow_bps: float = 0.0) -> dict:
+    """Whatever readings are cached for these names -- never computes. For tables."""
+    from market_lab.probabilities.stop_risk import StopRiskStore
+
+    names = [s.strip().upper() for s in symbols.split(",") if s.strip()][:500]
+    found = StopRiskStore().latest_readings(names, round(stop, 4), sessions, borrow_bps)
+    return {s: {"as_of": r["as_of"], "history": (r["history"]["all"] or {}).get("rate"),
+                "history_regime": (r["history"]["regime"] or {}).get("rate"),
+                "model": r["model"]["real"]["touch"], "regime": r["regime"]["today"]}
+            for s, r in found.items()}

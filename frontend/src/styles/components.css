@@ -776,3 +776,17 @@ a.cell-main:hover { color: var(--primary); }
 @media (max-width: 680px) { .hide-narrow { display: none; } }
 .brief-saved.stale { color: var(--st-warn-fg); }
 .vol-readings { margin: 8px 0 4px; padding-left: 18px; font-size: 12.5px; line-height: 1.7; }
+.squeeze { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line-soft); }
+.squeeze-conditions, .squeeze-rates { margin: 4px 0 6px; padding-left: 18px; font-size: 12px; line-height: 1.7; }
+.squeeze-conditions { list-style: none; padding-left: 2px; color: var(--muted); }
+.squeeze-conditions li.met { color: var(--ink); }
+.screener-views { padding: 14px 20px 0; }
+.squeeze-screen { padding: 14px 20px 30px; display: flex; flex-direction: column; gap: 8px; }
+.squeeze-screen-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.squeeze-screen-bar label { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; }
+.squeeze-screen-bar input { width: 70px; }
+.squeeze-screen .hint { max-width: 100ch; }
+.squeeze-table td .cell-sub { display: block; font-size: 11px; color: var(--muted); }
+.stop-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; font-size: 12.5px; }
+.stop-controls label { display: inline-flex; align-items: center; gap: 6px; }
+.stop-controls input { width: 64px; }

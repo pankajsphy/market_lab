@@ -572,6 +572,8 @@ export interface ShortInterest {
    *  or average the two. */
   daily_short_percent?: number;
   daily_short_date?: string;
+  /** moomoo only. The circulated squeeze score, with what it has been worth. */
+  squeeze?: SqueezeReading;
   /** Percentage points, signed so that positive means shorts adding. */
   change_1w?: number | null;
   change_1m?: number | null;
@@ -1045,4 +1047,133 @@ export interface VolHistory {
   note?: string | null;
   summary?: VolHistorySummary;
   series?: VolHistoryPoint[];
+}
+
+
+/** A band's measured rate -- a row of `squeeze_stats`. */
+export interface SqueezeBand {
+  band: string;
+  n: number;
+  hits: number;
+  rate: number;
+  lb: number | null;
+  base_rate: number;
+  tickers: number;
+  thin: number;
+}
+
+/** The squeeze score is a score; the only rates here are measured ones. */
+export interface SqueezeReading {
+  score: number | null;
+  score_band: string | null;
+  conditions: { name: string; met: boolean; value: number | boolean | null; display: string | null }[];
+  conditions_met: number;
+  realised_vol: number | null;
+  vol_band: string | null;
+  measured: {
+    run_date: string | null;
+    definition: string;
+    base: SqueezeBand | null;
+    score_band: SqueezeBand | null;
+    conditions_met: SqueezeBand | null;
+    vol_band: SqueezeBand | null;
+    score_within_vol: SqueezeBand | null;
+  } | null;
+}
+
+/** One row of the squeeze screen -- `/api/screener/squeeze`. */
+export interface SqueezeScreenRow {
+  position: number;
+  symbol: string;
+  name: string | null;
+  price: number | null;
+  short_percent: number | null;
+  days_to_cover: number | null;
+  score: number | null;
+  change_5d: number | null;
+  report_date: string | null;
+}
+
+export interface SqueezeScreen {
+  source: "market" | "watchlist";
+  screened_at: string | null;
+  rows: SqueezeScreenRow[];
+  /** Names at the 100 cap across the whole screen, not just the rows shown. */
+  capped: number;
+  measured: {
+    run_date: string | null;
+    bands: { dimension: string; band: string; n: number; hits: number; rate: number; lb: number | null;
+             base_rate: number; tickers: number; thin: number }[];
+  } | null;
+}
+
+export interface SqueezeJob {
+  status: "idle" | "running" | "done" | "failed";
+  source?: string;
+  rows?: number;
+  elapsed?: number;
+  error?: string;
+}
+
+// ---------------------------------------------------------------- stop risk
+
+export interface StopRiskRate { rate: number; n: number; hits: number; lb: number | null; from: string; to: string }
+
+export interface StopRiskPnl { p5: number; p25: number; p50: number; p75: number; p95: number; mean: number; cvar5: number }
+
+export interface StopRiskStrategy {
+  label: string;
+  touch: number | null;
+  time_to_stop: { median: number; p25: number; p75: number } | null;
+  gap_fills: number | null;
+  max_adverse: { median: number; p95: number };
+  pnl: StopRiskPnl;
+  histogram: number[];
+  histogram_edges: number[];
+}
+
+export interface StopRiskOutcome {
+  short_stop: StopRiskStrategy;
+  stop_and_reverse: StopRiskStrategy;
+  no_stop: StopRiskStrategy;
+  touch: number;
+  fan: Record<string, number[]>;
+  high_fan: Record<string, number[]>;
+}
+
+export interface StopRiskMethodScore {
+  method: string; n: number; brier: number; skill: number | null; mean_predicted: number; observed: number;
+  delta: number | null; delta_lo: number | null; delta_hi: number | null; beats_history: boolean;
+}
+
+export interface StopRiskReading {
+  symbol: string;
+  as_of: string;
+  close: number;
+  stop: number;
+  sessions: number;
+  borrow_bps: number;
+  cached: boolean;
+  _computed_at?: string;
+  regime: {
+    today: string; names: string[]; counts: number[][]; probabilities: number[][]; prior: number[][] | null;
+    band: string | null; realised_vol: number;
+  };
+  history: { all: StopRiskRate | null; regime: StopRiskRate | null };
+  closed_form: { iv: number | null; at_iv: number | null; at_realised: number | null };
+  model: {
+    variant: string; flags: Record<string, boolean>; paths: number;
+    real: StopRiskOutcome; implied: StopRiskOutcome | null;
+    notes: string[]; earnings_step: number | null; next_report: string | null; earnings_pool: number;
+  };
+  verdict: {
+    run_date: string; scope: string; best_method: string; best_skill: number | null; best_beats_history: boolean;
+    chosen_variant: string;
+    methods: StopRiskMethodScore[]; best_in_regime: string | null;
+    reliability: Record<string, { bin: string; n: number; predicted: number; observed: number }[]>;
+  } | null;
+}
+
+export interface StopRiskCached {
+  as_of: string; history: number | null; history_regime: number | null; model: number; regime: string;
 }

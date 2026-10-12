@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { fetchShortInterest, refreshShortInterest } from "../api";
-import type { ShortInterest as ShortInterestData } from "../types";
+import { Link } from "react-router-dom";
+import { fetchShortInterest, fetchStopRiskCached, refreshShortInterest } from "../api";
+import type { ShortInterest as ShortInterestData, SqueezeBand, SqueezeReading, StopRiskCached } from "../types";
 
 interface Props {
   symbol: string | null;
@@ -179,7 +180,100 @@ export default function ShortInterest({ symbol }: Props) {
               of the float.
             </p>
           )}
+
+          {data.squeeze && <Squeeze r={data.squeeze} />}
         </>
+      )}
+      <StopRiskSummary symbol={symbol} />
+    </div>
+  );
+}
+
+const pct = (v: number) => `${(v * 100).toFixed(0)}%`;
+
+function bandLine(label: string, b: SqueezeBand | null) {
+  if (!b) return null;
+  return (
+    <li>
+      {label}: <strong>{pct(b.rate)}</strong> of {b.n} reports
+      {b.lb !== null && <> (lower bound {pct(b.lb)})</>}
+      {b.thin ? " — too few to read as a rate" : ""}
+    </li>
+  );
+}
+
+// The squeeze score as circulated -- short-interest points plus days-to-cover
+// points -- shown as what it is: a score. The only percentages here are
+// measured: how often a squeeze-sized run-up followed reports in the same
+// band, beside the base rate and the same band among names as volatile.
+// Volatility is the comparison that matters; a +20% month is routine for a
+// volatile small cap whether anyone is short or not.
+function Squeeze({ r }: { r: SqueezeReading }) {
+  if (r.score === null) return null;
+  const m = r.measured;
+  const judged = m?.score_within_vol ?? m?.score_band ?? null;
+  const reference = m?.score_within_vol && m?.vol_band ? m.vol_band : m?.base ?? null;
+  const beats = judged?.lb != null && reference ? judged.lb > reference.rate : null;
+  return (
+    <div className="squeeze">
+      <p className="hint">
+        <strong>Squeeze score {r.score.toFixed(0)}/100</strong> — short-interest and days-to-cover
+        points. A score, not a probability. Conditions met {r.conditions_met} of 4:
+      </p>
+      <ul className="squeeze-conditions">
+        {r.conditions.map((c) => (
+          <li key={c.name} className={c.met ? "met" : ""}>
+            <span aria-hidden="true">{c.met ? "✓" : "○"}</span> {c.name}
+            {c.display && <span className="hint"> ({c.display})</span>}
+          </li>
+        ))}
+      </ul>
+      {!m || !m.base ? (
+        <p className="hint">What this score has been worth is not measured yet.</p>
+      ) : (
+        <>
+          <p className="hint">Measured {m.run_date}: a {m.definition} followed —</p>
+          <ul className="squeeze-rates">
+            {bandLine("every report", m.base)}
+            {bandLine(`score ${r.score_band}`, m.score_band)}
+            {r.vol_band && bandLine(`all names at ${r.vol_band}`, m.vol_band)}
+            {r.vol_band && bandLine(`score ${r.score_band} at ${r.vol_band}`, m.score_within_vol)}
+          </ul>
+          {beats !== null && (
+            <p className={`hint ${beats ? "gain-positive" : ""}`}>
+              {beats
+                ? "That beats the comparable base rate beyond its own noise."
+                : "That does not beat the comparable base rate beyond its own noise — the score describes positioning; it has not predicted squeezes."}
+            </p>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+// The stop-risk answer in two lines, from the cache only -- the daily task
+// fills it, and the full page computes on demand. Nothing here waits on a
+// simulation.
+function StopRiskSummary({ symbol }: { symbol: string }) {
+  const [r, setR] = useState<StopRiskCached | null | undefined>(undefined);
+  useEffect(() => {
+    setR(undefined);
+    fetchStopRiskCached([symbol]).then((m) => setR(m[symbol] ?? null)).catch(() => setR(null));
+  }, [symbol]);
+  if (r === undefined) return null;
+  const href = `/research/stop-risk?symbol=${encodeURIComponent(symbol)}`;
+  const p = (v: number | null) => (v === null ? "—" : `${(v * 100).toFixed(1)}%`);
+  return (
+    <div className="squeeze">
+      {r ? (
+        <p className="hint">
+          <strong>Stop risk</strong>, +20% within 5 sessions ({r.regime} regime, {r.as_of}): history {p(r.history)}
+          {r.history_regime !== null && <> · in this regime {p(r.history_regime)}</>} · model {p(r.model)}.{" "}
+          <Link to={href}>Full analysis →</Link>
+        </p>
+      ) : (
+        <p className="hint"><strong>Stop risk</strong> for a short here is not computed yet. <Link to={href}>Compute it →</Link></p>
       )}
     </div>
   );

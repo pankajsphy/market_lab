@@ -44,3 +44,6 @@ logs/
 
 # The task scheduler's single-leader lock, next to tasks.db.
 *.db.lock
+
+# notebooks/README.md: scratch notebooks may hold real positions -- never tracked.
+notebooks/scratch/
