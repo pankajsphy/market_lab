@@ -194,6 +194,68 @@ def test_catalogue_exposes_schemas():
     from market_lab.tasks.service import kinds_catalogue
 
     cat = {k["name"]: k for k in kinds_catalogue()}
-    assert set(cat) == {"refresh_option_marks", "option_vol_history", "probability_sweep", "watchlist_briefs", "level_watch"}
+    assert set(cat) == {"refresh_option_marks", "option_vol_history", "squeeze_daily", "squeeze_weekly", "probability_sweep",
+                         "watchlist_briefs", "level_watch"}
     assert "rule" in cat["level_watch"]["params_schema"]["properties"]
     assert cat["level_watch"]["raises_alerts"] and not cat["probability_sweep"]["raises_alerts"]
+
+
+# ------------------------------------------------------- squeeze & stop risk
+
+
+def test_squeeze_weekly_dry_run_measures_one_name_and_leaves_no_rows(monkeypatch, tmp_path):
+    import market_lab.probabilities.squeeze as sq
+    import market_lab.probabilities.stop_risk as sr
+
+    sq_store, sr_store = sq.SqueezeStore(tmp_path / "p.db"), sr.StopRiskStore(tmp_path / "p.db")
+    monkeypatch.setattr(sq, "SqueezeStore", lambda *a, **k: sq_store)
+    monkeypatch.setattr(sr, "StopRiskStore", lambda *a, **k: sr_store)
+    monkeypatch.setattr(sq, "load_universe", lambda *a, **k: ["AAA", "BBB"])
+    seen = {}
+
+    def fake_measure(symbols, *, run_date=None, **kw):
+        seen["measure"] = (symbols, run_date)
+        sq_store.save_stats(run_date, [])
+        return {"observations": 10, "names": 1, "failures": []}
+
+    def fake_calibrate(symbols, *, run_date=None, **kw):
+        seen["calibrate"] = (symbols, run_date)
+        sr_store.save_pool_counts(run_date, {"all": [[1, 0, 0], [0, 1, 0], [0, 0, 1]]})
+        return {"predictions": 5, "best": "hist_regime", "failures": []}
+
+    monkeypatch.setattr(sq, "run_measurement", fake_measure)
+    monkeypatch.setattr(sr, "run_calibration", fake_calibrate)
+    from market_lab.tasks.kinds import SqueezeWeeklyParams
+
+    out = kinds.SQUEEZE_WEEKLY.run(SqueezeWeeklyParams(), ctx(mode="dry_run"))
+    assert out.status == "succeeded" and "hist_regime" in out.summary
+    assert seen["measure"][0] == ["AAA"] and seen["measure"][1].startswith("dry-run-")
+    assert sr_store.latest_pool_counts() == {}                      # the throwaway run was deleted
+
+
+def test_squeeze_daily_screens_then_reads(monkeypatch, tmp_path):
+    import moomoo
+
+    import market_lab.probabilities.squeeze as sq
+    import market_lab.probabilities.stop_risk as sr
+    import market_lab.watchlist as wl
+
+    class Q:
+        def __init__(self, *a, **k): ...
+        def close(self): ...
+
+    store = sq.SqueezeStore(tmp_path / "p.db")
+    monkeypatch.setattr(moomoo, "OpenQuoteContext", Q)
+    monkeypatch.setattr(sq, "SqueezeStore", lambda *a, **k: store)
+    monkeypatch.setattr(sq, "screen_market", lambda q, k: [{"symbol": "WOLF", "score": 100.0, "short_percent": 50.0,
+                                                            "days_to_cover": 11.0}])
+    monkeypatch.setattr(sq, "screen_symbols", lambda q, syms: [])
+    monkeypatch.setattr(wl, "load_watchlist", lambda: [])
+    monkeypatch.setattr(kinds, "held_tickers", lambda: ["ZIP.AX"])
+    read = []
+    monkeypatch.setattr(sr, "reading", lambda t, **kw: read.append((t, kw["stop"], kw["sessions"])))
+    from market_lab.tasks.kinds import SqueezeDailyParams
+
+    out = kinds.SQUEEZE_DAILY.run(SqueezeDailyParams(market_top=5), ctx())
+    assert out.status == "succeeded" and read == [("ZIP.AX", 1.2, 5), ("WOLF", 1.2, 5)]
+    assert list(store.latest_screen("market")["symbol"]) == ["WOLF"]

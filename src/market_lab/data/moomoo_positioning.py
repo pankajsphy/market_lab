@@ -96,6 +96,86 @@ def daily_short_volume(ctx, code: str, *, num: int = 40) -> pd.DataFrame:
     return numeric(as_frame(frames[which]), _SHORT_VOLUME_NUMERIC)
 
 
+# ------------------------------------------------------------- full history
+# Both short feeds page backwards, newest first, with the next page's key in
+# the frame's `attrs["next_key"]` ("-1" at the end). Depth, measured on GME
+# 2026-10-12: short interest 170 reports back to 2019-09-13; daily short
+# volume at least 1,500 sessions back to 2020-10.
+_MAX_PAGES = 60
+
+
+def _paged_history(ctx, method: str, code: str, numeric_cols, *, newer_than: int | None) -> pd.DataFrame:
+    """Every row newer than `newer_than` (a unix timestamp), oldest first.
+
+    Paced by the measured short-endpoint budget, and one refusal is retried
+    after a full window rather than failing a long backfill on its last page.
+    """
+    from market_lab.data.moomoo_limits import is_rate_limited, limiter
+
+    pace = limiter("short")
+    which = _HK if code.upper().startswith("HK.") else _US
+    frames, key = [], None
+    for _ in range(_MAX_PAGES):
+        for attempt in range(2):
+            pace.acquire()
+            ret, *out = getattr(ctx, method)(code, next_key=key, num=50)
+            if ret == RET_OK or attempt or not is_rate_limited(out[0]):
+                break
+            pace.forget()
+            import time
+            time.sleep(31)
+        _require(ret, out, f"{method}({code!r})")
+        page = out[which]
+        if page is None or page.empty:
+            break
+        frames.append(page)
+        key = page.attrs.get("next_key")
+        oldest = pd.to_numeric(page["timestamp"], errors="coerce").min()
+        if not key or key == "-1" or (newer_than is not None and oldest <= newer_than):
+            break
+    if not frames:
+        return pd.DataFrame()
+    frame = numeric(pd.concat(frames, ignore_index=True), numeric_cols)
+    frame["timestamp"] = pd.to_numeric(frame["timestamp"], errors="coerce")
+    if newer_than is not None:
+        frame = frame[frame["timestamp"] > newer_than]
+    return frame.drop_duplicates("timestamp").sort_values("timestamp").reset_index(drop=True)
+
+
+def recent_short_volume(ctx, code: str, sessions: int) -> pd.DataFrame:
+    """The newest `sessions` of daily short volume, oldest first (a page is 50)."""
+    from market_lab.data.moomoo_limits import limiter
+
+    which = _HK if code.upper().startswith("HK.") else _US
+    frames, key = [], None
+    while sum(len(f) for f in frames) < sessions:
+        limiter("short").acquire()
+        ret, *out = ctx.get_daily_short_volume(code, next_key=key, num=50)
+        _require(ret, out, f"get_daily_short_volume({code!r})")
+        page = out[which]
+        if page is None or page.empty:
+            break
+        frames.append(page)
+        key = page.attrs.get("next_key")
+        if not key or key == "-1":
+            break
+    if not frames:
+        return pd.DataFrame()
+    frame = numeric(pd.concat(frames, ignore_index=True), _SHORT_VOLUME_NUMERIC)
+    frame["timestamp"] = pd.to_numeric(frame["timestamp"], errors="coerce")
+    return frame.drop_duplicates("timestamp").sort_values("timestamp").tail(sessions).reset_index(drop=True)
+
+
+def short_interest_history(ctx, code: str, *, newer_than: int | None = None) -> pd.DataFrame:
+    """Every settlement-date report, oldest first (see `short_interest`)."""
+    return _paged_history(ctx, "get_short_interest", code, _SHORT_INTEREST_NUMERIC, newer_than=newer_than)
+
+
+def short_volume_history(ctx, code: str, *, newer_than: int | None = None) -> pd.DataFrame:
+    """Every session's exchange-reported short share of volume, oldest first."""
+    return _paged_history(ctx, "get_daily_short_volume", code, _SHORT_VOLUME_NUMERIC, newer_than=newer_than)
+
+
 def capital_flow(ctx, code: str, *, period: str = "intraday",
                  start: str | None = None, end: str | None = None) -> pd.DataFrame:
     """Money in and out for one symbol, split by order size.

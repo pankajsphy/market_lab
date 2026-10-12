@@ -1375,7 +1375,10 @@ def _shorts(symbol: str) -> list[str]:
     from market_lab.data.router import run_with_timeout
 
     if not is_asx(symbol):
-        return _us_shorts(symbol)
+        lines = _us_shorts(symbol)
+        # Only beside short data: where no feed reaches, this block stays
+        # silent, and a stop-risk paragraph alone would break that.
+        return lines + _stop_risk_block(symbol) if lines else lines
 
     try:
         trend = run_with_timeout(
@@ -1417,7 +1420,56 @@ def _shorts(symbol: str) -> list[str]:
             f"  sits at the {trend.percentile:.0f}th percentile of its own"
             f" last {trend.observations} readings"
         )
+    return out + _stop_risk_block(symbol)
+
+
+def describe_stop_risk(r: dict) -> list[str]:
+    """A short's stop risk in words: every method's answer, which one validation
+    trusts, and what the stop and the stop-and-reverse did. Pure."""
+    def p(v, d=1):
+        return "unknown" if v is None else f"{v * 100:.{d}f}%"
+
+    stop, n = r["stop"] - 1, r["sessions"]
+    hist, cf, model = r["history"], r["closed_form"], r["model"]
+    parts = [f"history {p((hist['all'] or {}).get('rate'))} (n={(hist['all'] or {}).get('n', 0)})"]
+    if hist.get("regime"):
+        parts.append(f"from {r['regime']['today']} days {p(hist['regime']['rate'])} (n={hist['regime']['n']})")
+    if cf.get("at_iv") is not None:
+        parts.append(f"closed form at IV {p(cf['iv'], 0)} {p(cf['at_iv'], 2)}")
+    parts.append(f"regime simulation {p(model['real']['touch'])}")
+    if model.get("implied"):
+        parts.append(f"market-implied simulation {p(model['implied']['touch'])}")
+    out = [f"  stop risk (as of {r['as_of']}): a +{stop:.0%} stop on a short within {n} sessions -- " + "; ".join(parts)]
+    v = r.get("verdict")
+    if v:
+        noise = ("and better than the stock's own history beyond the noise between tickers"
+                 if v.get("best_beats_history") else
+                 "but its edge over the stock's own history is within noise -- say so")
+        out.append(f"  walk-forward validation ({v['run_date']}) found {v['best_method']} best calibrated"
+                   + (f" (skill {v['best_skill']:+.1%} over the base rate)" if v.get("best_skill") is not None else "")
+                   + f", {noise}")
+    else:
+        out.append("  no walk-forward validation yet -- present these as unvalidated")
+    sr = model["real"]["stop_and_reverse"]["pnl"]
+    ns = model["real"]["no_stop"]["pnl"]
+    out.append(f"  on the model's paths: stop-and-reverse P&L 5th/50th/95th pct {sr['p5']:+.1%} / {sr['p50']:+.1%} /"
+               f" {sr['p95']:+.1%}; holding the short with no stop, worst-5% average {ns['cvar5']:+.1%}")
+    if model.get("earnings_step"):
+        out.append(f"  earnings react on session {model['earnings_step']} of the window -- the simulation draws that day"
+                   f" from {model['earnings_pool']} past reactions")
     return out
+
+
+def _stop_risk_block(symbol: str) -> list[str]:
+    from market_lab.data.router import run_with_timeout
+    from market_lab.probabilities.stop_risk import reading
+
+    try:
+        r = run_with_timeout(lambda: reading(symbol), timeout_seconds=25)
+    except Exception as exc:
+        logger.warning("stop risk failed for %s: %s", symbol, exc)
+        return []
+    return describe_stop_risk(r)
 
 
 def _cloud(symbol: str) -> list[str]:
@@ -1733,6 +1785,59 @@ def _us_shorts(symbol: str) -> list[str]:
             f" short on {trend['daily_short_date']} -- a share of that day's"
             " trading, not of the float; do not compare it with the level above"
         )
+    try:
+        from market_lab.probabilities.squeeze import live_reading
+
+        squeeze = run_with_timeout(
+            lambda: live_reading(moomoo_routes._quote(), symbol, trend.get("percent"), trend.get("days_to_cover")),
+            timeout_seconds=_SHORTS_BUDGET_SECONDS,
+        )
+        out.extend(describe_squeeze(squeeze))
+    except Exception as exc:
+        logger.warning("squeeze reading failed for %s: %s", symbol, exc)
+    return out
+
+
+def describe_squeeze(r: dict) -> list[str]:
+    """The squeeze score with what it has actually been worth. Pure.
+
+    Never a probability of its own: the score is the circulated SI+DTC
+    formula, and the only rates quoted are measured ones for the band it
+    falls in, beside the base rate and the same band among names about as
+    volatile -- the comparison that separates short interest from plain
+    jumpiness.
+    """
+    if r.get("score") is None:
+        return []
+    met = [c["name"].lower() for c in r["conditions"] if c["met"]]
+    out = [f"  squeeze score {r['score']:.0f}/100 (short-interest + days-to-cover points; a score, not a"
+           f" probability); conditions met {r['conditions_met']} of 4"
+           + (f": {', '.join(met)}" if met else "")]
+    m = r.get("measured")
+    if not m or not m.get("base"):
+        out.append("  what that score has been worth is not measured yet -- quote no odds for it")
+        return out
+
+    def rate(row):
+        return (f"{row['rate']:.0%} (n={int(row['n'])}, lower bound {row['lb']:.0%})"
+                if row and row.get("lb") is not None else None)
+
+    base, band, within = m["base"], m.get("score_band"), m.get("score_within_vol")
+    line = (f"  measured {m['run_date']} on {int(base['n'])} reports across {int(base['tickers'])} names:"
+            f" a {m['definition']} followed {base['rate']:.0%} of all reports")
+    if band:
+        line += f"; {rate(band)} in this score band"
+    if within:
+        line += f"; {rate(within)} among names as volatile ({r['vol_band']})"
+    out.append(line)
+    judged = within or band
+    if judged and judged.get("lb") is not None:
+        compare = within and m.get("vol_band")
+        reference = m["vol_band"]["rate"] if compare else base["rate"]
+        verdict = ("beats" if judged["lb"] > reference else "does not beat")
+        out.append(f"  that {verdict} the {'same-volatility ' if compare else ''}base rate of {reference:.0%}"
+                   " beyond its own noise" + ("" if verdict == "beats" else
+                   " -- treat the score as describing positioning, not predicting a squeeze"))
     return out
 
 

@@ -354,6 +354,137 @@ VOL_HISTORY = Kind(
                   "repeating it only re-reads the last ten days."),
 )
 
+# --------------------------------------------------- squeeze & stop risk
+
+
+class SqueezeWeeklyParams(BaseModel):
+    symbols: list[str] | None = Field(None, description="Empty for the measurement universe in config/squeeze_universe.csv.")
+    short_volume: bool = Field(True, description="Also refresh daily short volume (the slow part of a first run).")
+
+    _norm = field_validator("symbols")(lambda cls, v: _tickers(v))
+
+
+def _run_squeeze_weekly(params: SqueezeWeeklyParams, ctx: RunContext) -> Outcome:
+    """Refresh short history, re-measure squeeze rates, re-validate stop risk.
+
+    Measured 2026-10-12: a first-ever run pages ~7 years of short interest and
+    short volume per name (~75 min for 109 names at 30 calls / 30 s); a weekly
+    refresh fetches one page each. The stop-risk walk-forward took 10-20 min
+    for the universe (bars + earnings dates per name, then ~2.5 s of
+    simulation each). The dry run (one name) took 15 s.
+    """
+    from market_lab.probabilities.squeeze import SqueezeStore, load_universe, run_measurement
+    from market_lab.probabilities.stop_risk import StopRiskStore, run_calibration
+
+    dry = ctx.mode == "dry_run"
+    symbols = (params.symbols or load_universe())[: (1 if dry else None)]
+    if not symbols:
+        return Outcome("insufficient_data", "no names -- build config/squeeze_universe.csv first")
+    label = f"dry-run-{ctx.run_id[:8]}" if dry else None
+    squeeze = run_measurement(symbols, volume=params.short_volume, run_date=label,
+                              progress=ctx.progress, should_stop=ctx.should_stop)
+    calib = run_calibration(symbols, run_date=label, progress=ctx.progress, should_stop=ctx.should_stop)
+    if dry:
+        SqueezeStore().delete_stats(label)
+        StopRiskStore().delete_run(label)
+
+    payload = {"squeeze_observations": squeeze.get("observations", 0), "squeeze_names": squeeze.get("names"),
+               "stop_risk_predictions": calib.get("predictions", 0), "best_method": calib.get("best"),
+               "failures": (squeeze.get("failures") or []) + (calib.get("failures") or [])}
+    if not squeeze.get("observations") and not calib.get("predictions"):
+        return Outcome("failed", "nothing measured -- " + "; ".join(payload["failures"][:2]), result=payload)
+    what = "dry run measured" if dry else "measured"
+    return Outcome("succeeded",
+                   f"{what} {payload['squeeze_observations']} squeeze reports and {payload['stop_risk_predictions']}"
+                   f" stop-risk predictions; best calibrated: {payload['best_method']}",
+                   inputs={"symbols": len(symbols)}, result=payload)
+
+
+SQUEEZE_WEEKLY = Kind(
+    name="squeeze_weekly",
+    label="Measure squeeze & stop-risk models",
+    summary=("Refresh each name's short-interest history, re-measure what squeeze scores have preceded, and "
+             "re-validate every stop-risk method walk-forward -- the rates the pages and briefs quote."),
+    params_model=SqueezeWeeklyParams,
+    run=_run_squeeze_weekly,
+    describe=lambda p: (f"Measure squeeze & stop risk for {', '.join(p.symbols)}" if p.symbols
+                        else "Measure squeeze & stop risk across the measurement universe"),
+    default_schedule={"type": "weekly_at", "time": "11:00", "tz": "Australia/Sydney", "weekdays": [5]},
+    dry_run_note="Measures one name under a throwaway label, then deletes it -- the stored rates are untouched.",
+)
+
+
+class SqueezeDailyParams(BaseModel):
+    market_top: int = Field(50, ge=0, le=300, description="Market-wide squeeze-screen names to keep readings for.")
+    stop_pct: float = Field(20, gt=0, le=200, description="The stop, in percent above the entry.")
+    sessions: int = Field(5, ge=1, le=60)
+
+
+def _run_squeeze_daily(params: SqueezeDailyParams, ctx: RunContext) -> Outcome:
+    """Both squeeze screens, then stop-risk readings for the names that matter.
+
+    ~3-7 s per reading (bars, earnings dates, two 20k-path simulations), so
+    ~120 names is roughly 10 minutes. Measured 2026-10-12: both screens plus
+    one reading (the dry run) took 50 s.
+    """
+    from moomoo import OpenQuoteContext
+
+    from market_lab.data.router import market_of
+    from market_lab.probabilities.squeeze import SqueezeStore, screen_market, screen_symbols
+    from market_lab.probabilities.stop_risk import reading
+    from market_lab.watchlist import load_watchlist
+
+    dry = ctx.mode == "dry_run"
+    store = SqueezeStore()
+    watch = [t.ticker for t in load_watchlist()]
+    quote = OpenQuoteContext(host="127.0.0.1", port=11111)
+    try:
+        ctx.progress("market squeeze screen")
+        market = screen_market(quote, max(params.market_top, 1))
+        store.save_screen("market", market)
+        ctx.progress("watchlist squeeze screen")
+        store.save_screen("watchlist", screen_symbols(quote, [t for t in watch if market_of(t) == "US"]))
+        targets: list[str] = []
+        for t in held_tickers() + watch + [r["symbol"] for r in market[: params.market_top]]:
+            if t not in targets:
+                targets.append(t)
+        targets = targets[: (1 if dry else None)]
+        done, failed = 0, []
+        for i, t in enumerate(targets, 1):
+            if ctx.should_stop():
+                failed.append(f"{t}: stopped before it ran")
+                continue
+            ctx.progress(f"stop risk {t} ({i}/{len(targets)})")
+            try:
+                reading(t, stop=round(1 + params.stop_pct / 100, 4), sessions=params.sessions, refresh=True, ctx=quote)
+                done += 1
+            except Exception as exc:
+                failed.append(f"{t}: {exc}")
+    finally:
+        quote.close()
+
+    payload = {"market_screened": len(market), "readings": done, "failed": failed[:30], "targets": len(targets)}
+    if not done:
+        return Outcome("failed", f"no stop-risk readings -- {failed[0] if failed else 'nothing to read'}", result=payload)
+    note = f"; {len(failed)} failed" if failed else ""
+    return Outcome("succeeded", f"screened the market ({len(market)} kept) and refreshed {done} stop-risk readings{note}",
+                   inputs={"targets": targets[:200]}, result=payload)
+
+
+SQUEEZE_DAILY = Kind(
+    name="squeeze_daily",
+    label="Squeeze screen & stop-risk readings",
+    summary=("Re-screen squeeze scores market-wide and on the watchlist, then refresh stop-risk readings for held, "
+             "watched and top-screened names so the pages open instantly."),
+    params_model=SqueezeDailyParams,
+    run=_run_squeeze_daily,
+    describe=lambda p: (f"Screen squeeze scores and refresh +{p.stop_pct:g}% / {p.sessions}-session stop risk for "
+                        f"held, watched and the top {p.market_top} names"),
+    # After the 09:00 chain archive and 09:15 volatility history.
+    default_schedule={"type": "weekly_at", "time": "09:45", "tz": "Australia/Sydney", "weekdays": [1, 2, 3, 4, 5]},
+    dry_run_note="Runs both screens for real (they only replace the cached screen) and one stop-risk reading.",
+)
+
 # ------------------------------------------------------------- level watch
 
 _WATCH_KTYPES = ("5min", "15min", "30min", "1h", "4h", "daily")
@@ -486,7 +617,8 @@ LEVEL_WATCH = Kind(
 
 # --------------------------------------------------------------- registry
 
-KINDS: dict[str, Kind] = {k.name: k for k in (REFRESH_MARKS, VOL_HISTORY, SWEEP, BRIEFS, LEVEL_WATCH)}
+KINDS: dict[str, Kind] = {k.name: k for k in (REFRESH_MARKS, VOL_HISTORY, SQUEEZE_DAILY, SQUEEZE_WEEKLY,
+                                              SWEEP, BRIEFS, LEVEL_WATCH)}
 
 
 def get_kind(name: str) -> Kind:

@@ -139,3 +139,81 @@ def get_run(run_date: str) -> list[dict]:
     if df.empty:
         raise HTTPException(status_code=404, detail=f"No screener run for {run_date!r}")
     return _rows(df)
+
+
+# ------------------------------------------------------------ squeeze scores
+# A second, much cheaper screen: the circulated squeeze score (short interest
+# points + days-to-cover points) for the whole US market from moomoo's short
+# rank (a few seconds, rank budget 60/30s), or for the watchlist one report at
+# a time (~1 minute at the short-interest budget). Run in a thread like the
+# main screener so the watchlist pass does not hold a request open; the
+# latest result per source is stored and served until the next run.
+
+_squeeze_lock = threading.Lock()
+_squeeze_job: dict[str, Any] = {"status": "idle"}
+
+
+def _squeeze_run(source: str, k: int) -> None:
+    from moomoo import OpenQuoteContext
+
+    from market_lab.data.router import market_of
+    from market_lab.probabilities.squeeze import SqueezeStore, screen_market, screen_symbols
+    from market_lab.watchlist import load_watchlist
+
+    started = time.time()
+    ctx = OpenQuoteContext(host="127.0.0.1", port=11111)
+    try:
+        if source == "market":
+            rows = screen_market(ctx, k)
+        else:
+            rows = screen_symbols(ctx, [t.ticker for t in load_watchlist() if market_of(t.ticker) == "US"])[:k]
+        SqueezeStore().save_screen(source, rows)
+        _squeeze_job.update(status="done", rows=len(rows), elapsed=round(time.time() - started, 1))
+    except Exception as exc:
+        _squeeze_job.update(status="failed", error=f"{type(exc).__name__}: {exc}"[:400],
+                            elapsed=round(time.time() - started, 1))
+    finally:
+        ctx.close()
+
+
+@router.post("/squeeze")
+def start_squeeze(source: str = "market", k: int = 50) -> dict:
+    if source not in ("market", "watchlist"):
+        raise HTTPException(status_code=422, detail="source is 'market' or 'watchlist'")
+    k = max(1, min(k, 500))
+    with _squeeze_lock:
+        if _squeeze_job.get("status") == "running":
+            raise HTTPException(status_code=409, detail="A squeeze screen is already running.")
+        _squeeze_job.clear()
+        _squeeze_job.update(status="running", source=source, k=k)
+        threading.Thread(target=_squeeze_run, args=(source, k), daemon=True).start()
+    return dict(_squeeze_job)
+
+
+@router.get("/squeeze/job")
+def squeeze_job() -> dict:
+    return dict(_squeeze_job)
+
+
+@router.get("/squeeze")
+def get_squeeze(source: str = "market") -> dict:
+    """The latest stored screen, with what the score bands have been worth."""
+    from market_lab.probabilities.squeeze import SqueezeStore
+
+    store = SqueezeStore()
+    frame = store.latest_screen(source)
+    stats = store.latest_stats()
+    measured = None
+    if not stats.empty:
+        s = stats[(stats["period"] == "all") & stats["dimension"].isin(["all", "score_band"])]
+        measured = {"run_date": str(s["run_date"].iloc[0]) if not s.empty else None,
+                    "bands": _rows(s[["dimension", "band", "n", "hits", "rate", "lb", "base_rate", "tickers", "thin"]])}
+    rows = _rows(frame.drop(columns=["screened_at", "source"])) if not frame.empty else []
+    return {
+        "source": source,
+        "screened_at": None if frame.empty else frame["screened_at"].iloc[0],
+        "rows": rows,
+        "capped": (rows[0].get("capped_total") if rows and rows[0].get("capped_total") is not None
+                   else sum(1 for r in rows if r["score"] == 100)),
+        "measured": measured,
+    }

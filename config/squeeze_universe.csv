@@ -1,0 +1,111 @@
+# picked 2026-10-12 by scripts/build_squeeze_universe.py -- see its docstring
+symbol,source,short_ratio_at_pick,name
+AAPL,watchlist,,
+MSFT,watchlist,,
+AMZN,watchlist,,
+GOOGL,watchlist,,
+GOOG,watchlist,,
+META,watchlist,,
+NVDA,watchlist,,
+TSLA,watchlist,,
+AVGO,watchlist,,
+COST,watchlist,,
+ADBE,watchlist,,
+NFLX,watchlist,,
+AMD,watchlist,,
+PEP,watchlist,,
+CSCO,watchlist,,
+TMUS,watchlist,,
+INTC,watchlist,,
+CMCSA,watchlist,,
+QCOM,watchlist,,
+TXN,watchlist,,
+AMGN,watchlist,,
+HON,watchlist,,
+INTU,watchlist,,
+AMAT,watchlist,,
+ISRG,watchlist,,
+BKNG,watchlist,,
+VRTX,watchlist,,
+ADI,watchlist,,
+GILD,watchlist,,
+MDLZ,watchlist,,
+REGN,watchlist,,
+LRCX,watchlist,,
+PANW,watchlist,,
+SBUX,watchlist,,
+MU,watchlist,,
+KLAC,watchlist,,
+SNPS,watchlist,,
+CDNS,watchlist,,
+MRVL,watchlist,,
+ORLY,watchlist,,
+CTAS,watchlist,,
+MAR,watchlist,,
+ABNB,watchlist,,
+CRWD,watchlist,,
+FTNT,watchlist,,
+PYPL,watchlist,,
+MNST,watchlist,,
+KHC,watchlist,,
+ADP,watchlist,,
+WOLF,short_rank,50.72,Wolfspeed
+ONDS,short_rank,39.24,Ondas
+SOUN,short_rank,35.78,SoundHound AI
+SHOE,short_rank,34.7,Shoe Station Group
+SERV,short_rank,34.43,Serve Robotics
+LENZ,short_rank,33.61,LENZ Therapeutics
+BYND,short_rank,33.12,Beyond Meat
+JACK,short_rank,33.08,Jack in the Box
+CCCC,short_rank,32.83,C4 Therapeutics
+TRIP,short_rank,32.56,TripAdvisor
+CAPR,short_rank,32.37,Capricor Therapeutics
+NTLA,short_rank,32.19,Intellia Therapeutics
+NNE,short_rank,31.19,NANO Nuclear Energy
+FCEL,short_rank,30.59,FuelCell Energy
+QUBT,short_rank,29.75,Quantum Computing
+CLSK,short_rank,29.7,CleanSpark
+GRPN,short_rank,29.64,Groupon
+ABEO,short_rank,29.52,Abeona Therapeutics
+RXRX,short_rank,29.5,Recursion Pharmaceuticals
+RUN,short_rank,29.35,Sunrun
+UPST,short_rank,29.35,Upstart
+CSIQ,short_rank,29.23,Canadian Solar
+PCT,short_rank,29.16,PureCycle Technologies
+LEU,short_rank,29.03,Centrus Energy
+SOC,short_rank,28.24,Sable Offshore
+RH,short_rank,27.96,RH
+PLAY,short_rank,27.94,Dave & Buster's Entertainment
+NVAX,short_rank,27.91,Novavax
+GLOB,short_rank,27.49,Globant
+KSS,short_rank,27.41,Kohl's Corp
+SLS,short_rank,27.29,Sellas Life Sciences
+WHR,short_rank,26.78,Whirlpool
+RIG,short_rank,26.77,Transocean
+BEAM,short_rank,26.67,Beam Therapeutics
+TNGX,short_rank,26.39,Tango Therapeutics
+DDD,short_rank,26.34,3D Systems
+TBCH,short_rank,26.22,Turtle Beach
+TE,short_rank,26.19,T1 Energy
+MARA,short_rank,26.08,MARA Holdings
+CABO,short_rank,26.0,Cable One
+JBLU,short_rank,25.96,JetBlue Airways
+AI,short_rank,25.94,C3.ai
+XPOF,short_rank,25.84,Xponential Fitness
+WEN,short_rank,25.55,The Wendy's Co
+UAMY,short_rank,25.13,United States Antimony
+EROC,short_rank,24.89,ERock
+NGNE,short_rank,24.85,Neurogene
+SEI,short_rank,24.8,Solaris Energy Infrastructure
+OXM,short_rank,24.8,Oxford Industries
+ARRY,short_rank,24.72,Array Technologies
+TMDX,short_rank,24.66,TransMedics
+REPL,short_rank,24.54,Replimune
+MPT,short_rank,24.47,Medical Properties Trust
+ACHC,short_rank,24.45,Acadia Healthcare
+METC,short_rank,24.3,Ramaco Resources-A
+MNRO,short_rank,24.15,Monro
+EYPT,short_rank,24.11,EyePoint
+LCID,short_rank,23.96,Lucid Group
+IMRX,short_rank,23.94,Immuneering
+WULF,short_rank,23.92,TeraWulf

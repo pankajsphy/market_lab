@@ -35,6 +35,10 @@ import type {
   ScreenerRunRequest,
   ShortInterest,
   ShortRefreshResult,
+  SqueezeJob,
+  StopRiskCached,
+  StopRiskReading,
+  SqueezeScreen,
   SimCatalog,
   SimEvaluation,
   SkillInfo,
@@ -676,4 +680,30 @@ export function fetchArchiveJob(): Promise<ArchiveJob> {
 export function fetchWatchlist(): Promise<{ tickers: WatchlistTicker[]; detail: string | null }> {
   return fetch("/api/watchlist").then((res) =>
     unwrap<{ tickers: WatchlistTicker[]; detail: string | null }>(res, "Watchlist"));
+}
+
+export function fetchSqueezeScreen(source: "market" | "watchlist"): Promise<SqueezeScreen> {
+  return fetch(`/api/screener/squeeze?source=${source}`).then((res) => unwrap<SqueezeScreen>(res, "Squeeze screen"));
+}
+
+export function startSqueezeScreen(source: "market" | "watchlist", k: number): Promise<SqueezeJob> {
+  return fetch(`/api/screener/squeeze?source=${source}&k=${k}`, { method: "POST" })
+    .then((res) => unwrap<SqueezeJob>(res, "Start squeeze screen"));
+}
+
+export function fetchSqueezeJob(): Promise<SqueezeJob> {
+  return fetch("/api/screener/squeeze/job").then((res) => unwrap<SqueezeJob>(res, "Squeeze screen job"));
+}
+
+export function fetchStopRisk(symbol: string, opts: { stop: number; sessions: number; borrowBps: number; refresh?: boolean }):
+  Promise<StopRiskReading> {
+  const q = new URLSearchParams({ symbol, stop: String(opts.stop), sessions: String(opts.sessions),
+                                  borrow_bps: String(opts.borrowBps), refresh: String(Boolean(opts.refresh)) });
+  return fetch(`/api/shorts/stop-risk?${q}`).then((res) => unwrap<StopRiskReading>(res, "Stop risk"));
+}
+
+export function fetchStopRiskCached(symbols: string[]): Promise<Record<string, StopRiskCached>> {
+  const q = new URLSearchParams({ symbols: symbols.join(",") });
+  return fetch(`/api/shorts/stop-risk/cached?${q}`).then((res) =>
+    unwrap<Record<string, StopRiskCached>>(res, "Cached stop risk"));
 }
