@@ -47,3 +47,10 @@ logs/
 
 # notebooks/README.md: scratch notebooks may hold real positions -- never tracked.
 notebooks/scratch/
+
+# SQLite write-ahead-log sidecars hold the same records as the *.db beside them.
+*.db-wal
+*.db-shm
+*.sqlite3-wal
+*.sqlite3-shm
+*.sqlite3
