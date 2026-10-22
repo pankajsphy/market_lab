@@ -4,8 +4,8 @@ import time
 import pandas as pd
 import pytest
 
-from market_lab.forecasting.csv_io import load_bar_csv
-from market_lab.forecasting.store import ForecastStore
+from market_lab.forecasting.direction.csv_io import load_bar_csv
+from market_lab.forecasting.direction.store import ForecastStore
 
 
 def test_csv_with_adj_close_trains_on_adjusted_prices(tmp_path):

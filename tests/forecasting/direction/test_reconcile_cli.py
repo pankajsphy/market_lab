@@ -1,7 +1,7 @@
 import pandas as pd
 
 from scripts.reconcile_direction_forecasts import main
-from market_lab.forecasting.store import ForecastStore
+from market_lab.forecasting.direction.store import ForecastStore
 
 
 def test_reconcile_cli_fills_outcome_without_changing_probability(tmp_path, capsys):

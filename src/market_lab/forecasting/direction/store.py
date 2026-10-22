@@ -9,7 +9,8 @@ import pandas as pd
 
 from market_lab.data.router import market_of
 
-DEFAULT_DB_PATH = Path(__file__).resolve().parent / "data" / "forecasts.db"
+# Shared forecasting data folder (gitignored), not inside this subpackage.
+DEFAULT_DB_PATH = Path(__file__).resolve().parents[1] / "data" / "forecasts.db"
 _FIELDS = (
     "symbol", "market", "timeframe", "as_of", "target_bar_end", "p_up",
     "p_not_up", "model_version", "coverage", "data_freshness", "no_call_reason",

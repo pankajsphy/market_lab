@@ -3,7 +3,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from market_lab.forecasting.uncertainty import date_block_brier_delta_ci
+from market_lab.forecasting.direction.uncertainty import date_block_brier_delta_ci
 
 
 def _predictions(n=40, *, perfect=False):
@@ -42,7 +42,7 @@ def test_date_block_interval_rejects_missing_or_nonfinite_predictions():
 
 def test_circular_blocks_give_every_date_equal_weight():
     """The old start range gave the first and last dates ~0.22x their share."""
-    from market_lab.forecasting.uncertainty import circular_block_indices
+    from market_lab.forecasting.direction.uncertainty import circular_block_indices
 
     rng = np.random.default_rng(0)
     n, block = 40, 5

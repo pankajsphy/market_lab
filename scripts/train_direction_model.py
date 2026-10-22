@@ -17,9 +17,9 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 
 from market_lab.data.router import get_ohlcv_with_timeout
-from market_lab.forecasting.csv_io import load_bar_csv
-from market_lab.forecasting.dataset import build_daily_dataset
-from market_lab.forecasting.train import fit_daily_model, predict_latest
+from market_lab.forecasting.direction.csv_io import load_bar_csv
+from market_lab.forecasting.direction.dataset import build_daily_dataset
+from market_lab.forecasting.direction.train import fit_daily_model, predict_latest
 
 
 def _eligible_for_publication(forecast: dict, now: datetime | None = None) -> bool:

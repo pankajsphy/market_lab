@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 
 from scripts.build_forecast_dataset import main
-from market_lab.forecasting.snapshots import load_snapshot
+from market_lab.forecasting.direction.snapshots import load_snapshot
 
 
 def _bars(n=90):

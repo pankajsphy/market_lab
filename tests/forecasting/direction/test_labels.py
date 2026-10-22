@@ -2,7 +2,7 @@ import pandas as pd
 import pytest
 from pandas.testing import assert_frame_equal
 
-from market_lab.forecasting.labels import make_daily_labels
+from market_lab.forecasting.direction.labels import make_daily_labels
 
 
 def test_daily_labels_use_next_trading_bar_and_omit_last():

@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
-from market_lab.forecasting.store import ForecastStore
-from market_lab.dashboard_api import forecast_routes
+from market_lab.forecasting.direction.store import ForecastStore
+from market_lab.dashboard_api import direction_forecast_routes as forecast_routes
 from market_lab.dashboard_api.app import app
 
 
@@ -81,11 +81,11 @@ def test_api_hides_stale_latest_but_keeps_history(monkeypatch, tmp_path):
     store.issue(_record())
     monkeypatch.setattr(forecast_routes, "store", store)
     client = TestClient(app)
-    latest = client.get("/api/forecast/latest", params={"symbol": "AAA"}).json()
+    latest = client.get("/api/forecasting/direction/latest", params={"symbol": "AAA"}).json()
     assert latest["p_up"] is None
     assert "stale" in latest["no_call_reason"]
     assert latest["as_of"] == "2025-01-02T00:00:00"
-    history = client.get("/api/forecast/history", params={"symbol": "AAA"}).json()
+    history = client.get("/api/forecasting/direction/history", params={"symbol": "AAA"}).json()
     assert history["forecasts"][0]["p_up"] == 0.64
 
 
@@ -93,17 +93,17 @@ def test_api_returns_no_call_and_history_without_fetching(monkeypatch, tmp_path)
     store = ForecastStore(tmp_path / "forecast.db")
     monkeypatch.setattr(forecast_routes, "store", store)
     client = TestClient(app)
-    missing = client.get("/api/forecast/latest", params={"symbol": "AAA"})
+    missing = client.get("/api/forecasting/direction/latest", params={"symbol": "AAA"})
     assert missing.status_code == 200
     assert missing.json()["p_up"] is None
     assert missing.json()["no_call_reason"] == "no issued forecast"
-    assert client.get("/api/forecast/latest", params={"symbol": "AU.BHP"}).json()["market"] == "AU"
+    assert client.get("/api/forecasting/direction/latest", params={"symbol": "AU.BHP"}).json()["market"] == "AU"
     store.issue(_record())
     monkeypatch.setattr(forecast_routes, "_is_current", lambda record: True)
-    latest = client.get("/api/forecast/latest", params={"symbol": "aaa"})
+    latest = client.get("/api/forecasting/direction/latest", params={"symbol": "aaa"})
     assert latest.status_code == 200
     assert latest.json()["p_up"] == 0.64
-    history = client.get("/api/forecast/history", params={"symbol": "AAA"}).json()
+    history = client.get("/api/forecasting/direction/history", params={"symbol": "AAA"}).json()
     assert history["count"] == 1
     assert history["forecasts"][0]["model_version"] == "v1"
-    assert client.get("/api/forecast/latest", params={"symbol": " "}).status_code == 400
+    assert client.get("/api/forecasting/direction/latest", params={"symbol": " "}).status_code == 400

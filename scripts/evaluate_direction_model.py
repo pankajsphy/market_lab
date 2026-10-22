@@ -17,9 +17,9 @@ from pathlib import Path
 from sklearn.metrics import brier_score_loss
 
 from market_lab.data.router import market_of
-from market_lab.forecasting.evaluate import walk_forward_evaluate
-from market_lab.forecasting.snapshots import load_snapshot
-from market_lab.forecasting.uncertainty import date_block_brier_delta_ci
+from market_lab.forecasting.direction.evaluate import walk_forward_evaluate
+from market_lab.forecasting.direction.snapshots import load_snapshot
+from market_lab.forecasting.direction.uncertainty import date_block_brier_delta_ci
 
 
 def _brier(y, p) -> float:

@@ -7,8 +7,8 @@ from __future__ import annotations
 
 import argparse
 
-from market_lab.forecasting.csv_io import load_bar_csv
-from market_lab.forecasting.store import ForecastStore
+from market_lab.forecasting.direction.csv_io import load_bar_csv
+from market_lab.forecasting.direction.store import ForecastStore
 
 
 def main(argv: list[str] | None = None) -> int:

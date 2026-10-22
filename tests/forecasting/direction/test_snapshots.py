@@ -9,9 +9,9 @@ import pandas as pd
 import pandas.testing as pdt
 import pytest
 
-from market_lab.forecasting.dataset import DailyDataset, build_daily_dataset
-from market_lab.forecasting.snapshots import load_snapshot, save_snapshot
-import market_lab.forecasting.snapshots as snapshots
+from market_lab.forecasting.direction.dataset import DailyDataset, build_daily_dataset
+from market_lab.forecasting.direction.snapshots import load_snapshot, save_snapshot
+import market_lab.forecasting.direction.snapshots as snapshots
 
 
 def _bars(offset: float = 0) -> pd.DataFrame:

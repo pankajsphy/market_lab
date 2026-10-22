@@ -352,14 +352,14 @@ export function fetchScreenerRun(runDate: string): Promise<ScreenerRow[]> {
 
 export function fetchForecastLatest(symbol: string, signal?: AbortSignal): Promise<DirectionForecast> {
   const query = new URLSearchParams({ symbol });
-  return fetch(`/api/forecast/latest?${query}`, { signal }).then((res) =>
+  return fetch(`/api/forecasting/direction/latest?${query}`, { signal }).then((res) =>
     unwrap<DirectionForecast>(res, "Fetch latest forecast"),
   );
 }
 
 export function fetchForecastHistory(symbol: string, signal?: AbortSignal): Promise<DirectionForecastHistoryResponse> {
   const query = new URLSearchParams({ symbol });
-  return fetch(`/api/forecast/history?${query}`, { signal }).then((res) =>
+  return fetch(`/api/forecasting/direction/history?${query}`, { signal }).then((res) =>
     unwrap<DirectionForecastHistoryResponse>(res, "Fetch forecast history"),
   );
 }

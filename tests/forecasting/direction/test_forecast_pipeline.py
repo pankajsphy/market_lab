@@ -5,8 +5,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from market_lab.forecasting.dataset import build_daily_dataset
-from market_lab.forecasting.train import fit_daily_model, predict_latest
+from market_lab.forecasting.direction.dataset import build_daily_dataset
+from market_lab.forecasting.direction.train import fit_daily_model, predict_latest
 
 
 def bars(n: int = 120, *, offset: float = 0) -> pd.DataFrame:

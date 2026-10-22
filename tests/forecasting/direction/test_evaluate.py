@@ -5,8 +5,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from market_lab.forecasting.dataset import DailyDataset
-from market_lab.forecasting.evaluate import walk_forward_evaluate
+from market_lab.forecasting.direction.dataset import DailyDataset
+from market_lab.forecasting.direction.evaluate import walk_forward_evaluate
 
 
 def daily_dataset(n: int = 16) -> DailyDataset:

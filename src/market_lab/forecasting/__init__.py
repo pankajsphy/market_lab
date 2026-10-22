@@ -1,7 +1,11 @@
-"""Daily point-in-time market direction forecasting primitives."""
+"""Forecasts, and the evidence for whether to believe them.
 
-from .asof import asof_gate
-from .features import FEATURE_COLUMNS, make_price_features
-from .labels import make_daily_labels
+- ``direction`` -- next-session up/down classification (pooled logistic
+  baseline, walk-forward evaluated). Measured result so far: no skill over
+  the base rate.
+- ``distribution`` -- full return distributions per horizon (analog,
+  Markov, DTMC, HMM), with calibration; brought in from market_lab_sim.
 
-__all__ = ["FEATURE_COLUMNS", "asof_gate", "make_daily_labels", "make_price_features"]
+Every model is judged the same way: walk-forward, purged, against a base
+rate, with an interval that resamples dates rather than rows.
+"""

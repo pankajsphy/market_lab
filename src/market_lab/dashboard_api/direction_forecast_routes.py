@@ -7,9 +7,9 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, HTTPException, Query
 
 from market_lab.data.router import market_of
-from market_lab.forecasting.store import ForecastStore
+from market_lab.forecasting.direction.store import ForecastStore
 
-router = APIRouter(prefix="/api/forecast", tags=["forecast"])
+router = APIRouter(prefix="/api/forecasting/direction", tags=["forecasting"])
 store = ForecastStore()
 
 

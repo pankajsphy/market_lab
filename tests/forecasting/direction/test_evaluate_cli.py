@@ -4,8 +4,8 @@ import json
 import numpy as np
 import pandas as pd
 
-from market_lab.forecasting.dataset import build_daily_dataset
-from market_lab.forecasting.snapshots import save_snapshot
+from market_lab.forecasting.direction.dataset import build_daily_dataset
+from market_lab.forecasting.direction.snapshots import save_snapshot
 from scripts.evaluate_direction_model import main
 
 

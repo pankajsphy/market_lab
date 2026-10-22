@@ -11,9 +11,9 @@ import json
 from pathlib import Path
 
 from market_lab.data.router import get_ohlcv_with_timeout
-from market_lab.forecasting.csv_io import load_bar_csv
-from market_lab.forecasting.dataset import build_daily_dataset
-from market_lab.forecasting.snapshots import save_snapshot
+from market_lab.forecasting.direction.csv_io import load_bar_csv
+from market_lab.forecasting.direction.dataset import build_daily_dataset
+from market_lab.forecasting.direction.snapshots import save_snapshot
 from market_lab.watchlist import load_watchlist
 
 

@@ -4,7 +4,7 @@ import pytest
 from pandas.testing import assert_frame_equal
 
 from market_lab.core.indicators import atr, ema, macd, rsi
-from market_lab.forecasting.features import make_price_features
+from market_lab.forecasting.direction.features import make_price_features
 
 
 FEATURES = ["ret_1", "ret_3", "ret_5", "range_pct", "body_pct", "volume_rel20", "atr_pct", "rsi14", "ema_spread", "macd_hist"]
