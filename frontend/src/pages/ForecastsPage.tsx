@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { fetchForecastCatalog, fetchForecastReport } from "../api";
 import { Select } from "../components/ui/controls";
-import { Callout, EmptyState, Page, PageHeader, QuietNote } from "../components/ui/primitives";
+import ForecastPanel from "../components/ForecastPanel";
+import { Callout, EmptyState, Page, PageHeader, Panel, QuietNote, Section } from "../components/ui/primitives";
 import type { ForecastCatalog } from "../types";
 import { useDocumentTitle } from "../useDocumentTitle";
 import { useTheme } from "../useTheme";
@@ -99,8 +100,13 @@ export default function ForecastsPage() {
             <span>Report saved {new Date(report.generated_at).toLocaleString()}</span></p>}
         </div>}
         {catalog.detail && <QuietNote>{catalog.detail}</QuietNote>}
+        {symbol && (
+          <Panel title="Next-session direction" subtitle="Experimental. Walk-forward, it has not beaten the base rate (Brier 0.2514 vs 0.2505; interval spans zero), so treat it as a baseline, not a signal.">
+            <Section><ForecastPanel key={symbol.symbol} symbol={symbol.symbol.replace(/^US\./, "")} /></Section>
+          </Panel>
+        )}
         {!catalog.symbols.length ? <EmptyState title="No forecast reports yet">
-          <p>Generate a forecast in the simulation project, then refresh this page.</p>
+          <p>Schedule a forecast refresh in Tasks, or run <code>uv run python -m market_lab.forecasting.distribution forecast --symbols AAPL</code>, then refresh this page.</p>
         </EmptyState> : !symbol ? <EmptyState title="No saved reports for this ticker">
           <p>Choose a ticker from the available reports above.</p>
         </EmptyState> : !report ? <EmptyState title="This report is not available">
