@@ -7,6 +7,7 @@ import StopRiskPage from "./pages/StopRiskPage";
 import ForecastsPage from "./pages/ForecastsPage";
 import OptionsPage from "./pages/OptionsPage";
 import OptionsSimPage from "./pages/OptionsSimPage";
+import OptionsBacktestPage from "./pages/options-backtest/OptionsBacktestPage";
 import DashboardPage from "./pages/DashboardPage";
 import FullChartPage from "./pages/FullChartPage";
 import PortfolioView from "./components/PortfolioView";
@@ -43,6 +44,7 @@ export default function App() {
                   <Route path="/options" element={<OptionsPage />} />
                   {/* Linked from the Options page rather than a nav item. */}
                   <Route path="/options/sim" element={<OptionsSimPage />} />
+                  <Route path="/options/backtest" element={<OptionsBacktestPage />} />
                   <Route path="/research" element={<ResearchPage />} />
                   <Route path="/research/stop-risk" element={<StopRiskPage />} />
                   <Route path="/analysis" element={<AnalysisPage />} />
