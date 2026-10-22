@@ -124,6 +124,10 @@ then `uv run jupyter lab`. `00_start_here.ipynb` loads bars and runs the detecto
 them. A finding only counts once it is a script with its result written down beside the
 thing it qualifies; the notebook is how you found out, not where the finding lives.
 
+## Experimental direction forecasting
+
+The daily next-session direction model is a **research baseline, not a trading signal**. Its dry-run training command, input format, holdout evaluation, no-call publication gate, and outcome reconciliation are documented in [`src/market_lab/forecasting/direction/README.md`](src/market_lab/forecasting/direction/README.md). The [implementation roadmap](docs/NEXT_BAR_FORECAST_PLAN.md), [model evidence](docs/FORECAST_MODEL_CARD.md), and [feature availability registry](docs/FORECAST_FEATURES.md) explain what remains. No forecast is issued to the dashboard until calibration, verified final-bar provenance and forward evaluation are in place.
+
 ## React web app
 
 Three pages, served by Vite against the FastAPI backend:

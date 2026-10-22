@@ -129,6 +129,33 @@ export interface CashEntry {
 export const PERFORMANCE_RANGES = ["1D", "5D", "1M", "6M", "YTD", "1Y", "All"] as const;
 export type PerformanceRange = (typeof PERFORMANCE_RANGES)[number];
 
+// -------------------------------------------------------- Daily direction forecast
+
+/** Read-only, issued next-bar direction estimate; not a setup win rate. */
+export interface DirectionForecast {
+  symbol: string;
+  market: string;
+  timeframe: string;
+  as_of: string | null;
+  target_bar_end: string | null;
+  p_up: number | null;
+  p_not_up: number | null;
+  model_version: string | null;
+  /** Training rows behind this issued estimate. */
+  coverage: number | null;
+  /** `historical` is fixture replay; `as_of` is the issued-bar snapshot. */
+  data_freshness: string;
+  no_call_reason: string | null;
+}
+
+export interface DirectionForecastHistory extends DirectionForecast {
+  outcome_up: boolean | null;
+}
+
+export interface DirectionForecastHistoryResponse {
+  forecasts: DirectionForecastHistory[];
+}
+
 // -------------------------------------------------------- Chart drawings
 
 // User-drawn shapes/annotations for one (symbol, ktype) pair. Raw Plotly

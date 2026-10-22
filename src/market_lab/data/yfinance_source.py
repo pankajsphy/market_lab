@@ -56,7 +56,9 @@ def fetch_ohlcv(
         open/high/low/close/volume, or empty if yfinance returned nothing.
     """
     tz = tz or default_timezone(symbol)
-    df = yf.download(symbol, start=start, end=end, interval=interval, progress=False)
+    # Pin adjusted OHLCV rather than relying on yfinance's version-dependent
+    # default. Forecast labels must not mix pre/post-split price bases.
+    df = yf.download(symbol, start=start, end=end, interval=interval, progress=False, auto_adjust=True)
     if df.empty:
         return df
 
