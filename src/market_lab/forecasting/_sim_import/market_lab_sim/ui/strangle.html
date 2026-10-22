@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="market-lab-token" content="__CSRF_TOKEN__">
+  <title>Options strategies · Market Lab</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/assets/strangle.css">
+  <script src="/assets/strangle.js" defer></script>
+  <script src="/assets/opend.js" defer></script>
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="/strangle"><span class="brand-mark">M</span>Market Lab</a>
+  <nav aria-label="Main navigation"><a class="active" href="/strangle" aria-current="page">Options strategies</a><a href="/reports/">Saved forecasts</a></nav>
+  <span class="local-status"><span></span>Local research</span>
+</header>
+<main class="workspace">
+  <div class="page-heading"><div><p class="eyebrow">OPTIONS RESEARCH</p><h1>Options strategies</h1><p class="muted">Compare strangles, ratio spreads and backspreads with historical option quotes.</p></div><span class="pill">US equity options</span></div>
+  <div class="workspace-grid">
+    <aside>
+      <form id="strategy-form" class="panel settings">
+        <div class="section-heading"><h2>Set up a comparison</h2><span class="step">01</span></div>
+        <label for="strategy">Strategy</label>
+        <select id="strategy"><option value="strangle">Long strangle</option><option value="ratio_spread">Ratio spread</option><option value="backspread">Backspread</option></select>
+        <div id="spread-controls" hidden>
+          <label for="option-type">Option type</label><select id="option-type"><option value="call">Calls</option><option value="put">Puts</option></select>
+          <div class="field-grid"><div><label for="long-count">Contracts bought</label><input id="long-count" type="number" min="1" step="1" value="1" required></div><div><label for="short-count">Contracts sold</label><input id="short-count" type="number" min="1" step="1" value="2" required></div></div>
+          <p class="hint">Counts per spread unit. Entry-file quantity multiplies both legs.</p>
+          <label for="capital-basis">Reference capital per unit <span class="unit">$</span></label><input id="capital-basis" type="number" min="0.01" step="any" value="1000" required>
+          <p class="hint">Used for targets, stops and returns. This is not a margin requirement or a loss limit.</p>
+        </div>
+        <p id="structure-note" class="structure-note"></p>
+        <fieldset class="mode-picker"><legend class="sr-only">Data source</legend><label><input type="radio" name="mode" value="demo" checked><span>Synthetic demo</span></label><label><input type="radio" name="mode" value="upload"><span>Your data</span></label></fieldset>
+        <p id="source-help" class="hint">Four invented trade paths to explore the controls. These are not results for a real stock.</p>
+        <div id="upload-fields" hidden>
+          <label for="data-source">Data source</label><select id="data-source"><option value="opend">Moomoo OpenD</option><option value="upload">Upload CSV files</option></select>
+          <div id="opend-fields">
+            <p class="hint">Uses your configured OpenD quote connection. Start OpenD and sign in on this computer.</p>
+            <label for="opend-query">Search US stocks</label><div class="search-row"><input id="opend-query" type="search" value="AAPL" placeholder="Ticker or company name" autocomplete="off"><button id="opend-search" class="button secondary" type="button">Search</button></div>
+            <label for="opend-stock">US stock</label><select id="opend-stock"><option value="">Search for a stock</option></select>
+            <button id="opend-load-stock" class="button secondary" type="button" disabled>Load expiries</button>
+            <p id="opend-stock-note" class="hint"></p>
+            <label for="opend-expiry">Option expiry</label><select id="opend-expiry" disabled><option value="">Load a stock first</option></select>
+            <button id="opend-load-chain" class="button secondary" type="button" disabled>Load contracts</button>
+            <label id="opend-first-label" for="opend-first">Call contract · buy</label><select id="opend-first" disabled><option value="">Load contracts first</option></select>
+            <label id="opend-second-label" for="opend-second">Put contract · buy</label><select id="opend-second" disabled><option value="">Load contracts first</option></select>
+            <button id="opend-preview" class="button secondary" type="button" disabled>Refresh selected quotes</button>
+            <p id="opend-status" class="hint" role="status" aria-live="polite">Search a stock, choose an expiry, then select the two contracts.</p>
+            <details class="recording-controls"><summary>Record quotes for a comparison</summary>
+              <p class="hint">OpenD snapshots describe the current market. Record new quotes to build a replay dataset; past bid/ask paths cannot be reconstructed from option candles.</p>
+              <div class="field-grid"><div><label for="opend-minutes">Recording window <span class="unit">min</span></label><input id="opend-minutes" type="number" value="5" min="1" max="390" step="1"></div><div><label for="opend-units">Position units</label><input id="opend-units" type="number" value="1" min="1" max="100" step="1"></div></div>
+              <button id="opend-record" class="button secondary" type="button" disabled>Start quote recording</button>
+              <button id="opend-stop" class="button secondary" type="button" hidden>Stop recording</button>
+              <p class="hint">Samples about every 10 seconds during the US regular session, plus a 60-second exit retry window. Runs while the local server stays open. No orders are placed.</p>
+            </details>
+            <label for="opend-recordings">Saved quote recordings</label><select id="opend-recordings"><option value="">No recordings yet</option></select>
+            <button id="opend-use" class="button secondary" type="button" disabled>Use selected recording</button>
+            <p id="opend-record-status" class="hint" role="status" aria-live="polite"></p>
+            <div id="opend-downloads" class="recording-downloads" hidden><a id="opend-quotes-download" download>Quotes CSV</a><a id="opend-entries-download" download>Entries CSV</a><a id="opend-sessions-download" download>Sessions CSV</a></div>
+          </div>
+          <div id="csv-fields" hidden>
+          <label for="symbols">US stocks <span class="optional">optional</span></label>
+          <input id="symbols" type="text" placeholder="AAPL, MSFT, NFLX" autocomplete="off">
+          <p class="hint">Leave blank to include every stock in your entries.</p>
+          <div class="file-field"><label for="quotes-file">Option quotes</label><input id="quotes-file" type="file" accept=".csv,text/csv"><small>Historical contract bids, asks and sizes.</small></div>
+          <div class="file-field"><label for="trades-file">Trade entries</label><input id="trades-file" type="file" accept=".csv,text/csv"><small>Contracts, strikes, entry and final exit times.</small></div>
+          <div class="file-field"><label for="sessions-file">Exchange sessions</label><input id="sessions-file" type="file" accept=".csv,text/csv"><small>Actual opens and closes, including holidays.</small></div>
+          <p class="hint">Up to 25 MB combined. Files are processed by this local server. Daily stock prices alone are insufficient.</p>
+          </div>
+        </div>
+        <details class="input-help"><summary>Input formats &amp; sample files</summary><p>Every timestamp needs a timezone offset. The sample files contain synthetic data.</p><ul>
+          <li><a id="example-quotes" href="/api/strangle/examples/quotes.csv" download>Quotes sample</a>: <code>timestamp, contract, bid, ask, bid_size, ask_size</code>. Optional <code>quote_at</code> identifies the original quote time.</li>
+          <li><a id="example-entries" href="/api/strangle/examples/entries.csv" download>Entries sample</a>: <code id="entry-schema">trade_id, symbol, entry_at, exit_at, expiry_at, spot, call_contract, put_contract, call_strike, put_strike</code>. Optional <code>quantity, earnings_at</code>.</li>
+          <li><a id="example-sessions" href="/api/strangle/examples/sessions.csv" download>Sessions sample</a>: <code>open_at, close_at</code>.</li>
+        </ul><p>Use standard 100-share contracts with the same expiry, selected using information available at entry. Choose a final exit before expiry. Blank earnings timestamps mean unknown.</p></details>
+        <div class="rule-divider"></div>
+        <label for="targets">Profit targets <span class="unit">%</span></label>
+        <input id="targets" type="text" value="10, 15" required aria-describedby="target-help">
+        <p id="target-help" class="hint">Comma-separated gains on each option’s purchase price, before fees.</p>
+        <div class="field-grid">
+          <div><label for="stop-loss">Stop loss <span class="unit">%</span></label><input id="stop-loss" type="number" min="0.01" max="99.99" step="any" placeholder="No stop"></div>
+          <div id="remaining-time-field"><label for="remaining-minutes">Time after first exit <span class="unit">min</span></label><input id="remaining-minutes" type="number" min="0.01" step="any" placeholder="No extra limit"></div>
+        </div>
+        <div id="remaining-leg-field"><label for="remaining-leg">After the first leg exits</label>
+        <select id="remaining-leg"><option value="hold">Keep the remaining leg’s rules</option><option value="close">Close the remaining leg</option><option value="breakeven">Add a breakeven stop</option></select></div>
+        <label for="validation-date">Validation begins <span class="optional">optional</span></label>
+        <input id="validation-date" type="date" aria-describedby="validation-help">
+        <p id="validation-help" class="hint">US Eastern date. Choose a target on earlier trades, then evaluate it on later trades.</p>
+        <details class="advanced"><summary>Trading costs &amp; quote handling</summary>
+          <div class="field-grid"><div><label for="fee">Fee per contract, per side <span class="unit">$</span></label><input id="fee" type="number" value="0.65" min="0" step="any" required></div><div><label for="slippage">Slippage per share <span class="unit">$</span></label><input id="slippage" type="number" value="0" min="0" step="any" required></div></div>
+          <p class="hint">The actual bid/ask spread is included. Fees are an editable assumption; slippage is an additional cost.</p>
+          <label for="quote-age">Maximum quote age <span class="unit">seconds</span></label><input id="quote-age" type="number" value="60" min="0" step="any" required>
+          <div class="field-grid"><div><label for="entry-window">Entry retry window <span class="unit">seconds</span></label><input id="entry-window" type="number" value="60" min="0" step="any" required></div><div><label for="exit-window">Exit retry window <span class="unit">seconds</span></label><input id="exit-window" type="number" value="60" min="0" step="any" required></div></div>
+        </details>
+        <button id="run-button" class="button primary" type="submit">Run demo comparison <span aria-hidden="true">→</span></button>
+        <p id="form-state" class="hint" role="status" aria-live="polite">Each target uses the same entries and exit rules.</p>
+      </form>
+      <section class="panel saved-panel"><h2>Saved comparisons</h2><label class="sr-only" for="saved-runs">Choose a saved comparison</label><select id="saved-runs"><option value="">No saved comparisons yet</option></select><button class="button secondary" id="load-run" type="button" disabled>Open saved result</button><p class="hint">Runs are saved locally with their settings and input fingerprints.</p></section>
+    </aside>
+    <div class="results-column">
+      <div id="error" class="message error" role="alert" hidden></div>
+      <section id="opend-market" class="panel" hidden aria-label="Selected OpenD option quotes">
+        <div class="section-heading"><div><p class="eyebrow">MOOMOO OPEND · CURRENT DATA</p><h2 id="opend-market-title">Selected contracts</h2></div><span class="pill soft">Quote only</span></div>
+        <p id="opend-market-time" class="hint"></p>
+        <div class="table-scroll"><table><thead><tr><th>Leg / strike</th><th>Bid</th><th>Ask</th><th>Bid / ask size</th><th>IV</th><th>Delta</th><th>Gamma</th><th>Theta</th><th>Vega</th><th>Open interest</th><th>Volume</th></tr></thead><tbody id="opend-quote-rows"></tbody></table></div>
+        <p id="opend-entry-estimate" class="message info"></p>
+        <p class="hint">Prices are per share; sizes are contracts. IV is the percentage supplied by OpenD. Missing fields stay blank. Quotes depend on your market-data permissions and may be stale outside market hours.</p>
+      </section>
+      <section id="empty-state" class="panel empty-state">
+        <span class="pill soft">COMPARE THE WHOLE POSITION</span><h2 id="empty-title">A winning leg is only half the story.</h2><p id="empty-description" class="muted">See whether each target pays off after the other option’s result, the spread and trading costs.</p>
+        <div id="strategy-flow" class="strategy-flow" aria-label="Buy a call and put together, sell them independently, then combine the results"><div class="leg"><span class="leg-symbol">↗</span><strong id="flow-long">Long call</strong><small id="flow-long-note">Own target &amp; exit</small></div><div class="flow-plus">+</div><div class="leg"><span class="leg-symbol put">↘</span><strong id="flow-short">Long put</strong><small id="flow-short-note">Own target &amp; exit</small></div></div>
+        <div class="combined"><span>One combined result</span><strong>Both legs, after costs</strong></div>
+        <div class="empty-notes"><p><b id="empty-first-title">Start with the demo</b><br><span id="empty-first-note">Check the mechanics with four synthetic trades.</span></p><p><b id="empty-second-title">Then use market data</b><br><span id="empty-second-note">Upload historical option quotes for any US stock.</span></p></div>
+      </section>
+      <section id="results" hidden aria-label="Comparison results">
+        <div class="result-heading"><div><p class="eyebrow">COMPARISON RESULTS</p><h2 id="result-title">Target comparison</h2><p id="run-meta" class="hint"></p></div><span id="source-badge" class="pill"></span></div>
+        <p id="result-state" class="message info" hidden></p>
+        <div id="source-note" class="message warning"></div>
+        <p id="result-basis" class="message info"></p>
+        <div class="metrics-grid"><div class="metric"><small>Entries evaluated</small><strong id="entry-count">—</strong></div><div class="metric"><small>Complete for every target</small><strong id="paired-count">—</strong></div><div class="metric"><small>Excluded from comparison</small><strong id="excluded-count">—</strong></div></div>
+        <div class="result-filters"><div><label for="split-filter">Evaluation period</label><select id="split-filter"></select></div><div><label for="stock-filter">Stock</label><select id="stock-filter"></select></div></div>
+        <p id="selection-note" class="message info"></p>
+        <section class="panel"><div class="section-heading"><h3>Average net return</h3><span class="small muted">Both options · after costs</span></div><div id="return-chart"></div><p class="hint">Each bar uses entries completed for every target. Higher hit rates alone do not establish better returns.</p></section>
+        <section class="panel"><h3>Profit target comparison</h3><div class="table-scroll"><table><thead><tr><th>Target</th><th>Paired trades</th><th>Net return</th><th>Mean profit/loss</th><th>Position wins</th><th id="hit-heading">Both targets hit</th><th>Worst 5% return</th></tr></thead><tbody id="score-rows"></tbody></table></div><p id="comparison-note" class="hint"></p></section>
+        <section class="panel"><h3>Difference between targets</h3><div id="intervals" class="small"></div><p class="hint">Intervals use blocks of neighbouring trades. Small samples and overlapping trades limit what these results establish.</p></section>
+        <section class="panel"><div class="section-heading"><h3>Trade outcomes</h3><a id="csv-download" class="text-link" href="#" download>Download CSV ↓</a></div><div class="table-scroll"><table class="ledger-table"><thead><tr><th>Trade / stock</th><th>Target</th><th>Status</th><th id="long-exit-heading">Call exit</th><th id="short-exit-heading">Put exit</th><th>Net profit/loss</th><th>Net return</th><th>Details</th></tr></thead><tbody id="ledger-rows"></tbody></table></div><div class="pagination"><button id="previous-page" class="button small-button" type="button">← Previous</button><span id="page-label" class="hint"></span><button id="next-page" class="button small-button" type="button">Next →</button></div><p class="hint">Incomplete positions have no full-position return. Skipped entries and exclusions remain visible.</p></section>
+        <section class="panel"><h3>Earnings groups</h3><p class="hint">Based on the planned holding window. Missing earnings dates are unknown.</p><div class="table-scroll"><table><thead><tr><th>Group</th><th>Target</th><th>Paired trades</th><th>Mean net return</th></tr></thead><tbody id="earnings-rows"></tbody></table></div></section>
+        <section class="panel"><details><summary>Data quality, run settings &amp; assumptions</summary><div id="quality" class="quality-grid"></div><h4>Settings for this result</h4><dl id="run-settings"></dl><h4>Interpretation</h4><ul id="assumptions" class="hint"></ul><a id="json-download" class="text-link" href="#" download>Download full summary ↓</a></details></section>
+      </section>
+    </div>
+  </div>
+  <footer>Market Lab · Historical options research. Results depend on the supplied quotes and execution assumptions.</footer>
+</main>
+</body>
+</html>

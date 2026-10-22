@@ -1,0 +1,89 @@
+[moomoo]
+host = "127.0.0.1"
+port = 11111
+# Read only MOOMOO_OPEND_HOST/PORT (including owner suffixes) from this file.
+# Environment > local .env > shared_env > the defaults above.
+shared_env = "../market_lab/.env"
+owner = ""
+
+[universe]
+symbols = ["US.AAPL"]
+
+[data]
+directory = "data"
+history_start = "2015-01-01"
+adjustment = "QFQ"
+# Historical datasets lack publication timestamps. Conservative assumed lags;
+# these do not establish a vintage-correct backtest of revised vendor data.
+iv_lag_sessions = 1
+oi_lag_sessions = 2
+options_min_days_to_expiry = 7
+options_max_days_to_expiry = 365
+snapshot_max_age_days = 4
+
+[forecast]
+horizons = [1, 2, 3, 5, 10, 20, 60, 126, 252]
+thresholds = [-0.10, -0.05, -0.03, -0.01, 0.0, 0.01, 0.03, 0.05, 0.10]
+quantiles = [0.01, 0.025, 0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95, 0.975, 0.99]
+intervals = [0.80, 0.95]
+risk_confidence = 0.95
+model = "ensemble"
+paths = 5000
+seed = 42
+
+[model]
+neighbors = 100
+min_training_rows = 200
+markov_weight = 0.5
+transition_prior = 0.5
+min_transition_samples = 15
+markov_window_sessions = 252
+
+[model_store]
+database = "data/models.sqlite3"
+
+[dtmc]
+# RSI is stored as a 0–1 fraction; IV percentile is also 0–1.
+rsi_lower = 0.40
+rsi_upper = 0.60
+bear_ivp_min = 0.65
+neutral_ivp_max = 0.35
+bull_ivp_max = 0.50
+transition_prior = 0.0  # exact row-count MLE where a row has observations
+min_transitions = 100
+min_cell = 15
+window_sessions = 252
+order2_prior_strength = 20.0
+
+[hmm]
+states = 3
+min_rows = 200
+window_sessions = 252
+max_iterations = 100
+restarts = 3
+tolerance = 0.0001
+variance_floor = 0.03
+transition_prior = 0.1
+min_state_mass = 10.0
+min_emission_effective_rows = 20
+required_features = ["return_1", "rv_20", "rsi_14", "macd_hist"]
+optional_features = ["option_iv", "option_iv_percentile"]
+
+[backtest]
+initial_sessions = 756
+step_sessions = 5
+max_origins = 500
+paths = 5000
+
+[calibration]
+enabled = true
+bins = 10
+min_samples = 100
+min_disjoint_windows = 30
+prior_strength = 60.0
+window_samples = 500
+# Do not mix forecasts that used different sets of optional IV/surface features.
+match_features = true
+
+[report]
+directory = "outputs"
