@@ -242,3 +242,70 @@ def test_an_asx_symbol_asking_for_extended_hours_warns_rather_than_raising(monke
         router.get_ohlcv("ZIP.AX", ktype="15min", lookback_days=5, session="eth")
 
     assert any("extended-hours" in str(w.message) for w in caught)
+
+
+def _one_bar():
+    return pd.DataFrame([{"time_key": "2026-10-21 00:00:00", "open": 1.0, "high": 1.0,
+                          "low": 1.0, "close": 1.0, "volume": 1.0}])
+
+
+def test_candlestick_requests_draw_from_the_shared_kline_budget(monkeypatch):
+    """The 60-per-30s limit was measured and recorded but never applied, so a
+    background task could spend it and the Portfolio page got a 500."""
+    from market_lab.data import moomoo_client
+
+    acquired = []
+
+    class _Pace:
+        def acquire(self):
+            acquired.append(1)
+
+        def forget(self):
+            pass
+
+    monkeypatch.setattr(moomoo_client, "limiter", lambda family: _Pace() if family == "kline" else None)
+
+    class _Ctx:
+        def request_history_kline(self, **kwargs):
+            return 0, _one_bar(), None
+
+    client = moomoo_client.MoomooClient()
+    client.quote_ctx = _Ctx()
+    client.get_historical_klines("US.AAPL", ktype="K_DAY", start="2026-10-20", end="2026-10-21")
+    client.get_historical_klines("US.AAPL", ktype="K_DAY", max_count=1)
+
+    assert len(acquired) == 2
+
+
+def test_a_candlestick_refusal_is_retried_once_after_a_window(monkeypatch):
+    from market_lab.data import moomoo_client
+
+    monkeypatch.setattr(moomoo_client.time, "sleep", lambda s: None)
+    replies = [(-1, "Get Historical Candlestick request failed due to high frequency. "
+                    "Maximum 60 times per 30 seconds.", None),
+               (0, _one_bar(), None)]
+
+    class _Ctx:
+        def request_history_kline(self, **kwargs):
+            return replies.pop(0)
+
+    client = moomoo_client.MoomooClient()
+    client.quote_ctx = _Ctx()
+    df = client.get_historical_klines("US.AAPL", ktype="K_DAY", start="2026-10-20", end="2026-10-21")
+
+    assert len(df) == 1 and not replies
+
+
+def test_a_second_candlestick_refusal_still_raises(monkeypatch):
+    from market_lab.data import moomoo_client
+
+    monkeypatch.setattr(moomoo_client.time, "sleep", lambda s: None)
+
+    class _Ctx:
+        def request_history_kline(self, **kwargs):
+            return -1, "request failed due to high frequency.", None
+
+    client = moomoo_client.MoomooClient()
+    client.quote_ctx = _Ctx()
+    with pytest.raises(RuntimeError, match="high frequency"):
+        client.get_historical_klines("US.AAPL", ktype="K_DAY", start="2026-10-20", end="2026-10-21")

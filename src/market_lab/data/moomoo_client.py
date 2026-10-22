@@ -18,11 +18,13 @@ from __future__ import annotations
 
 import datetime as dt
 import math
+import time
 
 import pandas as pd
 from moomoo import AuType, KLType, OpenQuoteContext, RET_OK, SubType
 
 from market_lab.core.ktypes import MINUTES_PER_BAR
+from market_lab.data.moomoo_limits import is_rate_limited, limiter
 
 # Rough US-equities trading calendar, used only to estimate how many calendar
 # days back to look for a given bar count when no explicit `start` is given
@@ -31,6 +33,30 @@ from market_lab.core.ktypes import MINUTES_PER_BAR
 # see that function's docstring for why erring long is the failure mode to avoid.
 _TRADING_MINUTES_PER_DAY = 6.5 * 60
 _TRADING_DAYS_PER_WEEK = 5
+
+
+# A refusal means our model of the server's window is already wrong, so wait
+# out a whole window before the one retry.
+_KLINE_REFUSAL_WAIT_SECONDS = 31.0
+
+
+def _paced_history_kline(ctx, **kwargs):
+    """`request_history_kline` under the shared, measured candlestick budget.
+
+    Every caller in this process -- scheduled tasks, briefs, the portfolio and
+    chart pages -- draws from one 60-per-30s allowance. Unpaced, a background
+    task could spend it and the next page load got "high frequency" back as a
+    500. One refusal is retried after a full window.
+    """
+    pace = limiter("kline")
+    for attempt in range(2):
+        pace.acquire()
+        ret, data, key = ctx.request_history_kline(**kwargs)
+        if ret == RET_OK or attempt or not is_rate_limited(data):
+            return ret, data, key
+        pace.forget()
+        time.sleep(_KLINE_REFUSAL_WAIT_SECONDS)
+    raise AssertionError("unreachable")
 
 
 def _estimate_calendar_days(ktype: str, max_count: int) -> int:
@@ -181,8 +207,8 @@ class MoomooClient:
         autype_enum = getattr(AuType, autype, AuType.QFQ)
 
         if start is not None:
-            ret, data, _ = ctx.request_history_kline(
-                code=code, start=start, end=end, ktype=ktype_enum, autype=autype_enum, max_count=max_count,
+            ret, data, _ = _paced_history_kline(
+                ctx, code=code, start=start, end=end, ktype=ktype_enum, autype=autype_enum, max_count=max_count,
                 **session_kwargs,
             )
             if ret != RET_OK:
@@ -205,8 +231,8 @@ class MoomooClient:
         data = None
         for attempt in range(4):
             start = (end_date - dt.timedelta(days=days_back)).isoformat()
-            ret, data, _ = ctx.request_history_kline(
-                code=code, start=start, end=end, ktype=ktype_enum, autype=autype_enum, max_count=fetch_max_count,
+            ret, data, _ = _paced_history_kline(
+                ctx, code=code, start=start, end=end, ktype=ktype_enum, autype=autype_enum, max_count=fetch_max_count,
                 **session_kwargs,
             )
             if ret != RET_OK:

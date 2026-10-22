@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Dict, List, Optional
@@ -8,6 +9,8 @@ import pandas as pd
 
 from market_lab.data import quote_provider
 from market_lab.data.router import OhlcvTimeoutError, get_ohlcv_with_timeout
+
+logger = logging.getLogger(__name__)
 
 fetch_prices_resilient = quote_provider.fetch_prices_resilient
 custom_futu_connection_status = quote_provider.futu_connection_status
@@ -51,6 +54,9 @@ def _fetch_daily_closes(ticker: str, lookback_days: int) -> Optional[pd.Series]:
         )
     except OhlcvTimeoutError:
         return None
+    except RuntimeError as exc:  # a gateway refusal for one ticker, e.g. its rate limit
+        logger.warning("daily closes unavailable for %s: %s", ticker, exc)
+        return None
     if df is None or df.empty:
         return None
     df = _lower_columns(df)
@@ -66,7 +72,8 @@ def fetch_last_and_prev_close(tickers: List[str]) -> Dict[str, LastAndPrevClose]
 
     A ticker with no data, or fewer than 2 daily bars in the lookback
     window (e.g. it only just started trading), gets `None` for whichever
-    side it's missing.
+    side it's missing -- as does one whose fetch the gateway refuses, so a
+    single bad symbol renders as a missing price, not a failed page.
     """
     normalized = [str(t).strip().upper() for t in tickers]
     if not normalized:
@@ -111,6 +118,9 @@ def fetch_price_history(tickers: List[str], start: str, end: str) -> Dict[str, p
                 timeout_seconds=_PRICE_FETCH_TIMEOUT_SECONDS,
             )
         except OhlcvTimeoutError:
+            return None
+        except RuntimeError as exc:
+            logger.warning("price history unavailable for %s: %s", ticker, exc)
             return None
         if df is None or df.empty:
             return None
