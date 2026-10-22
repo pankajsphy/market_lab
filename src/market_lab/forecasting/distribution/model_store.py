@@ -55,10 +55,16 @@ class ModelStore:
         digest = hashlib.sha256(json.dumps({"symbol": symbol, "model": model,
                                           "settings": settings, "schema": 1}, sort_keys=True).encode())
         root = Path(__file__).parent
-        names = ["model_store.py", "features.py", "core/indicators.py", "models/regimes.py", "models/sequence_paths.py"]
+        names = ["model_store.py", "features.py", "models/sequence_paths.py"]
         names.append(f"models/{'dtmc' if model == 'dtmc2' else model}.py")
         for name in names:
             digest.update((root/name).read_bytes())
+        # Shared with the rest of market_lab: a change there must invalidate a
+        # stored fit just as a change here does.
+        from market_lab.core import indicators
+        from market_lab.probabilities import regimes
+        for module in (indicators, regimes):
+            digest.update(Path(module.__file__).read_bytes())
         for frame in (bars, features):
             digest.update(str(list(frame.columns)).encode())
             digest.update(pd.util.hash_pandas_object(frame, index=True).to_numpy().tobytes())

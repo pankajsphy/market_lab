@@ -4,8 +4,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from .core import indicators as ta
-from .models import regimes
+from market_lab.core import indicators as ta
+from market_lab.probabilities import regimes
 
 
 def build_features(bars, options=None, surface=None, *, iv_lag=1, oi_lag=2, max_age_days=4):

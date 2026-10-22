@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from .moomoo_frames import numeric
+from market_lab.data.moomoo_frames import numeric
 
 
 def summarize_surface(frame, spot, observed_at):

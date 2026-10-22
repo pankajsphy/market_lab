@@ -15,9 +15,15 @@ def experiment_signature(bars, options, surface, cfg):
     # Invalidate stored evidence after changes to producers, features or scoring.
     root = Path(__file__).parent
     for name in ("engine.py", "features.py", "calibration.py", "backtest.py", "provenance.py",
-                 "core/indicators.py", "models/analog.py", "models/markov.py", "models/regimes.py", "models/distribution.py",
+                 "models/analog.py", "models/markov.py", "models/distribution.py",
                  "models/dtmc.py", "models/hmm.py", "models/sequence_paths.py", "model_store.py"):
         digest.update((root / name).read_bytes())
+    # Shared with the rest of market_lab now, so a change there (an RSI
+    # convention, the regime classifier) invalidates stored evidence too.
+    from market_lab.core import indicators
+    from market_lab.probabilities import regimes
+    for module in (indicators, regimes):
+        digest.update(Path(module.__file__).read_bytes())
     for frame in (bars, options, surface):
         if frame is None:
             digest.update(b"missing")

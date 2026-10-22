@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from . import regimes
+from market_lab.probabilities import regimes
 from .distribution import Distribution
 
 

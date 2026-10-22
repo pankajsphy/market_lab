@@ -11,7 +11,7 @@ from contextlib import contextmanager
 import numpy as np
 import pandas as pd
 
-from .moomoo_frames import scrub
+from market_lab.data.moomoo_frames import scrub
 
 
 def json_safe(value):

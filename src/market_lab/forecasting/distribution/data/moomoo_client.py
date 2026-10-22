@@ -14,9 +14,9 @@ import time
 
 import pandas as pd
 
-from .moomoo_limits import limiter, is_rate_limited
+from market_lab.data.moomoo_limits import limiter, is_rate_limited
 from .storage import validate_bars, save_csv, save_json, stamp
-from . import moomoo_options
+from market_lab.data import moomoo_options
 
 
 class PacedContext:

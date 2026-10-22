@@ -9,13 +9,14 @@ import pytest
 from market_lab.forecasting.distribution.config import load, validate, horizons
 from market_lab.forecasting.distribution.demo import synthetic_data
 from market_lab.forecasting.distribution.features import build_features
-from market_lab.forecasting.distribution.models import regimes, analog, markov
+from market_lab.forecasting.distribution.models import analog, markov
+from market_lab.probabilities import regimes
 from market_lab.forecasting.distribution.models.distribution import Distribution, mixture
 from market_lab.forecasting.distribution.data.storage import validate_bars, save_json
 from market_lab.forecasting.distribution.data.surface import summarize_surface
 from market_lab.forecasting.distribution.data.moomoo_client import MoomooClient
-from market_lab.forecasting.distribution.data.moomoo_options import _paged
-from market_lab.forecasting.distribution.core.indicators import rsi, mfi
+from market_lab.data.moomoo_options import _paged
+from market_lab.core.indicators import rsi, mfi
 
 
 @pytest.fixture
@@ -184,6 +185,20 @@ def test_backtest_signature_changes_on_data_or_model_revision(dataset):
 
 
 def test_gateway_placeholder_normalization():
-    from market_lab.forecasting.distribution.data.moomoo_frames import numeric, records
+    from market_lab.data.moomoo_frames import numeric, records
     frame = pd.DataFrame({"iv":["N/A", "25.0", float("inf")]})
     assert records(numeric(frame,["iv"])) == [{"iv":None},{"iv":25.0},{"iv":None}]
+
+
+def test_identities_hash_existing_sources_including_shared_modules():
+    """Both code hashes read source files by path; a moved module must not break
+    them (the dedupe into market_lab did, and no test caught it)."""
+    import pandas as pd
+    from market_lab.forecasting.distribution.model_store import ModelStore
+    from market_lab.forecasting.distribution.provenance import experiment_signature
+
+    bars = pd.DataFrame({"close": [1.0, 2.0]})
+    for model in ("markov", "analog", "dtmc", "dtmc2", "hmm"):
+        assert len(ModelStore.identity("US.X", model, bars, bars, {})) == 64
+    cfg = load(Path(__file__).parents[3] / "config" / "forecasting.toml")
+    assert len(experiment_signature(bars, None, None, cfg)) == 64

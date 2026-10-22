@@ -37,6 +37,9 @@ def rsi(series: pd.Series, window: int = 14) -> pd.Series:
     result = 100 - (100 / (1 + rs))
     # Where avg_loss is 0 and avg_gain > 0, RSI is 100.
     result = result.where(avg_loss != 0, 100.0)
+    # No gains *and* no losses -- a flat window -- is neutral, not maximally
+    # overbought. (Upstreamed from market_lab_sim, which corrected it.)
+    result = result.mask((avg_loss == 0) & (avg_gain == 0), 50.0)
     return result
 
 
@@ -110,7 +113,7 @@ def mfi(df: pd.DataFrame, window: int = 14) -> pd.Series:
     result = 100 - (100 / (1 + ratio))
     # No down-flow at all in the window means every move was up: 100, the
     # same convention `rsi` above uses for a zero average loss.
-    return result.where(negative != 0, 100.0).rename("mfi")
+    return result.where(negative != 0, 100.0).mask((negative == 0) & (positive == 0), 50.0).rename("mfi")
 
 
 def atr(df: pd.DataFrame, window: int = 14) -> pd.Series:
