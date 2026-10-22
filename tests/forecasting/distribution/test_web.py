@@ -7,9 +7,9 @@ import re
 import pandas as pd
 import pytest
 
-from market_lab_sim.strangle import compare_targets
-from market_lab_sim.strangle_cli import synthetic_strangles
-from market_lab_sim.web import ResearchServer, run_comparison
+from market_lab.forecasting.distribution.strangle import compare_targets
+from market_lab.forecasting.distribution.strangle_cli import synthetic_strangles
+from market_lab.forecasting.distribution.web import ResearchServer, run_comparison
 
 
 def upload_payload():
@@ -164,8 +164,8 @@ def test_saved_run_download_rejects_file_symlink_outside_run(tmp_path):
 
 @pytest.mark.parametrize('strategy,option_type', [('ratio_spread', 'call'), ('ratio_spread', 'put'), ('backspread', 'call'), ('backspread', 'put')])
 def test_spread_web_dispatch_matches_core_and_upload_schema(strategy, option_type):
-    from market_lab_sim.spreads import SpreadStructure, compare_targets as compare_spreads
-    from market_lab_sim.spreads_cli import synthetic_spreads
+    from market_lab.forecasting.distribution.spreads import SpreadStructure, compare_targets as compare_spreads
+    from market_lab.forecasting.distribution.spreads_cli import synthetic_spreads
     structure = SpreadStructure(strategy, option_type)
     inputs = synthetic_spreads(structure)
     expected, expected_ledger = compare_spreads(*inputs, structure=structure)

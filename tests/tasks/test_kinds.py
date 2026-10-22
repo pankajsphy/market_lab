@@ -195,7 +195,7 @@ def test_catalogue_exposes_schemas():
 
     cat = {k["name"]: k for k in kinds_catalogue()}
     assert set(cat) == {"refresh_option_marks", "option_vol_history", "squeeze_daily", "squeeze_weekly", "probability_sweep",
-                         "watchlist_briefs", "level_watch"}
+                         "watchlist_briefs", "level_watch", "refresh_price_forecasts", "evaluate_price_forecasts"}
     assert "rule" in cat["level_watch"]["params_schema"]["properties"]
     assert cat["level_watch"]["raises_alerts"] and not cat["probability_sweep"]["raises_alerts"]
 

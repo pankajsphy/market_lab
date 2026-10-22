@@ -5,8 +5,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from market_lab_sim.strangle import StrangleRules, StrangleTrade, compare_targets, replay_trade, trades_from_frame
-from market_lab_sim.strangle_cli import synthetic_strangles
+from market_lab.forecasting.distribution.strangle import StrangleRules, StrangleTrade, compare_targets, replay_trade, trades_from_frame
+from market_lab.forecasting.distribution.strangle_cli import synthetic_strangles
 
 
 @pytest.fixture
@@ -233,7 +233,7 @@ def test_overlapping_trade_drawdown_is_not_presented_as_portfolio_drawdown(marke
 
 
 def test_csv_cli_works_without_gateway_config_and_writes_strict_json(tmp_path):
-    from market_lab_sim.cli import main
+    from market_lab.forecasting.distribution.cli import main
     assert main(["--config", str(tmp_path / "missing.toml"), "strangle", "--demo", "--output-dir", str(tmp_path)]) == 0
     summary_path = tmp_path / "demo/summary.json"
     assert "NaN" not in summary_path.read_text()

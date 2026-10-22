@@ -28,14 +28,23 @@ def horizons(value: str) -> list[int]:
     return sorted(set(int(v) for v in value.split(",")))
 
 
-def load(path: str | Path = "config.toml") -> dict:
-    path = Path(path).resolve()
+# Inside market_lab the config lives in the repo's config/ folder, and every
+# directory in it is relative to that file -- not to whatever directory a
+# command happens to be run from.
+DEFAULT_CONFIG = Path(__file__).resolve().parents[4] / "config" / "forecasting.toml"
+
+
+def load(path: str | Path | None = None) -> dict:
+    path = Path(path or os.environ.get("MARKET_LAB_FORECAST_CONFIG") or DEFAULT_CONFIG).resolve()
     with path.open("rb") as f:
         cfg = tomllib.load(f)
     cfg = deepcopy(cfg)
     cfg["root"] = path.parent
+    # Scratch space for scheduled runs and their lock: beside the reports
+    # (gitignored), never inside config/.
     for group in ("data", "report"):
         cfg[group]["directory"] = (path.parent / cfg[group]["directory"]).resolve()
+    cfg["work"] = cfg["report"]["directory"] / "work"
     cfg.setdefault("model_store", {"database": "data/models.sqlite3"})
     cfg["model_store"]["database"] = (path.parent / cfg["model_store"]["database"]).resolve()
     cfg["universe"]["symbols"] = [symbol(v) for v in cfg["universe"]["symbols"]]

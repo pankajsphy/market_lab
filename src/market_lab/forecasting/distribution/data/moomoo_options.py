@@ -23,7 +23,7 @@ from __future__ import annotations
 import pandas as pd
 RET_OK = 0  # SDK success code; keep offline feature work free of SDK import side effects.
 
-from market_lab_sim.data.moomoo_frames import as_frame, numeric, scrub
+from market_lab.forecasting.distribution.data.moomoo_frames import as_frame, numeric, scrub
 
 _OVERVIEW_NUMERIC = (
     "call_volume", "put_volume", "call_open_interest", "put_open_interest",

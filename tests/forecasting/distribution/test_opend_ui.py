@@ -7,8 +7,8 @@ import json
 import pandas as pd
 import pytest
 
-from market_lab_sim.data.opend_ui import OpenDData, Recordings, quote_row, session_for
-from market_lab_sim.web import ResearchServer, run_comparison
+from market_lab.forecasting.distribution.data.opend_ui import OpenDData, Recordings, quote_row, session_for
+from market_lab.forecasting.distribution.web import ResearchServer, run_comparison
 
 
 class FakeClient:

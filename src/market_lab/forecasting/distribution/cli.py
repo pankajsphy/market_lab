@@ -86,7 +86,7 @@ def generate_report(bars, options, surface, cfg, code, source, *, evaluation=Non
 
 def parser():
     p = argparse.ArgumentParser(description="Market Lab stock probability research")
-    p.add_argument("--config", default="config.toml")
+    p.add_argument("--config", default=None, help="defaults to config/forecasting.toml")
     sub = p.add_subparsers(dest="command", required=True)
     for name in ("collect", "snapshot", "forecast", "backtest", "demo", "doctor", "serve", "models", "compare"):
         cmd = sub.add_parser(name)

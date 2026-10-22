@@ -6,16 +6,16 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from market_lab_sim.config import load, validate, horizons
-from market_lab_sim.demo import synthetic_data
-from market_lab_sim.features import build_features
-from market_lab_sim.models import regimes, analog, markov
-from market_lab_sim.models.distribution import Distribution, mixture
-from market_lab_sim.data.storage import validate_bars, save_json
-from market_lab_sim.data.surface import summarize_surface
-from market_lab_sim.data.moomoo_client import MoomooClient
-from market_lab_sim.data.moomoo_options import _paged
-from market_lab_sim.core.indicators import rsi, mfi
+from market_lab.forecasting.distribution.config import load, validate, horizons
+from market_lab.forecasting.distribution.demo import synthetic_data
+from market_lab.forecasting.distribution.features import build_features
+from market_lab.forecasting.distribution.models import regimes, analog, markov
+from market_lab.forecasting.distribution.models.distribution import Distribution, mixture
+from market_lab.forecasting.distribution.data.storage import validate_bars, save_json
+from market_lab.forecasting.distribution.data.surface import summarize_surface
+from market_lab.forecasting.distribution.data.moomoo_client import MoomooClient
+from market_lab.forecasting.distribution.data.moomoo_options import _paged
+from market_lab.forecasting.distribution.core.indicators import rsi, mfi
 
 
 @pytest.fixture
@@ -118,7 +118,7 @@ def test_surface_interpolates_total_variance_in_decimal_units():
 
 
 def test_history_pagination_and_context_cleanup(monkeypatch):
-    monkeypatch.setattr("market_lab_sim.data.moomoo_client.limiter",lambda _:SimpleNamespace(acquire=lambda:None))
+    monkeypatch.setattr("market_lab.forecasting.distribution.data.moomoo_client.limiter",lambda _:SimpleNamespace(acquire=lambda:None))
     rows = [{"time_key":f"2025-01-0{i}","open":100.,"high":101.,"low":99.,"close":100.,"volume":10.} for i in (2,3)]
     class Fake:
         closed = False
@@ -143,7 +143,7 @@ def test_options_history_repeated_page_refuses_partial_data():
 
 
 def test_config_and_strict_json(tmp_path):
-    cfg = load(Path(__file__).parents[1]/"config.toml")
+    cfg = load(Path(__file__).parents[3]/"config"/"forecasting.toml")
     cfg["forecast"]["horizons"] = [-1]
     with pytest.raises(ValueError,match="Horizons"):
         validate(cfg)
@@ -153,16 +153,16 @@ def test_config_and_strict_json(tmp_path):
 
 
 def test_backtest_uses_recent_matured_origins_for_each_horizon(dataset, monkeypatch):
-    from market_lab_sim.backtest import evaluate
+    from market_lab.forecasting.distribution.backtest import evaluate
     bars, options = dataset
-    cfg = load(Path(__file__).parents[1]/"config.toml")
+    cfg = load(Path(__file__).parents[3]/"config"/"forecasting.toml")
     cfg["forecast"]["horizons"] = [1,60]
     cfg["backtest"].update(initial_sessions=500, max_origins=2, step_sessions=20)
     seen = []
     def fake_forecast(prefix, config, **kwargs):
         seen.append((prefix.index[-1],len(prefix)))
         return {}, {h:Distribution([-.1,.1]) for h in config["forecast"]["horizons"]}
-    monkeypatch.setattr("market_lab_sim.backtest.forecast", fake_forecast)
+    monkeypatch.setattr("market_lab.forecasting.distribution.backtest.forecast", fake_forecast)
     summary, rows = evaluate(bars,cfg,code="SYNTHETIC",options=options)
     assert rows[rows.horizon_sessions == 1].origin.max() > rows[rows.horizon_sessions == 60].origin.max()
     assert all(row.label_end <= str(bars.index[-1].date()) for row in rows.itertuples())
@@ -172,9 +172,9 @@ def test_backtest_uses_recent_matured_origins_for_each_horizon(dataset, monkeypa
 
 
 def test_backtest_signature_changes_on_data_or_model_revision(dataset):
-    from market_lab_sim.provenance import experiment_signature
+    from market_lab.forecasting.distribution.provenance import experiment_signature
     bars,options = dataset
-    cfg = load(Path(__file__).parents[1]/"config.toml")
+    cfg = load(Path(__file__).parents[3]/"config"/"forecasting.toml")
     original = experiment_signature(bars,options,None,cfg)
     options.loc[100,"iv"] += 1
     assert original != experiment_signature(bars,options,None,cfg)
@@ -184,6 +184,6 @@ def test_backtest_signature_changes_on_data_or_model_revision(dataset):
 
 
 def test_gateway_placeholder_normalization():
-    from market_lab_sim.data.moomoo_frames import numeric, records
+    from market_lab.forecasting.distribution.data.moomoo_frames import numeric, records
     frame = pd.DataFrame({"iv":["N/A", "25.0", float("inf")]})
     assert records(numeric(frame,["iv"])) == [{"iv":None},{"iv":25.0},{"iv":None}]

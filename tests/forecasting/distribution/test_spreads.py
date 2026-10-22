@@ -5,9 +5,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from market_lab_sim.spreads import SpreadStructure, SpreadRules, SpreadTrade, replay_trade, compare_targets, trades_from_frame
-from market_lab_sim.spreads_cli import synthetic_spreads
-from market_lab_sim.cli import main
+from market_lab.forecasting.distribution.spreads import SpreadStructure, SpreadRules, SpreadTrade, replay_trade, compare_targets, trades_from_frame
+from market_lab.forecasting.distribution.spreads_cli import synthetic_spreads
+from market_lab.forecasting.distribution.cli import main
 
 
 def fixture(structure=None):

@@ -1,4 +1,10 @@
-"""Scheduled refresh/evaluation of the sibling stock-probability project."""
+"""Scheduled refresh/evaluation of the distribution forecasters (market_lab.forecasting.distribution).
+
+Each run is a child process (`python -m ...distribution.scheduled`) so that
+stopping or timing out a long evaluation cannot leave an orphan computation
+inside the API process; the request and log live in the forecasting work
+folder beside the reports.
+"""
 from __future__ import annotations
 
 import json
@@ -8,7 +14,6 @@ import re
 import subprocess
 import sys
 import time
-import tomllib
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -54,12 +59,13 @@ class ForecastParams(BaseModel):
         return self
 
 
-def _root() -> Path:
-    default = Path(__file__).resolve().parents[3].parent / "market_lab_sim"
-    return Path(os.environ.get("MARKET_LAB_SIM_ROOT") or default).expanduser().resolve()
+def _config() -> dict:
+    from market_lab.forecasting.distribution import config
+
+    return config.load()
 
 
-def _targets(params, root):
+def _targets(params, cfg):
     if params.source == "tickers":
         return params.tickers
     if params.source == "watchlist":
@@ -67,38 +73,34 @@ def _targets(params, root):
         from market_lab.data.router import market_of
         values = [t.ticker for t in load_watchlist() if market_of(t.ticker) == "US"]
     else:
-        with (root / "config.toml").open("rb") as stream:
-            values = tomllib.load(stream)["universe"]["symbols"]
+        values = cfg["universe"]["symbols"]
     return ForecastParams.clean_tickers(values) or []
 
 
 def _run(params, ctx, mode):
     from .kinds import Outcome
 
-    root = _root()
-    if not (root / "src/market_lab_sim/scheduled.py").is_file():
-        return Outcome("failed", "The probability simulation project is unavailable or needs the scheduling integration.")
-    targets = _targets(params, root)
+    cfg = _config()
+    targets = _targets(params, cfg)
     if not targets:
         return Outcome("insufficient_data", "No US stock tickers in the selected watchlist.")
     if ctx.mode == "dry_run":
         targets = targets[:1]
-    work = root / "work" / "scheduled_runs" / ctx.run_id
+    work = cfg["work"] / "scheduled_runs" / ctx.run_id
     work.mkdir(parents=True, exist_ok=True)
     request = work / "request.json"
     request.write_text(json.dumps({"mode": mode, "dry_run": ctx.mode == "dry_run", "symbols": targets,
                                    "models": params.models, "collect_data": params.collect_data,
-                                   "report_directory": os.environ.get("MARKET_LAB_SIM_REPORT_DIR")}), encoding="utf-8")
+                                   "report_directory": os.environ.get("MARKET_LAB_FORECAST_REPORT_DIR")}), encoding="utf-8")
     env = dict(os.environ)
-    env["PYTHONPATH"] = str(root / "src") + os.pathsep + env.get("PYTHONPATH", "")
     env["PYTHONDONTWRITEBYTECODE"] = "1"
-    command = [sys.executable, "-u", "-m", "market_lab_sim.scheduled", "--request", str(request)]
+    command = [sys.executable, "-u", "-m", "market_lab.forecasting.distribution.scheduled", "--request", str(request)]
     log = work / "run.log"
     ctx.progress(f"Starting {mode} for {len(targets)} ticker(s)")
     deadline = time.monotonic() + params.timeout_minutes * 60
     interrupted = None
     with log.open("w", encoding="utf-8") as stream:
-        process = subprocess.Popen(command, cwd=root, env=env, stdout=stream, stderr=subprocess.STDOUT)
+        process = subprocess.Popen(command, cwd=cfg["root"].parent, env=env, stdout=stream, stderr=subprocess.STDOUT)
         try:
             last_line = ""
             while process.poll() is None:

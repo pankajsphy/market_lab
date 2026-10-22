@@ -3,14 +3,14 @@ host = "127.0.0.1"
 port = 11111
 # Read only MOOMOO_OPEND_HOST/PORT (including owner suffixes) from this file.
 # Environment > local .env > shared_env > the defaults above.
-shared_env = "../market_lab/.env"
+shared_env = "../.env"
 owner = ""
 
 [universe]
 symbols = ["US.AAPL"]
 
 [data]
-directory = "data"
+directory = "../src/market_lab/forecasting/data/distribution"
 history_start = "2015-01-01"
 adjustment = "QFQ"
 # Historical datasets lack publication timestamps. Conservative assumed lags;
@@ -40,7 +40,7 @@ min_transition_samples = 15
 markov_window_sessions = 252
 
 [model_store]
-database = "data/models.sqlite3"
+database = "../src/market_lab/forecasting/data/models.sqlite3"
 
 [dtmc]
 # RSI is stored as a 0–1 fraction; IV percentile is also 0–1.
@@ -86,4 +86,4 @@ window_samples = 500
 match_features = true
 
 [report]
-directory = "outputs"
+directory = "../outputs/forecasting"

@@ -1,7 +1,9 @@
-"""Read saved market_lab_sim reports without running models or an extra server.
+"""Read saved distribution-forecast reports without running models.
 
-Only the generated US forecast/comparison HTML files are exposed. The
-simulation project and its data remain independent of the dashboard runtime.
+Only the generated US forecast/comparison HTML files are exposed -- never the
+datasets or the model store. Reports are written by
+`market_lab.forecasting.distribution` (its CLI or the scheduled task) into the
+report directory named in config/forecasting.toml.
 """
 from __future__ import annotations
 
@@ -36,20 +38,19 @@ _NO_CACHE = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
 
 
 def _directory() -> Path:
-    override = os.environ.get("MARKET_LAB_SIM_REPORT_DIR")
+    override = os.environ.get("MARKET_LAB_FORECAST_REPORT_DIR")
     if override:
         return Path(override).expanduser().resolve()
-    default = Path(__file__).resolve().parents[3].parent / "market_lab_sim"
-    project = Path(os.environ.get("MARKET_LAB_SIM_ROOT") or default).expanduser().resolve()
-    config_file = project / "config.toml"
+    from market_lab.forecasting.distribution.config import DEFAULT_CONFIG
+
     try:
-        with config_file.open("rb") as stream:
-            directory = tomllib.load(stream).get("report", {}).get("directory", "outputs")
+        with DEFAULT_CONFIG.open("rb") as stream:
+            directory = tomllib.load(stream).get("report", {}).get("directory", "../outputs/forecasting")
     except FileNotFoundError:
-        directory = "outputs"
+        directory = "../outputs/forecasting"
     except (OSError, ValueError, TypeError) as exc:
         raise HTTPException(503, "The forecast report location could not be read.") from exc
-    return (project / directory).resolve()
+    return (DEFAULT_CONFIG.parent / directory).resolve()
 
 
 def _contained_file(root: Path, name: str) -> Path | None:

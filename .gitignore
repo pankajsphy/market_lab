@@ -54,3 +54,7 @@ notebooks/scratch/
 *.sqlite3-wal
 *.sqlite3-shm
 *.sqlite3
+
+# Forecasting datasets and model stores: bars, option history, surfaces --
+# re-collectable, large, and not source.
+src/market_lab/forecasting/data/

@@ -54,7 +54,7 @@ def execute(request_file):
         raise ValueError("Select at least two supported probability models.")
     codes = [config.symbol(code) for code in request["symbols"]]
     completed, skipped, failures = [], [], []
-    lock_path = cfg["root"] / "work" / "scheduled_runs" / "models.lock"
+    lock_path = cfg["work"] / "scheduled_runs" / "models.lock"
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     with lock_path.open("a+") as lock:
         try:
