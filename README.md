@@ -248,6 +248,13 @@ data directly: `get_stock_quote`, `get_market_snapshot`, `get_order_book`,
 Python side is analysis only. Treat them as out of scope.
 
 
+## Option strategy backtests
+
+**Options → Strategy backtests** (`/options/backtest`) compares profit targets for
+long strangles, ratio spreads and backspreads on the synthetic demo, uploaded
+historical quotes, or quotes recorded through OpenD (read-only; no orders).
+Engines: `market_lab.options.backtest`; guides in [`docs/forecasting/`](docs/forecasting/).
+
 ## Saved price forecasts and scheduled model refreshes
 
 Open **Research → Forecasts** (`/forecasts`) for the probability model
@@ -257,13 +264,15 @@ transition matrix and calibration controls remain interactive. Ticker and
 report selections are linkable, e.g. `/forecasts?symbol=US.AAPL&report=hmm`.
 Reports follow the dashboard theme. “Refresh reports” reloads saved results.
 
-The dashboard reads the sibling `market_lab_sim/config.toml` report directory
-(default `../market_lab_sim/outputs`), so the separate server on port 8767 is
-not required. Set `MARKET_LAB_SIM_ROOT` to relocate that project, or
-`MARKET_LAB_SIM_REPORT_DIR` to override the shared output directory. The API
-only serves recognized US forecast/comparison HTML files; raw datasets and
-model databases are not exposed. Missing or incomplete reports have explicit
-empty/error states. Data and report dates are displayed independently.
+Reports are produced by `market_lab.forecasting.distribution` (formerly the
+sibling `market_lab_sim`) into `outputs/forecasting/`, the report directory in
+`config/forecasting.toml`; set `MARKET_LAB_FORECAST_REPORT_DIR` to override it.
+The API only serves recognised US forecast/comparison HTML files; datasets and
+model stores are never exposed. The page also shows the experimental
+next-session **direction** forecaster (`market_lab.forecasting.direction`) with
+its measured result. See
+[`src/market_lab/forecasting/distribution/README.md`](src/market_lab/forecasting/distribution/README.md)
+for the models and the CLI.
 
 Two task kinds are available in **Tasks → New task**, also linked from Forecasts:
 
@@ -277,7 +286,7 @@ runs after midnight following each US weekday. The scheduler follows New York
 time across daylight-saving changes. These are weekday schedules, not an
 exchange-holiday calendar: unchanged data/settings reuse existing results.
 Schedules, tickers, models, data collection and time limits are editable.
-The default universe is the simulation project's configured watchlist; the
+The default universe is `[universe].symbols` in `config/forecasting.toml`; the
 market_lab US watchlist or explicit tickers can be selected instead.
 
 Jobs use the existing review → dry run → enable lifecycle and Runs history.
@@ -285,7 +294,7 @@ Dry runs use one ticker, isolated report/model storage, and at most 20
 forecast origins for evaluation. They may collect real data but do not replace
 published forecasts. A dry run checks the workflow, not forecast accuracy.
 The runner uses a stoppable child process and a shared forecast-job lock.
-Logs/results are saved under `market_lab_sim/work/scheduled_runs/<run-id>`.
+Logs/results are saved under `outputs/forecasting/work/scheduled_runs/<run-id>`.
 Reports are staged per ticker and each published file is replaced atomically
 only after its requested model set succeeds. Failed ticker runs keep the
 previous published reports; completed tickers remain available.

@@ -1,6 +1,6 @@
 # Ratio spreads and backspreads
 
-Open the local Options strategies page (`http://127.0.0.1:8767/strangle` or `/options`). Choose **Ratio spread** or **Backspread**, then **Calls** or **Puts**. Strangle remains available with its existing independent exits.
+Open the local Options strategies page (`/options/backtest` or `/options`). Choose **Ratio spread** or **Backspread**, then **Calls** or **Puts**. Strangle remains available with its existing independent exits.
 
 | Strategy | Default long leg | Default short leg | Intact-contract expiry loss |
 | --- | --- | --- | --- |
@@ -38,7 +38,7 @@ Targets are compared on identical entries. Paired metrics exclude a trade if any
 ## Python and command line
 
 ```python
-from market_lab_sim.spreads import SpreadStructure, SpreadRules, compare_targets
+from market_lab.options.backtest.spreads import SpreadStructure, SpreadRules, compare_targets
 
 summary, ledger = compare_targets(
     quotes, entries, sessions,
@@ -51,8 +51,8 @@ summary, ledger = compare_targets(
 ```
 
 ```bash
-./scripts/run.sh spread --demo --strategy backspread --option-type put
-./scripts/run.sh spread --strategy ratio_spread --option-type call \
+uv run python -m market_lab.forecasting.distribution spread --demo --strategy backspread --option-type put
+uv run python -m market_lab.forecasting.distribution spread --strategy ratio_spread --option-type call \
   --long-count 1 --short-count 2 --capital-basis 1000 \
   --quotes quotes.csv --trades entries.csv --sessions sessions.csv \
   --symbols AAPL NFLX --take-profits 0.10 0.15 --stop-loss 0.20 \

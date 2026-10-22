@@ -1,57 +1,43 @@
-# Market Lab Sim
+# Distribution forecasts (formerly market_lab_sim)
 
 A working US stock probability research project using the same OpenD gateway and data conventions as `market_lab`. It collects prices and historical underlying options data, builds causal daily features, forecasts return distributions, and measures out-of-sample probability quality.
 
-It also includes an independent intraday quote backtester for long call/put strangles on any US stock with standard listed options. See [the strangle module](docs/strangle.md) for inputs, Python usage, execution assumptions and target comparisons.
+It also includes an independent intraday quote backtester for long call/put strangles on any US stock with standard listed options. See [the strangle module](../../../../docs/forecasting/strangle.md) for inputs, Python usage, execution assumptions and target comparisons.
 
-## Run on this machine
+## Running it
 
-The launcher uses this project's `.venv` if present, otherwise the existing sibling `market_lab/.venv`. It does not change that environment. Python 3.11+ is required.
-
-```bash
-cd ~/Documents/personal/market_lab_sim
-./scripts/run.sh doctor
-./scripts/run.sh collect --symbols AAPL MSFT
-./scripts/run.sh snapshot --symbols AAPL
-./scripts/run.sh backtest --symbols AAPL
-./scripts/run.sh forecast --symbols AAPL
-./scripts/run.sh forecast --symbols AAPL --model dtmc
-./scripts/run.sh forecast --symbols AAPL --model dtmc2
-./scripts/run.sh forecast --symbols AAPL --model hmm
-./scripts/run.sh models --symbols AAPL
-./scripts/run.sh compare --symbols AAPL
-./scripts/run.sh demo --backtest
-./scripts/run.sh strangle --demo
-```
-
-Forecasts are saved as standalone interactive HTML and strict JSON in `outputs/`. `backtest` now also fits eligible calibration maps and refreshes the forecast report. The report defaults to original estimates and can switch to adjusted estimates. JSON keeps original values at each forecast row's top level, with explicit `raw`, `calibrated` (null when unavailable), and `calibration` evidence fields. Demo files are stored under `outputs/demo/` and clearly marked synthetic. Commands overwrite the latest reports; collected raw datasets and option snapshots are timestamped archives.
-
-For an independent environment:
+Part of market_lab since 2026-10 (it was the sibling project `market_lab_sim`).
+Run from the repository root; the config is `config/forecasting.toml`, and
+every directory in it is relative to that file.
 
 ```bash
-python3.11 -m venv .venv
-.venv/bin/python -m pip install -e '.[moomoo,dev]'
-.venv/bin/python -m pytest -q
+uv run python -m market_lab.forecasting.distribution doctor
+uv run python -m market_lab.forecasting.distribution collect --symbols AAPL MSFT
+uv run python -m market_lab.forecasting.distribution snapshot --symbols AAPL
+uv run python -m market_lab.forecasting.distribution backtest --symbols AAPL
+uv run python -m market_lab.forecasting.distribution forecast --symbols AAPL                 # ensemble
+uv run python -m market_lab.forecasting.distribution forecast --symbols AAPL --model dtmc    # or dtmc2, hmm, markov, analog
+uv run python -m market_lab.forecasting.distribution models --symbols AAPL
+uv run python -m market_lab.forecasting.distribution compare --symbols AAPL
+uv run python -m market_lab.forecasting.distribution demo --backtest
 ```
 
-Open the generated HTML file in a browser, or start the local research UI:
-
-```bash
-./scripts/run.sh serve --port 8767
-```
-
-Then visit http://127.0.0.1:8767/strangle for the **Strangle strategy** page. Run a synthetic demo or upload intraday option quotes, entry instructions and an exchange calendar for any US stock. Set profit targets, stops, costs and a validation date; inspect combined returns and individual leg exits; download results or reopen saved runs.
-
-Existing forecasts are listed at http://127.0.0.1:8767/reports/ and retain their original URLs, such as http://127.0.0.1:8767/US.AAPL_forecast.html. Reports served through this UI link back to the strategy page. See [the strangle guide](docs/strangle.md) for input formats and assumptions. The server listens only on this computer; it does not place trades or fetch a live quote feed.
+Reports (HTML + strict JSON) are written to `outputs/forecasting/` and shown on the
+app's **Research → Forecasts** page (`/forecasts`); datasets and the model store live
+in the gitignored `src/market_lab/forecasting/data/`. The scheduled refresh and
+evaluation are the `refresh_price_forecasts` / `evaluate_price_forecasts` task kinds.
+The option strategy backtests that used to live here (strangles, ratio spreads,
+backspreads, OpenD quote recording) are now `market_lab.options.backtest`, on the
+**Options → Strategy backtests** page (`/options/backtest`).
 
 ## Horizons and outputs
 
 The defaults are **1, 2, 3, 5, 10, 20, 60, 126, and 252 trading sessions**. Use any integer daily horizon up to 1260 sessions, provided enough history exists. This version uses daily regular-session data; it has no intraday forecast model.
 
 ```bash
-./scripts/run.sh forecast --symbols AAPL --horizons 1,5,21,63,126,252
-./scripts/run.sh forecast --symbols AAPL --horizons 1:252
-./scripts/run.sh forecast --symbols AAPL --model markov
+uv run python -m market_lab.forecasting.distribution forecast --symbols AAPL --horizons 1,5,21,63,126,252
+uv run python -m market_lab.forecasting.distribution forecast --symbols AAPL --horizons 1:252
+uv run python -m market_lab.forecasting.distribution forecast --symbols AAPL --model markov
 ```
 
 Every horizon reports:
@@ -103,9 +89,9 @@ Inputs include lagged returns, moving-average distance, RSI, MACD, stochastic, M
 All seven modes use the same horizon/distribution outputs. Model-specific reports, calibration artifacts and backtests use separate filenames: `US.AAPL_dtmc_forecast.html`, `US.AAPL_dtmc2_forecast.html`, `US.AAPL_hmm_forecast.html`, `US.AAPL_markov_forecast.html`, etc. The default ensemble retains `US.AAPL_forecast.html`. Generating an alternative model does not replace the ensemble report or borrow its calibration.
 
 ```bash
-./scripts/run.sh backtest --symbols AAPL --model dtmc
-./scripts/run.sh backtest --symbols AAPL --model dtmc2
-./scripts/run.sh backtest --symbols AAPL --model hmm
+uv run python -m market_lab.forecasting.distribution backtest --symbols AAPL --model dtmc
+uv run python -m market_lab.forecasting.distribution backtest --symbols AAPL --model dtmc2
+uv run python -m market_lab.forecasting.distribution backtest --symbols AAPL --model hmm
 ```
 
 The chronological evaluator skips and records dates on which a sequence model lacks sufficient inputs, together with that date's baseline forecast. DTMC cannot backtest a period before usable IV history exists. HMM can fit the configured price features when optional IV is unavailable; calibration still matches the active feature set. A new model needs its **own** completed backtest before corrections are available.
@@ -115,9 +101,9 @@ The chronological evaluator skips and records dates on which a sequence model la
 After running each model's backtest, generate a comparison on identical dates:
 
 ```bash
-./scripts/run.sh compare --symbols AAPL
+uv run python -m market_lab.forecasting.distribution compare --symbols AAPL
 # Or compare an explicitly chosen subset:
-./scripts/run.sh compare --symbols AAPL --models dtmc dtmc2 hmm
+uv run python -m market_lab.forecasting.distribution compare --symbols AAPL --models dtmc dtmc2 hmm
 ```
 
 The default comparison includes ensemble, volatility Markov, DTMC, second-order DTMC and HMM, plus the historical baseline. All supplied model results must match the current data, model configuration and code; stale backtests are rejected. The command writes `outputs/US.AAPL_model_comparison.html` and `.json`. The HTML lets you choose a horizon and either matching-current-inputs or all-historical-inputs scope.
@@ -150,8 +136,8 @@ Counting a DTMC transition matrix is cheap. Iterative HMM fitting is the cost wo
 Inspect saved models for the configured watchlist, or an explicit symbol list:
 
 ```bash
-./scripts/run.sh models
-./scripts/run.sh models --symbols AAPL MSFT
+uv run python -m market_lab.forecasting.distribution models
+uv run python -m market_lab.forecasting.distribution models --symbols AAPL MSFT
 ```
 
 For SQL clients, the following query reads matrices without decompressing model payloads:
@@ -229,24 +215,28 @@ Defaults evaluate up to 500 eligible origins per horizon, **5 sessions apart**, 
 
 **Applying a correction does not establish calibration, predictive advantage, profitability or production readiness.** The empirical models cannot represent unprecedented tails reliably; the analog model can overemphasize correlated indicators or historical episodes. The engine does not explicitly condition on future earnings, macro releases, dividends, corporate actions, or trade execution costs. More paths reduce Monte Carlo noise, not model error. Ensemble weights remain fixed; selecting them would require an additional chronological model-selection process.
 
-## Project layout
+## Layout
 
 ```text
-src/market_lab_sim/
-  data/         OpenD integration, option history/surfaces, persistence
-  core/         imported technical indicators
-  models/       causal regimes, Markov bootstrap, analog forecasts, CDF outputs
-  features.py   point-in-time joins and daily indicators
-  engine.py     forecast orchestration
+src/market_lab/forecasting/distribution/
+  data/           OpenD history client, option history/surfaces, persistence
+  models/         Markov bootstrap, analog, DTMC/DTMC2, HMM, distribution outputs
+  features.py     point-in-time joins and daily indicators (market_lab.core.indicators)
+  engine.py       forecast orchestration
   model_store.py  SQLite fit cache and transition-matrix history per ticker/model
-  comparison.py  matched-date model/calibration comparisons and standalone HTML
+  comparison.py   matched-date model/calibration comparisons and standalone HTML
   calibration.py  matured-outcome PIT maps and coherent marginal corrections
-  backtest.py   chronological evaluation and baseline comparison
-  report.py     self-contained interactive HTML
-  cli.py        command-line entry points
-tests/          numerical, timing, pagination and schema checks
-REUSE.md        source provenance and local adaptations
+  backtest.py     chronological evaluation and baseline comparison
+  report.py       self-contained interactive HTML
+  scheduled.py    the task runner's child-process entry point
+  cli.py          command-line entry points
+tests/forecasting/distribution/   numerical, timing, pagination and schema checks
+docs/forecasting/REUSE.md         provenance of the code it originally copied from market_lab
 ```
+
+Regime classification (`market_lab.probabilities.regimes`), indicators
+(`market_lab.core.indicators`), rate limits and option history
+(`market_lab.data.*`) are market_lab's own modules, no longer copies.
 
 Moomoo references: [historical K-lines](https://openapi.moomoo.com/moomoo-api-doc/en/quote/request-history-kline.html), [option chain](https://openapi.moomoo.com/moomoo-api-doc/en/quote/get-option-chain.html), [market snapshots](https://openapi.moomoo.com/moomoo-api-doc/en/quote/get-market-snapshot.html). The installed SDK and market_lab's existing underlying-history implementation also informed the integration; historical headline IV and a historical full option surface are different datasets.
 
@@ -255,41 +245,30 @@ Calibration background: [Kuleshov, Fenner & Ermon (2018)](https://proceedings.ml
 Sequence-model background: [hmmlearn's HMM and Baum–Welch tutorial](https://hmmlearn.readthedocs.io/en/stable/tutorial.html) and [statsmodels' Markov switching examples](https://www.statsmodels.org/stable/examples/notebooks/generated/markov_regression.html). The local diagonal-Gaussian implementation, rule definitions and empirical OHLC pricing layer are project-specific choices and still require independent forecast evaluation.
 
 
-## market_lab UI and scheduling
+## In the app and on a schedule
 
-The sibling market_lab dashboard integrates saved reports at `/forecasts`.
-Its Forecasts page reads this project's configured report directory directly;
-the standalone server remains optional. Use the ticker/report selectors for
-model comparison, forecasts, transition matrices and calibration evidence.
-
-The dashboard's Tasks facility includes `refresh_price_forecasts` and
-`evaluate_price_forecasts`. Their defaults are Tue–Sat 00:30 New York for daily
-refitting and Saturday 02:00 New York for chronological evaluation/calibration.
-The after-midnight timing respects the collector's exclusion of today's bar.
-These schedules refit the current fixed settings, not a hyperparameter search.
-
-The task runner invokes `market_lab_sim.scheduled` in an isolated process,
-reuses results when exact inputs/settings match, records logs in
-`work/scheduled_runs`, and stages reports before publishing them. Dry runs
-isolate reports and model fits, limit the universe to one ticker and shorten
-evaluation to 20 origins. The Tasks review/dry-run/enable gates still apply.
-The default universe is `[universe].symbols`; the job can instead use the
-market_lab US watchlist or explicit tickers. A failed IV refresh is reported
-as a job failure rather than silently using an older IV download.
+Saved reports appear at `/forecasts` (ticker and report selectors; linkable as
+`/forecasts?symbol=US.AAPL&report=hmm`). The Tasks facility has
+`refresh_price_forecasts` (default Tue–Sat 00:30 New York) and
+`evaluate_price_forecasts` (Saturday 02:00 New York). Each run is a child
+process (`python -m market_lab.forecasting.distribution.scheduled`), stages
+reports before publishing them, and logs under `outputs/forecasting/work/`.
+Dry runs isolate reports and fits, use one ticker and shorten evaluation; the
+review → dry run → enable gates apply. The default universe is
+`[universe].symbols` in the config; the US watchlist or explicit tickers can be
+chosen instead.
 
 New data can invalidate stored calibration; daily forecasts then show the
-original estimates until a matching evaluation finishes. Previously published
-comparisons retain their original data dates. Full evaluations use the configured
-backtest history and can occupy the scheduler for a substantial time.
+original estimates until a matching evaluation finishes.
 
 ### Ratio spreads and backspreads
 
-The **Options strategies** UI at `/strangle` (also `/options`) supports call and put ratio spreads and backspreads alongside the existing strangle. Choose a strategy, set contracts bought/sold and reference capital per spread unit, then run the synthetic demo or upload historical quotes for any US stock. Targets and stops close the whole spread and use net package profit/loss as a fraction of reference capital. That capital amount is not margin or a loss limit; call ratio spreads have unlimited upside loss.
+The **Strategy backtests** page at `/options/backtest` supports call and put ratio spreads and backspreads alongside the existing strangle. Choose a strategy, set contracts bought/sold and reference capital per spread unit, then run the synthetic demo or upload historical quotes for any US stock. Targets and stops close the whole spread and use net package profit/loss as a fraction of reference capital. That capital amount is not margin or a loss limit; call ratio spreads have unlimited upside loss.
 
-The Python API is `market_lab_sim.spreads`; the CLI is `./scripts/run.sh spread --demo --strategy backspread --option-type call`. See [the spread guide](docs/spreads.md) for CSV schemas, exact execution assumptions, short-option limitations and examples. Saved strangle comparisons remain compatible.
+The Python API is `market_lab.options.backtest.spreads`; the CLI is `uv run python -m market_lab.forecasting.distribution spread --demo --strategy backspread --option-type call`. See [the spread guide](../../../../docs/forecasting/spreads.md) for CSV schemas, exact execution assumptions, short-option limitations and examples. Saved strangle comparisons remain compatible.
 
 ### Select stocks and options through Moomoo OpenD
 
 In **Your data**, choose **Moomoo OpenD** to search US stocks, load option expiries, select strategy contracts and view bid/ask quotes, IV, Greeks, volume and open interest. The connection uses the existing OpenD configuration and quote permissions. **Upload CSV files** remains available.
 
-Current snapshots can be recorded locally during the US regular session and then used in the existing target comparison for strangles, ratio spreads and backspreads. Saved recordings include downloadable quotes, entries and session files. This is quote-only research: no orders or account operations are performed. See [OpenD UI setup and data limits](docs/opend.md).
+Current snapshots can be recorded locally during the US regular session and then used in the existing target comparison for strangles, ratio spreads and backspreads. Saved recordings include downloadable quotes, entries and session files. This is quote-only research: no orders or account operations are performed. See [OpenD UI setup and data limits](../../../../docs/forecasting/opend.md).

@@ -1,6 +1,6 @@
 # Independent-leg long strangle backtest
 
-`market_lab_sim.strangle` replays a long out-of-the-money call and put with independent profit targets. It works for any US stock with suitable historical contract quotes, using the same expiry for the two selected contracts. The ticker is an input; nothing is specific to Netflix. Multiple symbols can appear in one run, with separate per-symbol metrics.
+`market_lab.options.backtest.strangle` replays a long out-of-the-money call and put with independent profit targets. It works for any US stock with suitable historical contract quotes, using the same expiry for the two selected contracts. The ticker is an input; nothing is specific to Netflix. Multiple symbols can appear in one run, with separate per-symbol metrics.
 
 This is a historical quote replay engine, not a stock-price Monte Carlo model, broker trading system or assertion that the strategy has an edge. The existing daily stock/aggregate IV datasets and current option snapshots do **not** supply the required historical intraday bid/ask records. No market data is purchased or downloaded by this command.
 
@@ -8,13 +8,7 @@ This is a historical quote replay engine, not a stock-price Monte Carlo model, b
 
 ### Browser UI
 
-Start the existing local server command:
-
-```bash
-./scripts/run.sh serve --port 8767
-```
-
-Open **http://127.0.0.1:8767/strangle**. The **Synthetic demo** tab runs a comparison without market data. The **Your data** tab accepts the three CSVs described below and an optional comma-separated US ticker filter. Input-format help and downloadable synthetic sample files are built into the page. The combined JSON request must be below 25 MB; larger datasets can use the Python API or CLI.
+Open **Options → Strategy backtests** (`/options/backtest`) in the market_lab app. The **Synthetic demo** source runs a comparison without market data. The **Your data** tab accepts the three CSVs described below and an optional comma-separated US ticker filter. Input-format help and downloadable synthetic sample files are built into the page. The combined JSON request must be below 25 MB; larger datasets can use the Python API or CLI.
 
 Targets and stops are entered as **percentages** in the UI (`10, 15`), and converted to the fractions used by the Python API. Costs and quote-age/retry settings are editable. The optional validation date starts at midnight in **America/New_York**, including the appropriate daylight-saving offset. Changing the form marks displayed results as belonging to the previous run until a new run succeeds.
 
@@ -29,7 +23,7 @@ The **Saved forecasts** navigation links to existing reports at `/reports/`. The
 From the project directory:
 
 ```bash
-./scripts/run.sh strangle --demo
+uv run python -m market_lab.forecasting.distribution strangle --demo
 ```
 
 This runs four deliberately synthetic quote paths. `outputs/strangle/demo/` contains `summary.json`, the detailed `trades.csv` ledger, and three example input CSVs. These examples exercise the mechanics; their returns and hit rates are not market evidence.
@@ -37,7 +31,7 @@ This runs four deliberately synthetic quote paths. `outputs/strangle/demo/` cont
 Replay your own historical data:
 
 ```bash
-./scripts/run.sh strangle \
+uv run python -m market_lab.forecasting.distribution strangle \
   --quotes data/strangle/quotes.csv \
   --trades data/strangle/entries.csv \
   --sessions data/strangle/sessions.csv \
@@ -121,7 +115,7 @@ Closed-trade dollar drawdown includes an initial zero-equity point and is report
 
 ```python
 import pandas as pd
-from market_lab_sim.strangle import StrangleRules, compare_targets
+from market_lab.options.backtest.strangle import StrangleRules, compare_targets
 
 summary, ledger = compare_targets(
     quotes=pd.read_csv("data/strangle/quotes.csv"),

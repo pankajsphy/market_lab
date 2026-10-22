@@ -1,3 +1,8 @@
+> **Historical record.** This describes what market_lab_sim copied from market_lab while it was a
+> separate project. Since it moved into `market_lab.forecasting.distribution` (2026-10), the copies
+> are gone: it imports the originals, and its fixes (flat RSI/MFI = 50, refusing partial option
+> history, quote `update_time`) were upstreamed.
+
 # Code imported from market_lab
 
 Source: `/Users/psharma/Documents/personal/market_lab`, working tree based on commit `3586491eb789cd7c42ba04e2fd071f42b81495fe`. Importing the user-owned code was explicitly requested. `reuse-manifest.json` records hashes of the source file bytes used; the working tree may contain changes beyond that commit.

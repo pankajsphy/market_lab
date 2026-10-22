@@ -1,6 +1,6 @@
 # Moomoo OpenD in Your data
 
-The Options strategies page now provides **Your data → Moomoo OpenD**. It uses the quote connection already configured for `market_lab_sim`.
+The Strategy backtests page (`/options/backtest`) now provides **Your data → Moomoo OpenD**. It uses the quote connection already configured for `market_lab_sim`.
 
 1. Start Moomoo OpenD and sign in. The default connection is `127.0.0.1:11111`; the app uses the host and port resolved by its existing configuration, including supported environment overrides.
 2. Open the local UI and choose **Your data → Moomoo OpenD**.
@@ -28,7 +28,7 @@ Recording samples the underlying and both options approximately every 10 seconds
 
 A recording sets its planned entry and final exit when it starts. Recording continues through a 60-second exit retry window. Both the planned exit and retry window must fit before the US session close and expiry. The [OpenD trading calendar](https://openapi.moomoo.com/moomoo-api-doc/en/quote/request-trading-days.html) determines whether the day trades: US whole sessions use 09:30–16:00 ET and morning-only sessions use 09:30–13:00 ET. Unknown calendar types are rejected. This recorder supports one regular-session window of 1–390 minutes, constrained by the remaining session time; it does not record a multi-day strategy automatically.
 
-Only one recording runs at a time. It continues if the browser closes while the local server remains running. Stopping early preserves the original planned exit; absent exits remain incomplete under the configured quote-freshness rules. A server restart does not resume a prior recording: a saved in-progress recording is shown as interrupted. Transport failures are reported and retried on the next sample; gaps are not interpolated.
+Only one recording runs at a time. It continues if the browser closes while the market_lab backend keeps running. Stopping early preserves the original planned exit; absent exits remain incomplete under the configured quote-freshness rules. A server restart does not resume a prior recording: a saved in-progress recording is shown as interrupted. Transport failures are reported and retried on the next sample; gaps are not interpolated.
 
 Files are stored beneath the configured report directory in `opend/recordings/<id>/`: `recording.json`, `quotes.csv`, `entries.csv` and `sessions.csv`. A recording fixes its selected contracts, contract counts, position units and spread reference capital. Reopening it restores those settings. Profit targets, stop policies and costs can then be compared using the same recorded entries. Each saved comparison includes the recording ID, source label and input fingerprints.
 
