@@ -11,6 +11,8 @@ import heapq
 from math import ceil
 
 import numpy as np
+
+from market_lab.forecasting.evaluation import block_indices, paired_interval
 import pandas as pd
 
 from market_lab.forecasting.distribution.config import symbol as normalize_symbol
@@ -358,18 +360,14 @@ def _paired_intervals(frame, targets, seed):
     span, _ = _overlap(baseline)
     block = max(5, span)
     n = len(baseline)
-    indices = None
-    if n >= 30 and n // block >= 5:
-        rng = np.random.default_rng(seed)
-        starts = rng.integers(0, n - block + 1, size=(1000, ceil(n / block)))
-        indices = (starts[:, :, None] + np.arange(block)).reshape(1000, -1)[:, :n]
+    indices = block_indices(n, block, seed)
     comparisons = []
     for target in targets[1:]:
         other = frame[frame.take_profit == target].set_index("trade_id").loc[baseline.trade_id]
         delta = other.net_return.to_numpy(float) - baseline.net_return.to_numpy(float)
         comparisons.append({"target": target, "baseline_target": targets[0], "paired_trades": n,
                             "mean_net_return_difference": float(delta.mean()), "block_trades": block,
-                            "interval_95": None if indices is None else np.quantile(delta[indices].mean(axis=1), [.025, .975]).tolist()})
+                            "interval_95": paired_interval(delta, indices)})
     return comparisons
 
 

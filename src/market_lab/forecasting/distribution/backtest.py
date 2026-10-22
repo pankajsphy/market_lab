@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from copy import deepcopy
 import numpy as np
+
+from market_lab.forecasting.evaluation import block_indices, paired_interval
 import pandas as pd
 
 from .engine import forecast
@@ -104,18 +106,13 @@ def paired_comparisons(frame, cfg):
         entry = {"horizon_sessions": int(h), "origins": n, "disjoint_windows": disjoint_count(raw.to_dict("records")),
                  "block_origins": block, "deltas": {},
                  "note": "Calibrated minus raw: negative loss differences favor calibration. Block intervals are approximate under nonstationarity, not a significance claim."}
-        rng = np.random.default_rng(cfg["forecast"]["seed"]+int(h))
-        indices = None
-        if n >= 30 and n//block >= 5:
-            starts = rng.integers(0, n-block+1, size=(1000, int(np.ceil(n/block))))
-            indices = (starts[:, :, None] + np.arange(block)).reshape(1000, -1)[:, :n]
+        indices = block_indices(n, block, cfg["forecast"]["seed"] + int(h))
         for metric in ("brier_up", "log_loss_up", "crps", "absolute_error", "crps_high", "crps_low"):
             if metric not in raw:
                 continue
             difference = calibrated[metric].to_numpy()-raw[metric].to_numpy()
             item = {"mean": float(np.mean(difference)), "interval_95": None}
-            if indices is not None:
-                item["interval_95"] = np.quantile(difference[indices].mean(axis=1), [.025, .975]).tolist()
+            item["interval_95"] = paired_interval(difference, indices)
             entry["deltas"][metric] = item
         comparisons.append(entry)
     return summarize(paired, cfg), comparisons

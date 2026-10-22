@@ -9,6 +9,8 @@ import hashlib
 import json
 
 import numpy as np
+
+from market_lab.forecasting.evaluation import block_indices, paired_interval
 import pandas as pd
 
 from .calibration import disjoint_count, feature_key
@@ -36,16 +38,11 @@ def difference(left, right, horizon, step, seed):
     if list(left.origin) != list(right.origin):
         raise ValueError("Comparison requires identical forecast origins.")
     n, block = len(left), max(5, int(np.ceil(horizon/step)))
-    indices = None
-    if n >= 30 and n//block >= 5:
-        rng = np.random.default_rng(seed+horizon)
-        starts = rng.integers(0, n-block+1, size=(1000, int(np.ceil(n/block))))
-        indices = (starts[:, :, None]+np.arange(block)).reshape(1000, -1)[:, :n]
+    indices = block_indices(n, block, seed + horizon)
     metrics = {}
     for name in ("brier_up", "crps"):
         delta = left[name].to_numpy()-right[name].to_numpy()
-        metrics[name] = {"mean": float(delta.mean()), "interval_95": None if indices is None else
-                         np.quantile(delta[indices].mean(axis=1), [.025, .975]).tolist()}
+        metrics[name] = {"mean": float(delta.mean()), "interval_95": paired_interval(delta, indices)}
     return {"origins": n, "block_origins": block, "metrics": metrics}
 
 
