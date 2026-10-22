@@ -246,3 +246,54 @@ data directly: `get_stock_quote`, `get_market_snapshot`, `get_order_book`,
 **That server also exposes account and order-placement tools which default to
 `trd_env="REAL"`.** Nothing in this repo calls them and nothing should — the
 Python side is analysis only. Treat them as out of scope.
+
+
+## Saved price forecasts and scheduled model refreshes
+
+Open **Research → Forecasts** (`/forecasts`) for the probability model
+comparison and the separate ensemble, Markov, DTMC, second-order DTMC and HMM
+reports. Choose a ticker and a report; the original horizon, distribution,
+transition matrix and calibration controls remain interactive. Ticker and
+report selections are linkable, e.g. `/forecasts?symbol=US.AAPL&report=hmm`.
+Reports follow the dashboard theme. “Refresh reports” reloads saved results.
+
+The dashboard reads the sibling `market_lab_sim/config.toml` report directory
+(default `../market_lab_sim/outputs`), so the separate server on port 8767 is
+not required. Set `MARKET_LAB_SIM_ROOT` to relocate that project, or
+`MARKET_LAB_SIM_REPORT_DIR` to override the shared output directory. The API
+only serves recognized US forecast/comparison HTML files; raw datasets and
+model databases are not exposed. Missing or incomplete reports have explicit
+empty/error states. Data and report dates are displayed independently.
+
+Two task kinds are available in **Tasks → New task**, also linked from Forecasts:
+
+| Task | Suggested schedule | Work |
+| --- | --- | --- |
+| Refresh price forecasts and matrices | Tue–Sat, 00:30 America/New_York | Collect completed daily bars and IV, refit rolling matrices/HMM fits, save forecasts. |
+| Evaluate and calibrate price forecasts | Saturday, 02:00 America/New_York | Collect inputs, run chronological backtests, fit eligible probability corrections and publish a fresh comparison. |
+
+The collector excludes the current New York calendar date, so the daily task
+runs after midnight following each US weekday. The scheduler follows New York
+time across daylight-saving changes. These are weekday schedules, not an
+exchange-holiday calendar: unchanged data/settings reuse existing results.
+Schedules, tickers, models, data collection and time limits are editable.
+The default universe is the simulation project's configured watchlist; the
+market_lab US watchlist or explicit tickers can be selected instead.
+
+Jobs use the existing review → dry run → enable lifecycle and Runs history.
+Dry runs use one ticker, isolated report/model storage, and at most 20
+forecast origins for evaluation. They may collect real data but do not replace
+published forecasts. A dry run checks the workflow, not forecast accuracy.
+The runner uses a stoppable child process and a shared forecast-job lock.
+Logs/results are saved under `market_lab_sim/work/scheduled_runs/<run-id>`.
+Reports are staged per ticker and each published file is replaced atomically
+only after its requested model set succeeds. Failed ticker runs keep the
+previous published reports; completed tickers remain available.
+
+**These jobs refit fixed configurations; they do not optimize hyperparameters.**
+A daily data change invalidates earlier calibration under the simulation
+project's exact provenance rules; corrections become available again after
+a matching evaluation completes. The older comparison remains a dated
+historical result until then, with a notice when newer forecasts exist.
+The scheduler runs one job at a time, so full watchlist evaluations can delay
+other tasks. No tasks are created or enabled just by importing the new kinds.

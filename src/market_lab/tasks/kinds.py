@@ -620,6 +620,10 @@ LEVEL_WATCH = Kind(
 KINDS: dict[str, Kind] = {k.name: k for k in (REFRESH_MARKS, VOL_HISTORY, SQUEEZE_DAILY, SQUEEZE_WEEKLY,
                                               SWEEP, BRIEFS, LEVEL_WATCH)}
 
+# Imported after the task contract is defined; the runner stays in its own module.
+from .forecast_tasks import forecast_kinds
+KINDS.update({kind.name: kind for kind in forecast_kinds()})
+
 
 def get_kind(name: str) -> Kind:
     try:

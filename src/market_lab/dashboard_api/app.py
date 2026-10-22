@@ -71,6 +71,7 @@ from .direction_forecast_routes import router as direction_forecast_router
 from .wordcloud_routes import router as wordcloud_router
 from .skills_routes import router as skills_router
 from .tasks_routes import router as tasks_router
+from .forecast_routes import router as forecast_router
 
 
 @asynccontextmanager
@@ -125,6 +126,7 @@ app.include_router(direction_forecast_router)
 app.include_router(templates_router)
 app.include_router(backtest_router)
 app.include_router(tasks_router)
+app.include_router(forecast_router)
 
 
 @app.get("/api/indicators")

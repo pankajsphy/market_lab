@@ -22,11 +22,19 @@ function resolve(schema: JsonSchema): { s: JsonSchema; nullable: boolean } {
 // rather than invented in the schema: there are two, and both are obvious.
 const SHOWN_WHEN: Record<string, Record<string, (p: Params) => boolean>> = {
   watchlist_briefs: { tickers: (p) => p.source === "tickers" },
+  refresh_price_forecasts: { tickers: (p) => p.source === "tickers" },
+  evaluate_price_forecasts: { tickers: (p) => p.source === "tickers" },
 };
 
 // Words for enum values the schema can only spell as identifiers.
 const ENUM_LABEL: Record<string, string> = {
   held: "Held positions",
+  forecast_watchlist: "Forecast watchlist",
+  ensemble: "Ensemble",
+  markov: "Volatility Markov",
+  dtmc: "DTMC",
+  dtmc2: "Second-order DTMC",
+  hmm: "HMM",
   watchlist: "The watchlist",
   tickers: "Tickers I list",
   trade: "A trade through it (wave-entry invalidation)",

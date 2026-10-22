@@ -4,6 +4,7 @@ import { ToastProvider } from "./components/ui/controls";
 import AnalysisPage from "./pages/AnalysisPage";
 import ResearchPage from "./pages/ResearchPage";
 import StopRiskPage from "./pages/StopRiskPage";
+import ForecastsPage from "./pages/ForecastsPage";
 import OptionsPage from "./pages/OptionsPage";
 import OptionsSimPage from "./pages/OptionsSimPage";
 import DashboardPage from "./pages/DashboardPage";
@@ -45,6 +46,7 @@ export default function App() {
                   <Route path="/research" element={<ResearchPage />} />
                   <Route path="/research/stop-risk" element={<StopRiskPage />} />
                   <Route path="/analysis" element={<AnalysisPage />} />
+                  <Route path="/forecasts" element={<ForecastsPage />} />
                   <Route path="/tasks" element={<TasksPage />} />
                   <Route path="/tasks/new" element={<TaskBuilderPage />} />
                   <Route path="/tasks/:taskId" element={<TaskDetailPage />} />
