@@ -88,9 +88,10 @@ def parser():
     p = argparse.ArgumentParser(description="Market Lab stock probability research")
     p.add_argument("--config", default=None, help="defaults to config/forecasting.toml")
     sub = p.add_subparsers(dest="command", required=True)
-    for name in ("collect", "snapshot", "forecast", "backtest", "demo", "doctor", "serve", "models", "compare"):
+    # No "serve": reports and the strategy backtests are part of market_lab's app.
+    for name in ("collect", "snapshot", "forecast", "backtest", "demo", "doctor", "models", "compare"):
         cmd = sub.add_parser(name)
-        if name not in {"demo", "doctor", "serve"}:
+        if name not in {"demo", "doctor"}:
             cmd.add_argument("--symbols", nargs="+", help="US symbols, e.g. AAPL MSFT")
         if name in {"forecast", "backtest", "demo"}:
             cmd.add_argument("--horizons", help="Comma separated sessions or inclusive range, e.g. 1:252")
@@ -100,14 +101,12 @@ def parser():
             cmd.add_argument("--price-only", action="store_true")
         if name == "demo":
             cmd.add_argument("--backtest", action="store_true")
-        if name == "serve":
-            cmd.add_argument("--port", type=int, default=8767)
         if name == "compare":
             cmd.add_argument("--models", nargs="+", default=["ensemble", "markov", "dtmc", "dtmc2", "hmm"],
                              choices=["ensemble", "markov", "dtmc", "dtmc2", "hmm", "analog"])
-    from .strangle_cli import add_parser
+    from market_lab.options.backtest.strangle_cli import add_parser
     add_parser(sub)
-    from .spreads_cli import add_parser as add_spreads
+    from market_lab.options.backtest.spreads_cli import add_parser as add_spreads
     add_spreads(sub)
     return p
 
@@ -116,10 +115,10 @@ def main(argv=None, *, config_override=None):
     args = parser().parse_args(argv)
     try:
         if args.command == "strangle":
-            from .strangle_cli import run
+            from market_lab.options.backtest.strangle_cli import run
             return run(args)
         if args.command == "spread":
-            from .spreads_cli import run
+            from market_lab.options.backtest.spreads_cli import run
             return run(args)
         cfg = config.load(args.config) if config_override is None else deepcopy(config_override)
         if getattr(args, "horizons", None):
@@ -128,10 +127,7 @@ def main(argv=None, *, config_override=None):
             cfg["forecast"]["model"] = args.model
         config.validate(cfg)
         codes = [config.symbol(s) for s in (getattr(args, "symbols", None) or cfg["universe"]["symbols"])]
-        if args.command == "serve":
-            from .web import serve
-            serve(cfg["report"]["directory"], args.port, opend_config=cfg["moomoo"])
-        elif args.command == "models":
+        if args.command == "models":
             print(json.dumps(ModelStore(cfg["model_store"]["database"]).latest(codes), indent=2))
         elif args.command == "compare":
             from .comparison import compare

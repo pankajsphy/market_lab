@@ -1,14 +1,13 @@
 from contextlib import contextmanager
 from dataclasses import asdict
-from http.client import HTTPConnection
 from threading import Thread
 import json
 
 import pandas as pd
 import pytest
 
-from market_lab.forecasting.distribution.data.opend_ui import OpenDData, Recordings, quote_row, session_for
-from market_lab.forecasting.distribution.web import ResearchServer, run_comparison
+from market_lab.options.backtest.recordings import OpenDData, Recordings, quote_row, session_for
+from market_lab.options.backtest.service import run_comparison
 
 
 class FakeClient:
@@ -232,54 +231,48 @@ def test_recording_paths_reject_traversal_and_external_symlinks(tmp_path):
 
 
 @contextmanager
-def server_fixture(tmp_path, fixture):
-    captures = Recordings(tmp_path/'opend/recordings', fixture.gateway, threaded=False)
-    with ResearchServer(tmp_path, 0, opend=fixture.gateway, recordings=captures) as server:
-        thread = Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        try: yield server
-        finally:
-            server.shutdown()
-            thread.join(3)
+def app_client(tmp_path, fixture, monkeypatch):
+    """The FastAPI routes with this fixture's gateway and a temp output root."""
+    from fastapi.testclient import TestClient
+
+    from market_lab.dashboard_api import options_backtest_routes as routes
+    from market_lab.dashboard_api.app import app
+    from market_lab.options.backtest import service
+
+    captures = Recordings(tmp_path/'recordings', fixture.gateway, threaded=False)
+    monkeypatch.setattr(routes, "_gateway", fixture.gateway)
+    monkeypatch.setattr(routes, "_recordings", captures)
+    monkeypatch.setattr(service, "ROOT", tmp_path)
+    for fn in ("save_run", "list_runs", "load_run", "run_file"):
+        real = getattr(service, fn)
+        monkeypatch.setattr(service, fn, lambda *a, _real=real, **k: _real(*a, **k, root=tmp_path))
+    yield TestClient(app), captures
 
 
-def request(server, path, payload=None, token=True):
-    c = HTTPConnection('127.0.0.1', server.server_port, timeout=5)
-    headers = {'Content-Type':'application/json', 'X-Market-Lab-Token':server.csrf_token if token else 'wrong'}
-    c.request('POST' if payload is not None else 'GET', path, body=json.dumps(payload) if payload is not None else None, headers=headers)
-    r = c.getresponse()
-    result = r.status, r.read()
-    c.close()
-    return result
-
-
-def test_opend_http_end_to_end_and_csrf(tmp_path):
+def test_opend_http_end_to_end(tmp_path, monkeypatch):
     f = GatewayFixture()
-    with server_fixture(tmp_path, f) as server:
-        assert b'option expiry' in request(server, '/strangle')[1].lower()
-        assert request(server, '/assets/opend.js')[0] == 200
-        assert json.loads(request(server, '/api/opend/stocks?query=Apple')[1])['stocks'][0]['symbol'] == 'US.AAPL'
-        assert request(server, '/api/opend/expiries?symbol=AAPL')[0] == 200
-        assert request(server, '/api/opend/chain?symbol=AAPL&expiry=2026-01-23')[0] == 200
-        status, data = request(server, '/api/opend/preview', selection())
-        assert status == 200 and len(json.loads(data)['quotes']) == 2
-        assert request(server, '/api/opend/recordings/start', selection(), token=False)[0] == 403
-        status, data = request(server, '/api/opend/recordings/start', selection())
-        assert status == 200
-        record = json.loads(data)
-        rid = record['id']
+    base = "/api/options/backtest"
+    with app_client(tmp_path, f, monkeypatch) as (client, captures):
+        assert client.get(f"{base}/opend/stocks?query=Apple").json()['stocks'][0]['symbol'] == 'US.AAPL'
+        assert client.get(f"{base}/opend/expiries?symbol=AAPL").status_code == 200
+        assert client.get(f"{base}/opend/chain?symbol=AAPL&expiry=2026-01-23").status_code == 200
+        r = client.post(f"{base}/opend/preview", json=selection())
+        assert r.status_code == 200 and len(r.json()['quotes']) == 2
+        r = client.post(f"{base}/opend/recordings/start", json=selection())
+        assert r.status_code == 200
+        rid = r.json()['id']
         f.clock += pd.Timedelta(minutes=5)
-        server.recordings.tick(rid)
+        captures.tick(rid)
         f.clock += pd.Timedelta(minutes=1)
-        server.recordings.tick(rid)
-        payload = {'mode':'opend', 'recording_id':rid}
-        status, data = request(server, '/api/strangle/run', payload)
-        assert status == 200
-        result = json.loads(data)
+        captures.tick(rid)
+        r = client.post(f"{base}/run", json={'mode': 'opend', 'recording_id': rid})
+        assert r.status_code == 200, r.text
+        result = r.json()
         assert result['summary']['recording_id'] == rid and result['ledger'][0]['status'] == 'closed'
-        assert json.loads(request(server, '/api/opend/recordings')[1])[0]['id'] == rid
-        for name in ('quotes','entries','sessions'):
-            assert request(server, f'/api/opend/recordings/{rid}/{name}.csv')[0] == 200
-        assert request(server, '/api/opend/recordings/../../private')[0] == 404
+        assert client.get(f"{base}/opend/recordings").json()[0]['id'] == rid
+        for name in ('quotes', 'entries', 'sessions'):
+            assert client.get(f"{base}/opend/recordings/{rid}/{name}.csv").status_code == 200
+        assert client.get(f"{base}/opend/recordings/../../private").status_code == 404
+        assert client.get(f"{base}/opend/recordings/{rid}/private.csv").status_code == 404
         f.fail_quotes = True
-        assert request(server, '/api/opend/preview', selection())[0] == 503
+        assert client.post(f"{base}/opend/preview", json=selection()).status_code == 503

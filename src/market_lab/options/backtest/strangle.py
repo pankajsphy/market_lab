@@ -13,7 +13,7 @@ from math import ceil
 import numpy as np
 import pandas as pd
 
-from .config import symbol as normalize_symbol
+from market_lab.forecasting.distribution.config import symbol as normalize_symbol
 
 
 def _timestamp(value, name):

@@ -5,8 +5,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from market_lab.forecasting.distribution.spreads import SpreadStructure, SpreadRules, SpreadTrade, replay_trade, compare_targets, trades_from_frame
-from market_lab.forecasting.distribution.spreads_cli import synthetic_spreads
+from market_lab.options.backtest.spreads import SpreadStructure, SpreadRules, SpreadTrade, replay_trade, compare_targets, trades_from_frame
+from market_lab.options.backtest.spreads_cli import synthetic_spreads
 from market_lab.forecasting.distribution.cli import main
 
 

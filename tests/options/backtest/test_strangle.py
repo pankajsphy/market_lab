@@ -5,8 +5,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from market_lab.forecasting.distribution.strangle import StrangleRules, StrangleTrade, compare_targets, replay_trade, trades_from_frame
-from market_lab.forecasting.distribution.strangle_cli import synthetic_strangles
+from market_lab.options.backtest.strangle import StrangleRules, StrangleTrade, compare_targets, replay_trade, trades_from_frame
+from market_lab.options.backtest.strangle_cli import synthetic_strangles
 
 
 @pytest.fixture

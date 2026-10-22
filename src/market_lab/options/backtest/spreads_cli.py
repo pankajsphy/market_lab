@@ -6,8 +6,8 @@ import hashlib
 
 import pandas as pd
 
-from .config import symbol
-from .data.storage import save_csv, save_json
+from market_lab.forecasting.distribution.config import symbol
+from market_lab.forecasting.distribution.data.storage import save_csv, save_json
 from .spreads import SpreadStructure, SpreadRules, SpreadTrade, compare_targets
 
 

@@ -11,7 +11,7 @@ from dataclasses import asdict, dataclass, replace
 import numpy as np
 import pandas as pd
 
-from .config import symbol as normalize_symbol
+from market_lab.forecasting.distribution.config import symbol as normalize_symbol
 from .strangle import _positive, _timestamp, _Sessions, _prepare_quotes, _summarize_runs
 
 
