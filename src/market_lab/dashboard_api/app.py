@@ -68,9 +68,12 @@ from .templates_routes import router as templates_router
 from .waves_routes import router as waves_router
 from .watchlist_routes import router as watchlist_router
 from .direction_forecast_routes import router as direction_forecast_router
+from .options_backtest_routes import router as options_backtest_router
+from .options_backtest_routes import close as close_options_backtest
 from .wordcloud_routes import router as wordcloud_router
 from .skills_routes import router as skills_router
 from .tasks_routes import router as tasks_router
+from .forecast_routes import router as forecast_router
 
 
 @asynccontextmanager
@@ -93,6 +96,7 @@ async def lifespan(_: FastAPI):
     yield
     if scheduler is not None:
         scheduler.stop()
+    close_options_backtest()
     close_contexts()
     _claude_bridge.close_all()
 
@@ -122,9 +126,11 @@ app.include_router(options_router)
 app.include_router(options_sim_router)
 app.include_router(waves_router)
 app.include_router(direction_forecast_router)
+app.include_router(options_backtest_router)
 app.include_router(templates_router)
 app.include_router(backtest_router)
 app.include_router(tasks_router)
+app.include_router(forecast_router)
 
 
 @app.get("/api/indicators")

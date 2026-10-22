@@ -246,3 +246,63 @@ data directly: `get_stock_quote`, `get_market_snapshot`, `get_order_book`,
 **That server also exposes account and order-placement tools which default to
 `trd_env="REAL"`.** Nothing in this repo calls them and nothing should — the
 Python side is analysis only. Treat them as out of scope.
+
+
+## Option strategy backtests
+
+**Options → Strategy backtests** (`/options/backtest`) compares profit targets for
+long strangles, ratio spreads and backspreads on the synthetic demo, uploaded
+historical quotes, or quotes recorded through OpenD (read-only; no orders).
+Engines: `market_lab.options.backtest`; guides in [`docs/forecasting/`](docs/forecasting/).
+
+## Saved price forecasts and scheduled model refreshes
+
+Open **Research → Forecasts** (`/forecasts`) for the probability model
+comparison and the separate ensemble, Markov, DTMC, second-order DTMC and HMM
+reports. Choose a ticker and a report; the original horizon, distribution,
+transition matrix and calibration controls remain interactive. Ticker and
+report selections are linkable, e.g. `/forecasts?symbol=US.AAPL&report=hmm`.
+Reports follow the dashboard theme. “Refresh reports” reloads saved results.
+
+Reports are produced by `market_lab.forecasting.distribution` (formerly the
+sibling `market_lab_sim`) into `outputs/forecasting/`, the report directory in
+`config/forecasting.toml`; set `MARKET_LAB_FORECAST_REPORT_DIR` to override it.
+The API only serves recognised US forecast/comparison HTML files; datasets and
+model stores are never exposed. The page also shows the experimental
+next-session **direction** forecaster (`market_lab.forecasting.direction`) with
+its measured result. See
+[`src/market_lab/forecasting/distribution/README.md`](src/market_lab/forecasting/distribution/README.md)
+for the models and the CLI.
+
+Two task kinds are available in **Tasks → New task**, also linked from Forecasts:
+
+| Task | Suggested schedule | Work |
+| --- | --- | --- |
+| Refresh price forecasts and matrices | Tue–Sat, 00:30 America/New_York | Collect completed daily bars and IV, refit rolling matrices/HMM fits, save forecasts. |
+| Evaluate and calibrate price forecasts | Saturday, 02:00 America/New_York | Collect inputs, run chronological backtests, fit eligible probability corrections and publish a fresh comparison. |
+
+The collector excludes the current New York calendar date, so the daily task
+runs after midnight following each US weekday. The scheduler follows New York
+time across daylight-saving changes. These are weekday schedules, not an
+exchange-holiday calendar: unchanged data/settings reuse existing results.
+Schedules, tickers, models, data collection and time limits are editable.
+The default universe is `[universe].symbols` in `config/forecasting.toml`; the
+market_lab US watchlist or explicit tickers can be selected instead.
+
+Jobs use the existing review → dry run → enable lifecycle and Runs history.
+Dry runs use one ticker, isolated report/model storage, and at most 20
+forecast origins for evaluation. They may collect real data but do not replace
+published forecasts. A dry run checks the workflow, not forecast accuracy.
+The runner uses a stoppable child process and a shared forecast-job lock.
+Logs/results are saved under `outputs/forecasting/work/scheduled_runs/<run-id>`.
+Reports are staged per ticker and each published file is replaced atomically
+only after its requested model set succeeds. Failed ticker runs keep the
+previous published reports; completed tickers remain available.
+
+**These jobs refit fixed configurations; they do not optimize hyperparameters.**
+A daily data change invalidates earlier calibration under the simulation
+project's exact provenance rules; corrections become available again after
+a matching evaluation completes. The older comparison remains a dated
+historical result until then, with a notice when newer forecasts exist.
+The scheduler runs one job at a time, so full watchlist evaluations can delay
+other tasks. No tasks are created or enabled just by importing the new kinds.

@@ -1,0 +1,66 @@
+{
+  "source_commit": "3586491eb789cd7c42ba04e2fd071f42b81495fe",
+  "files": [
+    {
+      "source": "/Users/psharma/Documents/personal/market_lab/src/market_lab/data/moomoo_frames.py",
+      "target": "src/market_lab_sim/data/moomoo_frames.py",
+      "source_sha256": "989244efcc12ec623524a44719a401f16b8a104a646817be1a413fa4e7ddada6",
+      "extracted_symbols": null,
+      "note": "Copied from user-owned market_lab working tree; local adaptations documented in REUSE.md."
+    },
+    {
+      "source": "/Users/psharma/Documents/personal/market_lab/src/market_lab/data/moomoo_options.py",
+      "target": "src/market_lab_sim/data/moomoo_options.py",
+      "source_sha256": "ea429cb4dc9c361ee9b5e907ff88fab0759f3e3cf6618ffcb0922bdc935a3aa6",
+      "extracted_symbols": null,
+      "note": "Copied from user-owned market_lab working tree; local adaptations documented in REUSE.md."
+    },
+    {
+      "source": "/Users/psharma/Documents/personal/market_lab/src/market_lab/probabilities/regimes.py",
+      "target": "src/market_lab_sim/models/regimes.py",
+      "source_sha256": "b2060efe4e1199e73bd5def8341216aafe9b69416df9c01e6fe6002d06e0d61f",
+      "extracted_symbols": null,
+      "note": "Copied from user-owned market_lab working tree; local adaptations documented in REUSE.md."
+    },
+    {
+      "source": "/Users/psharma/Documents/personal/market_lab/src/market_lab/core/indicators.py",
+      "target": "src/market_lab_sim/core/indicators.py",
+      "source_sha256": "7d0f3300b5dd158d0d5d1f7ec4eef75283afb2defaddfe212e93c2a1a8e2e4e8",
+      "extracted_symbols": [
+        "sma",
+        "ema",
+        "rsi",
+        "macd",
+        "stochastic",
+        "mfi",
+        "atr",
+        "volume_ratio",
+        "bollinger_bands"
+      ],
+      "note": "Copied from user-owned market_lab working tree; local adaptations documented in REUSE.md."
+    },
+    {
+      "source": "/Users/psharma/Documents/personal/market_lab/src/market_lab/data/moomoo_limits.py",
+      "target": "src/market_lab_sim/data/moomoo_limits.py",
+      "source_sha256": "d086b8961ee63f7dcf9e4a6de6a1a25b7a6fb8353853b8275dd099f720e8f14e",
+      "extracted_symbols": [
+        "RateLimiter",
+        "limiter",
+        "is_rate_limited"
+      ],
+      "note": "Copied from user-owned market_lab working tree; local adaptations documented in REUSE.md."
+    },
+    {
+      "source": "/Users/psharma/Documents/personal/market_lab/src/market_lab/data/moomoo_client.py",
+      "target": "src/market_lab_sim/data/moomoo_client.py",
+      "source_sha256": "6277099426ed1277de58d789902d2d3c4a03e782daeafe8880f5179207a60ebe",
+      "note": "Adapted patterns/algorithm; see REUSE.md."
+    },
+    {
+      "source": "/Users/psharma/Documents/personal/market_lab/src/market_lab/probabilities/squeeze_sim.py",
+      "target": "src/market_lab_sim/models/markov.py",
+      "source_sha256": "e1dd100e3ed73ba880bd24ab5eca90ee1f652005ba48011861c17eaf02fa0a8c",
+      "note": "Adapted patterns/algorithm; see REUSE.md."
+    }
+  ]
+}

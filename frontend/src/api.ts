@@ -1,5 +1,6 @@
 import type {
   ArchiveJob,
+  ForecastCatalog,
   ArchiveStatus,
   BacktestCatalog,
   BacktestJob,
@@ -724,4 +725,23 @@ export function fetchStopRiskCached(symbols: string[]): Promise<Record<string, S
   const q = new URLSearchParams({ symbols: symbols.join(",") });
   return fetch(`/api/shorts/stop-risk/cached?${q}`).then((res) =>
     unwrap<Record<string, StopRiskCached>>(res, "Cached stop risk"));
+}
+
+
+export async function fetchForecastCatalog(signal?: AbortSignal): Promise<ForecastCatalog> {
+  const response = await fetch("/api/forecasts", { signal, cache: "no-store" });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(body.detail ?? "Saved forecast reports could not be loaded.");
+  }
+  return response.json();
+}
+
+export async function fetchForecastReport(url: string, theme: "light" | "dark", signal?: AbortSignal): Promise<string> {
+  const response = await fetch(`${url}?embedded=true&theme=${theme}`, { signal, cache: "no-store" });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(body.detail ?? "This saved report could not be loaded. Refresh the report list.");
+  }
+  return response.text();
 }

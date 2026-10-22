@@ -4,6 +4,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from market_lab.forecasting.evaluation import circular_block_indices  # shared; re-exported
+
 
 def date_block_brier_delta_ci(
     predictions: pd.DataFrame, *, block_dates: int = 5,
@@ -45,15 +47,3 @@ def date_block_brier_delta_ci(
         samples[i] = sums[selected].sum() / counts[selected].sum()
     low, high = np.quantile(samples, [0.025, 0.975])
     return float(low), float(high)
-
-
-def circular_block_indices(n: int, block: int, rng) -> np.ndarray:
-    """n indices drawn as contiguous blocks that wrap around the end.
-
-    Wrapping is what makes every date equally likely to be drawn. Starting
-    blocks only where a full block fits (the previous version) gave the first
-    and last dates about a fifth of their fair weight at n=40, block=5 -- the
-    edges of the sample were nearly never resampled.
-    """
-    starts = rng.integers(0, n, size=-(-n // block))
-    return ((starts[:, None] + np.arange(block)[None, :]) % n).ravel()[:n]

@@ -4,8 +4,10 @@ import { ToastProvider } from "./components/ui/controls";
 import AnalysisPage from "./pages/AnalysisPage";
 import ResearchPage from "./pages/ResearchPage";
 import StopRiskPage from "./pages/StopRiskPage";
+import ForecastsPage from "./pages/ForecastsPage";
 import OptionsPage from "./pages/OptionsPage";
 import OptionsSimPage from "./pages/OptionsSimPage";
+import OptionsBacktestPage from "./pages/options-backtest/OptionsBacktestPage";
 import DashboardPage from "./pages/DashboardPage";
 import FullChartPage from "./pages/FullChartPage";
 import PortfolioView from "./components/PortfolioView";
@@ -42,9 +44,11 @@ export default function App() {
                   <Route path="/options" element={<OptionsPage />} />
                   {/* Linked from the Options page rather than a nav item. */}
                   <Route path="/options/sim" element={<OptionsSimPage />} />
+                  <Route path="/options/backtest" element={<OptionsBacktestPage />} />
                   <Route path="/research" element={<ResearchPage />} />
                   <Route path="/research/stop-risk" element={<StopRiskPage />} />
                   <Route path="/analysis" element={<AnalysisPage />} />
+                  <Route path="/forecasts" element={<ForecastsPage />} />
                   <Route path="/tasks" element={<TasksPage />} />
                   <Route path="/tasks/new" element={<TaskBuilderPage />} />
                   <Route path="/tasks/:taskId" element={<TaskDetailPage />} />

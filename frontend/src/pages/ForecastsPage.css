@@ -1,0 +1,8 @@
+.forecast-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 16px; margin-bottom: 16px; }
+.forecast-field { display: flex; flex-direction: column; gap: 6px; }
+.forecast-field > span { color: var(--muted); font-size: 12px; }
+.forecast-dates { margin: 0 0 2px auto; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.forecast-dates strong { color: var(--ink); font-weight: 600; }
+.forecast-dates span { display: block; }
+.forecast-report { display: block; width: 100%; min-width: 0; border: 0; margin-top: 24px; background: var(--bg); }
+@media (max-width: 700px) { .forecast-dates { flex-basis: 100%; margin-left: 0; } }

@@ -111,7 +111,7 @@ _GREEK_NUMERIC = (
 _GREEK_FIELDS = (
     "code", "name", "option_type", "option_strike_price",
     "bid_price", "ask_price", "bid_vol", "ask_vol",
-    "last_price", "prev_close_price",
+    "last_price", "prev_close_price", "update_time",
     "option_implied_volatility", "option_delta", "option_gamma", "option_vega",
     "option_theta", "option_rho", "option_open_interest", "volume",
     "option_contract_multiplier", "option_expiry_date_distance",
@@ -195,7 +195,13 @@ _MAX_HISTORY_PAGES = 40
 
 
 def _paged(fn, code: str, begin: str, end: str) -> pd.DataFrame:
-    frames, key = [], None
+    """Every page of a history endpoint, or an error -- never a silent part.
+
+    A gateway that hands back the same page key twice, or keeps paging past
+    the cap, would otherwise end the loop with a truncated history that looks
+    complete. (Upstreamed from market_lab_sim, which made it refuse.)
+    """
+    frames, key, seen = [], None, set()
     for _ in range(_MAX_HISTORY_PAGES):
         ret, data, key = fn(code, begin_time=begin, end_time=end, page_req_key=key)
         if ret != RET_OK:
@@ -203,8 +209,11 @@ def _paged(fn, code: str, begin: str, end: str) -> pd.DataFrame:
         if data is not None and not data.empty:
             frames.append(data)
         if not key:
-            break
-    return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+            return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+        if repr(key) in seen:
+            raise RuntimeError(f"{fn.__name__}({code!r}) repeated a page key; refusing partial history")
+        seen.add(repr(key))
+    raise RuntimeError(f"{fn.__name__}({code!r}) exceeded {_MAX_HISTORY_PAGES} pages; refusing partial history")
 
 
 def underlying_history(ctx, code: str, begin: str, end: str) -> pd.DataFrame:
