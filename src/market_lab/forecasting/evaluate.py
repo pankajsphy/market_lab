@@ -40,11 +40,20 @@ def walk_forward_evaluate(
     ``min_train_dates`` counts *eligible* training dates after purging rows whose
     target reaches the validation start. Only full validation blocks are used;
     the final holdout dates are entirely excluded, even from preprocessing.
-    ``previous_sign_p_up`` is the deterministic sign(ret_1) baseline (zero if
-    missing or nonpositive). The frequency baseline uses only training labels.
+    ``previous_sign_p_up`` is a *probabilistic* momentum baseline: the training
+    fold's up-rate after an up day, or after a non-up day (missing ret_1 counts
+    as non-up). It used to be a hard 0/1 sign, whose log loss was clipping
+    arithmetic and whose Brier was not comparable with the model's. Both
+    baselines use only training labels.
+
+    ``step_dates`` must be at least ``validation_dates``: overlapping blocks
+    would score dates twice and narrow every interval built on these rows.
     """
     if min_train_dates < 1 or validation_dates < 1 or step_dates < 1:
         raise ValueError("min_train_dates, validation_dates and step_dates must be positive")
+    if step_dates < validation_dates:
+        raise ValueError("step_dates must be >= validation_dates: overlapping validation blocks "
+                         "would score the same dates twice")
     if not 0 < holdout_fraction < 1:
         raise ValueError("holdout_fraction must be between 0 and 1")
     f, all_labels = dataset.features, dataset.labels
@@ -102,7 +111,16 @@ def walk_forward_evaluate(
         estimator.fit(train[feature_columns], y_train)
         model_p = estimator.predict_proba(val[feature_columns])[:, 1]
         frequency_p = np.full(len(val), float(y_train.mean()))
-        previous_p = (val["ret_1"].fillna(0).to_numpy() > 0).astype(float)
+        train_up_prev = train["ret_1"].fillna(0).to_numpy() > 0
+        y_arr = y_train.to_numpy()
+
+        def jeffreys(mask):
+            # (ups + 1/2) / (n + 1): never exactly 0 or 1, so a small or lopsided
+            # training sample cannot turn the baseline back into a hard call.
+            return float((y_arr[mask].sum() + 0.5) / (mask.sum() + 1))
+
+        after_up, after_not_up = jeffreys(train_up_prev), jeffreys(~train_up_prev)
+        previous_p = np.where(val["ret_1"].fillna(0).to_numpy() > 0, after_up, after_not_up)
         predictions = val[["symbol", "as_of"]].copy()
         predictions["market"] = val["symbol"].map(market_of)
         predictions["target_date"] = labels.loc[validation_mask, "target_date"].to_numpy()

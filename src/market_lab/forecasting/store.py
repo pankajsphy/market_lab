@@ -133,18 +133,26 @@ class ForecastStore:
                 settled += 1
         return settled
 
+    # The forecast that counts for an origin is the first one *issued* for it.
+    # A model retrained later may write a row for the same past `as_of` (its
+    # version is part of the unique key), and ordering by id would then serve
+    # a probability that did not exist at the time as if it had -- hindsight
+    # presented as a forecast. Later rows for an origin are kept, as backfills,
+    # but never chosen here.
+    _FIRST_ISSUED = (
+        "SELECT * FROM forecasts f WHERE f.symbol = ? AND f.id = ("
+        " SELECT g.id FROM forecasts g WHERE g.symbol = f.symbol AND g.timeframe = f.timeframe"
+        " AND g.as_of = f.as_of ORDER BY g.issued_at, g.id LIMIT 1)"
+        " ORDER BY f.as_of DESC LIMIT ?"
+    )
+
     def latest(self, symbol: str) -> dict | None:
-        with self._connection() as conn:
-            row = conn.execute(
-                "SELECT * FROM forecasts WHERE symbol=? ORDER BY as_of DESC, id DESC LIMIT 1",
-                (symbol.strip().upper(),),
-            ).fetchone()
-            return dict(row) if row else None
+        rows = self.history(symbol, limit=1)
+        return rows[0] if rows else None
 
     def history(self, symbol: str, *, limit: int = 30) -> list[dict]:
+        """One row per origin date -- the first forecast issued for it -- newest first."""
         with self._connection() as conn:
-            rows = conn.execute(
-                "SELECT * FROM forecasts WHERE symbol=? ORDER BY as_of DESC, id DESC LIMIT ?",
-                (symbol.strip().upper(), max(1, min(limit, 100))),
-            ).fetchall()
+            rows = conn.execute(self._FIRST_ISSUED,
+                                (symbol.strip().upper(), max(1, min(limit, 100)))).fetchall()
             return [dict(row) for row in rows]

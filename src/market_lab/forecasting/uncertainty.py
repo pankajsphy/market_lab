@@ -41,11 +41,19 @@ def date_block_brier_delta_ci(
     rng = np.random.default_rng(seed)
     samples = np.empty(iterations, dtype=float)
     for i in range(iterations):
-        indices: list[int] = []
-        while len(indices) < n:
-            start = int(rng.integers(0, n - block + 1))
-            indices.extend(range(start, start + block))
-        selected = np.asarray(indices[:n], dtype=int)
+        selected = circular_block_indices(n, block, rng)
         samples[i] = sums[selected].sum() / counts[selected].sum()
     low, high = np.quantile(samples, [0.025, 0.975])
     return float(low), float(high)
+
+
+def circular_block_indices(n: int, block: int, rng) -> np.ndarray:
+    """n indices drawn as contiguous blocks that wrap around the end.
+
+    Wrapping is what makes every date equally likely to be drawn. Starting
+    blocks only where a full block fits (the previous version) gave the first
+    and last dates about a fifth of their fair weight at n=40, block=5 -- the
+    edges of the sample were nearly never resampled.
+    """
+    starts = rng.integers(0, n, size=-(-n // block))
+    return ((starts[:, None] + np.arange(block)[None, :]) % n).ravel()[:n]

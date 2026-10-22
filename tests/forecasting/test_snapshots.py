@@ -177,3 +177,35 @@ def test_local_timezone_bars_roundtrip_without_changing_session_dates(tmp_path):
     restored, raw, _ = load_snapshot(path)
     pdt.assert_frame_equal(raw["AU.BHP"], bars, check_freq=False)
     assert restored.features["as_of"].iloc[0] == pd.Timestamp("2025-01-02")
+
+
+def test_one_ulp_library_drift_does_not_reject_a_valid_snapshot(tmp_path, monkeypatch):
+    """A recompute that differs by floating-point noise is the same dataset."""
+    path = _save(tmp_path)
+    real = snapshots.build_daily_dataset
+
+    def drifted(frames):
+        ds = real(frames)
+        f = ds.features.copy()
+        floats = f.select_dtypes("float").columns
+        f[floats] = np.nextafter(f[floats].to_numpy(), np.inf)
+        return DailyDataset(f, ds.labels)
+
+    monkeypatch.setattr(snapshots, "build_daily_dataset", drifted)
+    load_snapshot(path)                                   # used to raise "do not recompute"
+
+
+def test_a_real_difference_is_still_rejected(tmp_path, monkeypatch):
+    path = _save(tmp_path)
+    real = snapshots.build_daily_dataset
+
+    def altered(frames):
+        ds = real(frames)
+        f = ds.features.copy()
+        col = f.select_dtypes("float").columns[0]
+        f[col] = f[col] * 1.001
+        return DailyDataset(f, ds.labels)
+
+    monkeypatch.setattr(snapshots, "build_daily_dataset", altered)
+    with pytest.raises(ValueError, match="do not recompute"):
+        load_snapshot(path)

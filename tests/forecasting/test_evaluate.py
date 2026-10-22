@@ -72,9 +72,17 @@ def test_baseline_probabilities_and_scores_are_row_aligned():
     train_mask = (ds.features["as_of"] < fold.validation_start) & (ds.labels["target_date"] < fold.validation_start)
     assert preds["baseline_p_up"].eq(ds.labels.loc[train_mask, "up"].mean()).all()
     source_rows = ds.features.set_index(["symbol", "as_of"])
-    expected_sign = (source_rows.loc[pd.MultiIndex.from_frame(preds[["symbol", "as_of"]]), "ret_1"]
-                     .fillna(0).to_numpy() > 0).astype(float)
-    np.testing.assert_array_equal(preds["previous_sign_p_up"], expected_sign)
+    val_up = (source_rows.loc[pd.MultiIndex.from_frame(preds[["symbol", "as_of"]]), "ret_1"]
+              .fillna(0).to_numpy() > 0)
+    train_up = ds.features.loc[train_mask, "ret_1"].fillna(0).to_numpy() > 0
+    y_train = ds.labels.loc[train_mask, "up"].to_numpy()
+    def jeffreys(mask):
+        return (y_train[mask].sum() + 0.5) / (mask.sum() + 1)
+    expected = np.where(val_up, jeffreys(train_up), jeffreys(~train_up))
+    # A probability from the training fold, never a hard 0/1 -- so its Brier
+    # and log loss are comparable with the model's.
+    np.testing.assert_allclose(preds["previous_sign_p_up"], expected)
+    assert preds["previous_sign_p_up"].between(0, 1, inclusive="neither").all()
     from sklearn.metrics import brier_score_loss, log_loss, accuracy_score
     for baseline, column in (("baseline", "baseline_p_up"), ("previous_sign", "previous_sign_p_up")):
         p, y = preds[column].to_numpy(), preds["outcome_up"].to_numpy()
@@ -95,6 +103,38 @@ def test_future_outcomes_and_holdout_features_do_not_change_past_predictions():
     pd.testing.assert_frame_equal(original.predictions.loc[original.predictions["fold"] == 0],
                                   replayed.predictions.loc[replayed.predictions["fold"] == 0])
     assert replayed.predictions["as_of"].max() < original.holdout_start
+
+
+def test_no_fold_sees_outcomes_after_its_own_validation_window():
+    """Every fold, not just the first: flip every outcome after fold k's window
+    and folds 0..k must not move. Catches a purge or holdout cut that drifts
+    later in a refactor."""
+    ds = daily_dataset(30)
+    kwargs = dict(min_train_dates=5, validation_dates=3, step_dates=3, holdout_fraction=0.25)
+    original = walk_forward_evaluate(ds, **kwargs)
+    assert len(original.folds) >= 3
+    for k, fold in original.folds.iterrows():
+        altered = DailyDataset(ds.features.copy(), ds.labels.copy())
+        altered.labels.loc[altered.features["as_of"] > fold.validation_end, "up"] ^= 1
+        replayed = walk_forward_evaluate(altered, **kwargs)
+        keep = original.predictions["fold"] <= k
+        pd.testing.assert_frame_equal(original.predictions.loc[keep].reset_index(drop=True),
+                                      replayed.predictions.loc[replayed.predictions["fold"] <= k].reset_index(drop=True))
+
+
+def test_holdout_features_change_no_fold():
+    ds = daily_dataset(30)
+    kwargs = dict(min_train_dates=5, validation_dates=3, step_dates=3, holdout_fraction=0.25)
+    original = walk_forward_evaluate(ds, **kwargs)
+    altered = DailyDataset(ds.features.copy(), ds.labels.copy())
+    altered.features.loc[altered.features["as_of"] >= original.holdout_start, "signal"] = 1e100
+    pd.testing.assert_frame_equal(original.predictions, walk_forward_evaluate(altered, **kwargs).predictions)
+
+
+def test_overlapping_validation_blocks_are_refused_in_the_library():
+    with pytest.raises(ValueError, match="step_dates must be >= validation_dates"):
+        walk_forward_evaluate(daily_dataset(30), min_train_dates=5, validation_dates=3, step_dates=2,
+                              holdout_fraction=0.25)
 
 
 def test_holdout_labels_are_not_inspected_even_when_invalid():

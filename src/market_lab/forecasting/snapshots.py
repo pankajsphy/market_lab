@@ -93,13 +93,19 @@ def _validate(frames: dict[str, pd.DataFrame], dataset: DailyDataset) -> None:
     # this catches flipped outcomes, altered returns and any future-derived
     # feature masquerading as a valid numeric column. Strict schema equality
     # also prevents silently adding an unreviewed feature to v1.
+    #
+    # Floats are compared to a relative 1e-9, not bit-exactly: a snapshot is
+    # meant to outlive library upgrades, and a pandas/numpy/BLAS change that
+    # moves a rolling mean by one ULP would otherwise fail a valid archive as
+    # "contaminated". Contamination -- a flipped label, a future-derived
+    # column -- is many orders of magnitude larger. Non-float columns stay exact.
     expected = build_daily_dataset(frames)
     try:
-        pd.testing.assert_frame_equal(features, expected.features, check_exact=True)
+        pd.testing.assert_frame_equal(features, expected.features, check_exact=False, rtol=1e-9, atol=1e-12)
     except AssertionError as exc:
         raise ValueError("snapshot features do not recompute from raw bars") from exc
     try:
-        pd.testing.assert_frame_equal(labels, expected.labels, check_exact=True)
+        pd.testing.assert_frame_equal(labels, expected.labels, check_exact=False, rtol=1e-9, atol=1e-12)
     except AssertionError as exc:
         raise ValueError("snapshot labels do not recompute from raw bars") from exc
 
