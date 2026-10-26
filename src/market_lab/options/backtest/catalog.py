@@ -168,3 +168,17 @@ def check_strikes(strategy: Strategy, strikes: dict[str, float], *, option_type:
         if strikes["long"] == strikes["short"] or (strikes["long"] < strikes["short"]) != long_is_lower:
             order = "below" if long_is_lower else "above"
             raise ValueError(f"{prefix}long strike must be {order} short strike for this strategy.")
+
+
+# The long strangle is listed with the others, though its own engine replays it.
+STRANGLE = Strategy("strangle", "Long strangle", GROUPS[0],
+                    "Buy a call above and a put below; each leg exits on its own target.",
+                    (Role("call", "Buy call", _call, _BUY), Role("put", "Buy put", _put, _BUY)),
+                    (("put", "<", "call"),), "debit")
+
+
+def listing() -> list[dict]:
+    """Every strategy the page offers, in group order, as plain data."""
+    entries = [{**STRANGLE.describe(), "independent_exits": True}]
+    entries += [{**s.describe(), "independent_exits": False} for s in STRATEGIES.values()]
+    return sorted(entries, key=lambda e: GROUPS.index(e["group"]))

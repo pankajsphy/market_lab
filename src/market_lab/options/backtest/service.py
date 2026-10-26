@@ -21,10 +21,13 @@ import pandas as pd
 from market_lab.forecasting.distribution.config import symbol
 from market_lab.forecasting.distribution.data.storage import save_csv, save_json
 
+from . import catalog
+from .packages import PackageStructure, compare_targets as compare_packages
 from .spreads import SpreadRules, SpreadStructure, compare_targets as compare_spreads
 from .spreads_cli import synthetic_spreads
 from .strangle import StrangleRules, compare_targets
 from .strangle_cli import synthetic_strangles
+from .synthetic import synthetic_packages
 
 ROOT = Path(__file__).resolve().parents[4] / "outputs" / "options_backtest"
 RUN_ID = re.compile(r"[a-f0-9]{32}")
@@ -49,23 +52,45 @@ def _require_finite(*values) -> None:
         walk(v)
 
 
+SPREADS = ("ratio_spread", "backspread")
+
+
 def spread_structure(payload: dict):
+    """The structure for a strategy: None for the strangle, else a spread or package structure."""
     strategy = payload.get("strategy", "strangle")
-    if strategy not in ("strangle", "ratio_spread", "backspread"):
-        raise ValueError("Choose strangle, ratio_spread or backspread.")
+    if strategy != "strangle" and strategy not in catalog.STRATEGIES:
+        raise ValueError("Choose a strategy from the list.")
+    kind = SpreadStructure if strategy in SPREADS else PackageStructure
     settings = payload.get("structure", {})
-    if not isinstance(settings, dict) or set(settings) - (set(SpreadStructure.__dataclass_fields__) - {"strategy"}):
-        raise ValueError("Unrecognized spread structure settings.")
+    if not isinstance(settings, dict) or set(settings) - (set(kind.__dataclass_fields__) - {"strategy"}):
+        raise ValueError("Unrecognized strategy structure settings.")
     if strategy == "strangle":
         if settings:
-            raise ValueError("Spread structure settings do not apply to a strangle.")
+            raise ValueError("Structure settings do not apply to a strangle.")
         return None
     for key in ("long_count", "short_count"):
-        if key in settings and type(settings[key]) is not int:
+        if settings.get(key) is not None and type(settings[key]) is not int:
             raise ValueError(f"{key} must be a positive integer.")
     if "capital_basis" in settings and type(settings["capital_basis"]) not in (int, float):
         raise ValueError("Reference capital must be a positive number.")
-    return SpreadStructure(strategy=strategy, **settings)
+    return kind(strategy=strategy, **settings)
+
+
+def demo_frames(structure):
+    if structure is None:
+        return synthetic_strangles()
+    if isinstance(structure, SpreadStructure):
+        return synthetic_spreads(structure)
+    return synthetic_packages(structure)
+
+
+def _engine(structure):
+    """(compare function, implementation files) for a structure."""
+    if structure is None:
+        return compare_targets, ("strangle.py",)
+    if isinstance(structure, SpreadStructure):
+        return compare_spreads, ("spreads.py", "packages.py", "catalog.py", "strangle.py")
+    return compare_packages, ("packages.py", "catalog.py", "strangle.py")
 
 
 def run_comparison(payload: dict, *, recordings=None):
@@ -104,7 +129,7 @@ def run_comparison(payload: dict, *, recordings=None):
     if payload["mode"] == "demo":
         if codes:
             raise ValueError("The synthetic demo uses DEMO; upload quotes to test real stocks.")
-        quotes, trades, sessions = synthetic_spreads(structure) if structure else synthetic_strangles()
+        quotes, trades, sessions = demo_frames(structure)
         source = "synthetic_mechanics_only"
     elif payload["mode"] == "opend":
         if recordings is None:
@@ -133,13 +158,12 @@ def run_comparison(payload: dict, *, recordings=None):
             trades = trades[trades.symbol.map(symbol).isin({symbol(c) for c in codes})]
             if trades.empty:
                 raise ValueError("No trade entries match those stocks. Leave the stock filter blank to use all entries.")
-    engine = compare_spreads if structure else compare_targets
+    engine, files = _engine(structure)
     summary, ledger = engine(quotes, trades, sessions, targets=targets, rules=rules, validation_start=cutoff,
                              **({"structure": structure} if structure else {}))
     here = Path(__file__).parent
     summary.update(source=source, input_files=input_files, input_symbols=sorted(ledger.symbol.unique()),
-                   implementation_sha256=hashlib.sha256(b"".join((here / f).read_bytes()
-                       for f in (("spreads.py", "strangle.py") if structure else ("strangle.py",)))).hexdigest())
+                   implementation_sha256=hashlib.sha256(b"".join((here / f).read_bytes() for f in files)).hexdigest())
     if recording:
         summary["recording_id"] = recording["id"]
         summary["recording_status"] = recording["status"]
@@ -208,12 +232,11 @@ def example_csv(name: str, query: dict) -> str:
     """A synthetic sample input, shaped for the chosen strategy and ratio."""
     if name not in EXAMPLES:
         raise ValueError("Unknown example file.")
-    settings = {k: query[k] for k in ("option_type", "long_count", "short_count", "capital_basis") if k in query}
+    settings = {k: query[k] for k in ("option_type", "long_count", "short_count", "capital_basis") if query.get(k)}
     for key in ("long_count", "short_count"):
         if key in settings:
             settings[key] = int(settings[key])
     if "capital_basis" in settings:
         settings["capital_basis"] = float(settings["capital_basis"])
     structure = spread_structure({"strategy": query.get("strategy", "strangle"), "structure": settings})
-    frames = synthetic_spreads(structure) if structure else synthetic_strangles()
-    return frames[EXAMPLES.index(name)].to_csv(index=False)
+    return demo_frames(structure)[EXAMPLES.index(name)].to_csv(index=False)

@@ -21,6 +21,8 @@ import uuid
 import pandas as pd
 
 from market_lab.forecasting.distribution.config import symbol
+from . import catalog
+from .packages import PackageStructure, trade_columns, trades_from_frame, validate_trade
 from .strangle import StrangleTrade
 from .spreads import SpreadTrade, SpreadStructure, _validate_strikes
 from market_lab.forecasting.distribution.data.moomoo_client import MoomooClient
@@ -215,13 +217,43 @@ class OpenDData:
                 'open_interest': number(raw.get('option_open_interest')), 'volume': number(raw.get('volume'))}
 
     def selection(self, payload):
+        """(stock, expiry, contracts) for a preview or recording.
+
+        Two-leg strategies name `first_contract` and `second_contract`. Package
+        strategies name a contract per leg in `legs`, from `expiry`, or from
+        `back_expiry` for the later leg of a calendar or diagonal; each
+        contract then carries its `role`.
+        """
         code, expiry = symbol(payload.get('symbol', '')), date_string(payload.get('expiry'))
+        strategy = payload.get('strategy', 'strangle')
         chain = self.chain(code, expiry)
-        by_code = {r['code']: r for r in chain['contracts']}
-        keys = [payload.get('first_contract'), payload.get('second_contract')]
-        if any(not isinstance(k, str) or k not in by_code for k in keys) or keys[0] == keys[1]:
-            raise ValueError('Choose two distinct contracts from the selected stock and expiry.')
-        return code, expiry, [by_code[k] for k in keys]
+        if strategy == 'strangle' or strategy in ('ratio_spread', 'backspread'):
+            by_code = {r['code']: r for r in chain['contracts']}
+            keys = [payload.get('first_contract'), payload.get('second_contract')]
+            if any(not isinstance(k, str) or k not in by_code for k in keys) or keys[0] == keys[1]:
+                raise ValueError('Choose two distinct contracts from the selected stock and expiry.')
+            return code, expiry, [by_code[k] for k in keys]
+        spec = catalog.get(strategy)
+        chains = {'front': chain}
+        if spec.time_spread:
+            back = date_string(payload.get('back_expiry'))
+            if back <= expiry:
+                raise ValueError('Choose a later expiry for the later leg.')
+            chains['back'] = self.chain(code, back)
+        legs = payload.get('legs')
+        if not isinstance(legs, dict) or set(legs) != {r.name for r in spec.roles}:
+            raise ValueError(f'Choose a contract for every leg of the {spec.label.lower()}.')
+        contracts = []
+        for role in spec.roles:
+            found = {r['code']: r for r in chains[role.expiry]['contracts']}.get(legs[role.name])
+            if found is None:
+                raise ValueError(f'Choose the {role.label.lower()} leg from its listed contracts.')
+            if found['option_type'] != role.option_type:
+                raise ValueError(f'The {role.label.lower()} leg must be a {role.option_type}.')
+            contracts.append({**found, 'role': role.name})
+        if len({c['code'] for c in contracts}) != len(contracts):
+            raise ValueError('Each leg must be a different contract.')
+        return code, expiry, contracts
 
     def sample(self, code, contracts):
         codes = [r['code'] for r in contracts]
@@ -242,7 +274,9 @@ class OpenDData:
 
     def preview(self, payload):
         code, expiry, contracts = self.selection(payload)
-        return {'symbol': code, 'expiry': expiry, 'contracts': contracts, **self.sample(code, contracts)}
+        back = sorted({c['expiry'] for c in contracts} - {expiry})
+        return {'symbol': code, 'expiry': expiry, 'back_expiry': back[0] if back else None,
+                'contracts': contracts, **self.sample(code, contracts)}
 
     def calendar(self, date):
         days = self._call(lambda c, ctx: self._reply(ctx.request_trading_days(market='US', start=date, end=date), 'US trading calendar'))
@@ -303,12 +337,14 @@ class Recordings:
             if self.active:
                 raise ValueError('A quote recording is already running. Stop it before starting another.')
             strategy = payload.get('strategy', 'strangle')
-            if strategy not in ('strangle', 'ratio_spread', 'backspread'):
+            if strategy != 'strangle' and strategy not in catalog.STRATEGIES:
                 raise ValueError('Choose a valid strategy.')
             settings = payload.get('structure', {})
             if not isinstance(settings, dict) or 'strategy' in settings:
                 raise ValueError('Invalid spread settings.')
-            structure = None if strategy == 'strangle' else SpreadStructure(strategy=strategy, **settings)
+            two_leg = strategy in ('strangle', 'ratio_spread', 'backspread')
+            structure = (None if strategy == 'strangle' else SpreadStructure(strategy=strategy, **settings) if two_leg
+                         else PackageStructure(strategy=strategy, **settings))
             quantity = integer(payload.get('quantity', 1), 'Spread units', 100)
             minutes = integer(payload.get('duration_minutes', 5), 'Recording minutes', 390)
             code, expiry, contracts = self.gateway.selection(payload)
@@ -317,7 +353,7 @@ class Recordings:
             sample = self.gateway.sample(code, contracts)
             entry = pd.Timestamp(sample['observed_at'])
             final = entry + pd.Timedelta(minutes=minutes)
-            expiry_at = pd.Timestamp(expiry + ' 16:00', tz=NY).tz_convert('UTC')
+            expiry_at = pd.Timestamp(expiry + ' 16:00', tz=NY).tz_convert('UTC')   # the nearest leg's expiry
             if not pd.Timestamp(session['open_at']) <= entry < pd.Timestamp(session['close_at']):
                 raise ValueError('Recording is available during the US regular session only. You can browse option chains now.')
             if final + pd.Timedelta(seconds=60) >= min(pd.Timestamp(session['close_at']), expiry_at):
@@ -327,30 +363,47 @@ class Recordings:
                     or not 0 <= (entry - stock_time).total_seconds() <= 60):
                 raise ValueError('A fresh underlying stock quote is required to start a recording.')
             if any(q['quality_issue'] for q in sample['quotes']):
-                raise ValueError('Both contracts need fresh bid/ask data and sizes to start. Check option quote permissions or choose more liquid strikes.')
+                raise ValueError('Every leg needs fresh bid/ask data and sizes to start. Check option quote permissions or choose more liquid strikes.')
             capture_id = uuid.uuid4().hex
-            first, second = contracts
             common = dict(trade_id='opend-' + capture_id, symbol=code, entry_at=entry, exit_at=final,
                           expiry_at=expiry_at, spot=sample['spot'], quantity=quantity)
-            if strategy == 'strangle':
-                if first['option_type'] != 'call' or second['option_type'] != 'put':
-                    raise ValueError('A strangle needs a call first and a put second.')
-                trade = StrangleTrade(**common, call_contract=first['code'], put_contract=second['code'],
-                                      call_strike=first['strike'], put_strike=second['strike'])
+            if not two_leg:
+                row = {k: v for k, v in common.items() if k != 'expiry_at'}
+                for contract in contracts:
+                    name = contract['role']
+                    row[name + '_contract'], row[name + '_strike'] = contract['code'], contract['strike']
+                    leg_expiry = pd.Timestamp(contract['expiry'] + ' 16:00', tz=NY).tz_convert('UTC')
+                    if structure.spec.time_spread:
+                        row[name + '_expiry'] = leg_expiry
+                    else:
+                        row['expiry_at'] = leg_expiry
+                row['earnings_at'] = ''
+                required, optional = trade_columns(strategy)
+                entries = pd.DataFrame([row])[required + optional]
+                validate_trade(trades_from_frame(entries, strategy)[0], structure)
             else:
-                if any(c['option_type'] != structure.option_type for c in contracts):
-                    raise ValueError('Both contracts must match the selected call/put strategy.')
-                trade = SpreadTrade(**common, long_contract=first['code'], short_contract=second['code'],
-                                    long_strike=first['strike'], short_strike=second['strike'])
-                _validate_strikes(trade, structure)
+                first, second = contracts
+                if strategy == 'strangle':
+                    if first['option_type'] != 'call' or second['option_type'] != 'put':
+                        raise ValueError('A strangle needs a call first and a put second.')
+                    trade = StrangleTrade(**common, call_contract=first['code'], put_contract=second['code'],
+                                          call_strike=first['strike'], put_strike=second['strike'])
+                else:
+                    if any(c['option_type'] != structure.option_type for c in contracts):
+                        raise ValueError('Both contracts must match the selected call/put strategy.')
+                    trade = SpreadTrade(**common, long_contract=first['code'], short_contract=second['code'],
+                                        long_strike=first['strike'], short_strike=second['strike'])
+                    _validate_strikes(trade, structure)
+                entries = pd.DataFrame([asdict(trade)])
+            back = sorted({c.get('expiry', expiry) for c in contracts} - {expiry})
             record = {'id': capture_id, 'status': 'recording', 'source': 'moomoo_opend_recording', 'symbol': code,
-                      'expiry': expiry, 'strategy': strategy, 'structure': ({k:v for k,v in asdict(structure).items() if k != 'strategy'} if structure else {}),
+                      'expiry': expiry, 'back_expiry': back[0] if back else None, 'strategy': strategy, 'structure': ({k:v for k,v in asdict(structure).items() if k != 'strategy'} if structure else {}),
                       'contracts': contracts, 'quantity': quantity, 'created_at': entry.isoformat(), 'planned_exit_at': final.isoformat(),
                       'deadline': (final + pd.Timedelta(seconds=60)).isoformat(), 'interval_seconds': INTERVAL,
-                      'samples': 1, 'quote_rows': 2, 'last_observed_at': entry.isoformat(), 'error': '', 'quality_issues': 0}
+                      'samples': 1, 'quote_rows': len(contracts), 'last_observed_at': entry.isoformat(), 'error': '', 'quality_issues': 0}
             folder = self._folder(capture_id)
             folder.mkdir()
-            self._write(folder / 'entries.csv', pd.DataFrame([asdict(trade)]).to_csv(index=False))
+            self._write(folder / 'entries.csv', entries.to_csv(index=False))
             self._write(folder / 'sessions.csv', pd.DataFrame([session]).to_csv(index=False))
             self._write(folder / 'quotes.csv', pd.DataFrame(sample['quotes'])[QUOTE_COLUMNS].to_csv(index=False))
             self.active = capture_id

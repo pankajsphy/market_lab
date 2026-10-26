@@ -177,3 +177,55 @@ def test_spread_runs_keep_their_structure_in_history(client):
     history = client.get("/api/options/backtest/runs").json()
     assert history[0]["strategy"] == "backspread" and history[0]["structure"] == result["summary"]["structure"]
     assert b"short_quantity" in client.get(result["downloads"]["trades"]).content
+
+
+# ------------------------------------------------------ package strategies
+
+
+def test_the_strategy_list_covers_every_group_and_the_strangle(client):
+    body = client.get("/api/options/backtest/strategies").json()
+    keys = [s["key"] for s in body["strategies"]]
+    assert keys[0] == "strangle" and {"iron_condor", "call_calendar", "bull_put_spread", "short_straddle"} <= set(keys)
+    assert {s["group"] for s in body["strategies"]} == set(body["groups"])
+    condor = next(s for s in body["strategies"] if s["key"] == "iron_condor")
+    assert [r["name"] for r in condor["roles"]] == ["long_put", "short_put", "short_call", "long_call"]
+    assert next(s for s in body["strategies"] if s["key"] == "put_diagonal")["time_spread"] is True
+
+
+@pytest.mark.parametrize("strategy", ["long_straddle", "bear_call_spread", "iron_condor", "put_butterfly", "call_diagonal"])
+def test_a_demo_runs_for_a_strategy_in_each_group(client, strategy):
+    response = client.post("/api/options/backtest/run", json={"mode": "demo", "strategy": strategy, "targets": [.1, .2]})
+    assert response.status_code == 200, response.text
+    summary = response.json()["summary"]
+    assert summary["strategy"] == strategy and summary["source"] == "synthetic_mechanics_only"
+    assert summary["input_trades"] == 40 and summary["paired_complete_trades"] == 40
+    assert client.get("/api/options/backtest/runs").json()[0]["strategy"] == strategy
+
+
+def test_package_uploads_use_role_named_columns(client):
+    from market_lab.options.backtest.packages import PackageStructure
+    from market_lab.options.backtest.synthetic import synthetic_packages
+    quotes, trades, sessions = synthetic_packages(PackageStructure("iron_condor"), days=3)
+    payload = {"mode": "upload", "strategy": "iron_condor", "targets": [.1], "inputs": {
+        "quotes": quotes.to_csv(index=False), "trades": trades.to_csv(index=False), "sessions": sessions.to_csv(index=False)}}
+    summary, ledger = run_comparison(payload)
+    assert summary["input_trades"] == 3 and set(ledger.status) == {"closed"}
+    payload["inputs"]["trades"] = trades.drop(columns="short_call_strike").to_csv(index=False)
+    with pytest.raises(ValueError, match="short_call_strike"):
+        run_comparison(payload)
+
+
+def test_package_examples_carry_every_leg(client):
+    text = client.get("/api/options/backtest/examples/entries.csv", params={"strategy": "iron_butterfly"}).text
+    header = text.splitlines()[0].split(",")
+    assert {"long_put_contract", "short_put_strike", "short_call_contract", "long_call_strike", "expiry_at"} <= set(header)
+
+
+@pytest.mark.parametrize("structure, message", [
+    ({"long_count": 2}, "fixes its contract counts"),
+    ({"option_type": "put"}, "fixes its option types"),
+    ({"long_count": 1.5}, "positive integer"),
+])
+def test_package_structures_refuse_settings_that_do_not_apply(structure, message):
+    with pytest.raises(ValueError, match=message):
+        run_comparison({"mode": "demo", "strategy": "iron_condor", "structure": structure})

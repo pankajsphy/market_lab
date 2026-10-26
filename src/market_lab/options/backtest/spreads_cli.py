@@ -1,4 +1,4 @@
-"""CSV interface and deliberately synthetic ratio/backspread examples."""
+"""CSV interface for package strategies, and deliberately synthetic ratio/backspread examples."""
 from dataclasses import asdict
 from io import BytesIO
 from pathlib import Path
@@ -8,21 +8,25 @@ import pandas as pd
 
 from market_lab.forecasting.distribution.config import symbol
 from market_lab.forecasting.distribution.data.storage import save_csv, save_json
-from .spreads import SpreadStructure, SpreadRules, SpreadTrade, compare_targets
+from . import catalog
+from .packages import PackageStructure
+from .spreads import SpreadStructure, SpreadRules, SpreadTrade
 
 
 def add_parser(subparsers):
-    parser = subparsers.add_parser("spread", help="Replay call/put ratio spreads and backspreads as packages")
-    parser.add_argument("--strategy", choices=["ratio_spread", "backspread"], default="ratio_spread")
-    parser.add_argument("--option-type", choices=["call", "put"], default="call")
+    parser = subparsers.add_parser("spread", help="Replay multi-leg option strategies as packages")
+    parser.add_argument("--strategy", choices=list(catalog.STRATEGIES), default="ratio_spread")
+    parser.add_argument("--option-type", choices=["call", "put"],
+                        help="Ratio spreads and backspreads only; default call")
     parser.add_argument("--long-count", type=int, help="Long contracts per unit; default 1 for ratio, 2 for backspread")
     parser.add_argument("--short-count", type=int, help="Short contracts per unit; default 2 for ratio, 1 for backspread")
-    parser.add_argument("--capital-basis", type=float, default=1000., help="Reference dollars per spread unit, not margin or maximum loss")
+    parser.add_argument("--capital-basis", type=float, default=1000.,
+                        help="Reference dollars per unit, for strategies whose return basis is capital; not margin or maximum loss")
     for name in ("quotes", "trades", "sessions"):
         parser.add_argument("--" + name, type=Path)
     parser.add_argument("--symbols", nargs="+")
-    parser.add_argument("--take-profits", type=float, nargs="+", default=[.10, .15], help="Fractions of reference capital")
-    parser.add_argument("--stop-loss", type=float, help="Optional net package loss / reference capital")
+    parser.add_argument("--take-profits", type=float, nargs="+", default=[.10, .15], help="Fractions of the return basis")
+    parser.add_argument("--stop-loss", type=float, help="Optional net package loss / the return basis")
     for name in ("fee_per_contract", "slippage_per_share", "max_quote_age_seconds", "entry_window_seconds", "exit_window_seconds"):
         parser.add_argument("--" + name.replace("_", "-"), type=float, default=getattr(SpreadRules(), name))
     parser.add_argument("--validation-start", help="Timezone-aware training/validation cutoff")
@@ -61,13 +65,20 @@ def synthetic_spreads(structure=None):
 
 
 def run(args):
-    structure = SpreadStructure(**{k: getattr(args, k) for k in SpreadStructure.__dataclass_fields__})
+    from .service import _engine, demo_frames
+
+    settings = {k: getattr(args, k) for k in ("strategy", "long_count", "short_count", "capital_basis")}
+    if catalog.get(args.strategy).typed:
+        structure = SpreadStructure(option_type=args.option_type or "call", **settings)
+    else:
+        structure = PackageStructure(option_type=args.option_type, **settings)
+    compare, files = _engine(structure)
     if args.demo:
         if any(getattr(args, k) is not None for k in ("quotes", "trades", "sessions")):
             raise ValueError("Use either --demo or the three input CSVs.")
         if args.symbols:
             raise ValueError("The demo uses DEMO; supply historical files to test real stocks.")
-        quotes, trades, sessions = synthetic_spreads(structure)
+        quotes, trades, sessions = demo_frames(structure)
         source, inputs, out = "synthetic_mechanics_only", None, args.output_dir / "demo"
     else:
         if any(getattr(args, k) is None for k in ("quotes", "trades", "sessions")):
@@ -79,17 +90,17 @@ def run(args):
         if args.symbols:
             trades = trades[trades.symbol.map(symbol).isin({symbol(s) for s in args.symbols})]
     rules = SpreadRules(**{k: getattr(args, k) for k in SpreadRules.__dataclass_fields__ if k != "take_profit"})
-    summary, ledger = compare_targets(quotes, trades, sessions, structure=structure, rules=rules,
+    summary, ledger = compare(quotes, trades, sessions, structure=structure, rules=rules,
                                       targets=args.take_profits, validation_start=args.validation_start, seed=args.seed)
     summary.update(source=source, input_files=inputs, input_symbols=sorted(ledger.symbol.unique()),
                    implementation_sha256=hashlib.sha256(b"".join(Path(__file__).with_name(f).read_bytes()
-                                                                 for f in ("spreads.py", "strangle.py"))).hexdigest())
+                                                                 for f in files)).hexdigest())
     save_csv(out / "trades.csv", ledger)
     save_json(out / "summary.json", summary)
     if args.demo:
         for name, frame in (("quotes", quotes), ("entries", trades), ("sessions", sessions)):
             save_csv(out / f"example_{name}.csv", frame)
-    print(f"{structure.option_type.title()} {structure.strategy} results ({source}): {out.resolve()}")
+    print(f"{catalog.get(structure.strategy).label} ({structure.option_type or 'fixed types'}) results ({source}): {out.resolve()}")
     for score in summary["scores"]:
         m = score["paired_metrics"]
         value = f"mean net return {m['mean_net_return']:.2%}" if m["trades"] else "no fully paired completed trades"
