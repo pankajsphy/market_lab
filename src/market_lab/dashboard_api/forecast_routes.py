@@ -120,8 +120,9 @@ def report(filename: str, embedded: bool = False, theme: Literal["light", "dark"
     })
 
 
-_LIGHT = "color-scheme:light;--bg:#f4f5f7;--surface:#fff;--ink:#1b2230;--muted:#5f6b7c;--line:#e2e5ea;--primary:#2f5d8a;--up:#1f8a5c;--warn-bg:#fbf3df;--warn-ink:#8f6a17"
-_DARK = "color-scheme:dark;--bg:#0f1217;--surface:#171b22;--ink:#e3e7ec;--muted:#9aa4b2;--line:#2a303a;--primary:#6fa3d6;--up:#4cc38a;--warn-bg:#352a12;--warn-ink:#e6c06a"
+# The page around the report uses market_lab_sim's palette (frontend/src/styles/sim.css), so the report matches it.
+_LIGHT = "color-scheme:light;--bg:#f5f7f9;--surface:#fff;--ink:#172b40;--muted:#657589;--line:#dfe6ec;--primary:#087f75;--up:#087f75;--warn-bg:#fff8e9;--warn-ink:#826326"
+_DARK = "color-scheme:dark;--bg:#151d20;--surface:#182125;--ink:#e4eef1;--muted:#8fa1ad;--line:#26323a;--primary:#3fb3a5;--up:#3fb3a5;--warn-bg:#2e2616;--warn-ink:#e5c47a"
 _EMBED_STYLE = """<style>
 :root{__PALETTE__;background:var(--bg);color:var(--ink)}
 main{max-width:none;padding:0 0 20px}#related-models,nav#links{display:none}

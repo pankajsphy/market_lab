@@ -1,5 +1,5 @@
-/* market_lab_sim's original look, for the Options strategies and Saved
-   forecasts pages. Everything is scoped under `.sim` and every class carries
+/* market_lab_sim's original look, for the Options strategies
+   (pages/options-backtest) and Saved forecasts (pages/ForecastsPage) pages. Everything is scoped under `.sim` and every class carries
    an `s-` prefix: the sim reused names that already mean something else here
    (.panel, .eyebrow, .empty-state, .hint, .error, .metric) and styled bare
    elements, so unscoped it would restyle the rest of the app.
@@ -356,6 +356,11 @@
 .s-opend-market .s-negative { color: var(--s-negative); }
 
 /* ------------------------------------------------------ saved forecasts */
+
+.s-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.s-actions .s-button { min-height: 38px; padding: 8px 13px; font-size: 12px; }
+.s-actions a.s-button:hover { text-decoration: none; border-color: var(--s-teal); }
+.s-metrics-grid.s-two { grid-template-columns: repeat(2, 1fr); }
 
 .s-report-list { display: grid; gap: 8px; }
 .s-report-link {

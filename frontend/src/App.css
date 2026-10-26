@@ -1391,36 +1391,6 @@
 
 .claude-ticker .hint { margin: 0; }
 
-/* -------------------------------------------------- Daily direction forecast */
-.forecast-panel {
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 0.75rem;
-  margin-bottom: 0.75rem;
-  min-width: 0;
-}
-
-.forecast-panel h2 { font-size: 14px; margin: 0 0 4px; }
-.forecast-panel h3 { font-size: 13px; margin: 14px 0 6px; }
-.forecast-panel p { margin: 5px 0 10px; }
-.forecast-probabilities { display: flex; flex-wrap: wrap; gap: 12px; margin: 12px 0; }
-.forecast-probabilities > div { display: flex; flex-direction: column; min-width: 110px; }
-.forecast-probabilities strong { font-size: 20px; font-variant-numeric: tabular-nums; }
-.forecast-no-call, .forecast-stale { color: #b05b15; font-weight: 600; }
-.forecast-details {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
-  gap: 8px 16px;
-  margin: 10px 0;
-  font-size: 12px;
-}
-.forecast-details div { min-width: 0; }
-.forecast-details dt { opacity: 0.7; }
-.forecast-details dd { margin: 2px 0 0; overflow-wrap: anywhere; }
-.forecast-history-scroll { max-width: 100%; overflow-x: auto; }
-.forecast-history-scroll:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
-.forecast-history-scroll .data-table { min-width: 540px; }
-
 /* ------------------------------------------------- ASIC short interest */
 .short-interest {
   border: 1px solid var(--border);

@@ -9,7 +9,7 @@ import LegDiagram from "./LegDiagram";
 import OpenDPanel from "./OpenDPanel";
 import OpenDQuotes from "./OpenDQuotes";
 import Results from "./Results";
-import "./sim.css";
+import "../../styles/sim.css";
 
 // Option strategies replayed against option quotes: the same entries and exit
 // rules for every profit target, so the targets are compared on identical
