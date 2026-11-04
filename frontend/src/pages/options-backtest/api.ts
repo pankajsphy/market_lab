@@ -2,10 +2,24 @@
 // read-only OpenD quote recordings. The engines' output is passed through
 // as-is; these types name only the fields the page reads.
 
-export type Strategy = "strangle" | "ratio_spread" | "backspread";
+export type Strategy = string;   // a catalog key: "strangle", "iron_condor", ...
 export type Mode = "demo" | "upload" | "opend";
+export type OptionType = "call" | "put";
 
-export interface Structure { option_type: "call" | "put"; long_count: number; short_count: number; capital_basis: number }
+// What a strategy is made of, from /strategies (options/backtest/catalog.py).
+export interface Role {
+  name: string; label: string; option_type: OptionType | null; side: 1 | -1; count: number | null; expiry: "front" | "back";
+}
+export interface StrategySpec {
+  key: Strategy; label: string; group: string; description: string; roles: Role[];
+  strikes: [string, "<" | "=" | "!=", string][]; return_basis: "max_loss" | "capital" | "debit";
+  typed: boolean; custom_counts: boolean; time_spread: boolean; independent_exits: boolean;
+}
+export interface Catalog { groups: string[]; strategies: StrategySpec[] }
+
+export interface Structure {
+  option_type?: OptionType | null; long_count?: number | null; short_count?: number | null; capital_basis: number;
+}
 
 export interface Metrics {
   trades: number;
@@ -35,6 +49,8 @@ export interface Summary {
   validation_start: string | null;
   data_quality: Record<string, number>;
   rules: Record<string, number | string | null>;
+  return_basis_kind?: StrategySpec["return_basis"];
+  roles?: string[];
   notes: string[];
   seed: number;
   recording_id?: string;
@@ -49,18 +65,20 @@ export interface RunListing {
   targets: number[]; strategy?: Strategy; structure?: Structure;
 }
 
-export interface Contract { code: string; option_type: "call" | "put"; strike: number }
+export interface Contract { code: string; option_type: OptionType; strike: number; expiry?: string; role?: string }
 export interface Chain { contracts: Contract[]; spot: number; warning?: string }
 export interface Quote {
   contract: string; bid: number | null; ask: number | null; bid_size: number | null; ask_size: number | null;
   iv_percent: number | null; delta: number | null; gamma: number | null; theta: number | null; vega: number | null;
   open_interest: number | null; volume: number | null; source_update_time: string | null; quality_issue: string | null;
 }
-export interface Preview { symbol: string; expiry: string; spot: number; observed_at: string; contracts: Contract[]; quotes: Quote[] }
+export interface Preview {
+  symbol: string; expiry: string; back_expiry?: string | null; spot: number; observed_at: string; contracts: Contract[]; quotes: Quote[];
+}
 export interface Recording {
   id: string; symbol: string; strategy: Strategy; structure: Partial<Structure>; status: string; created_at: string;
   samples: number; quote_rows: number; planned_exit_at: string; quality_issues: number; error: string | null;
-  quantity: number; expiry: string; contracts: Contract[];
+  quantity: number; expiry: string; back_expiry?: string | null; contracts: Contract[];
 }
 
 const BASE = "/api/options/backtest";
@@ -87,6 +105,7 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
 const q = (params: Record<string, string>) => "?" + new URLSearchParams(params).toString();
 
 export const backtestApi = {
+  strategies: () => call<Catalog>("/strategies"),
   run: (payload: unknown) => call<RunResult>("/run", payload),
   runs: () => call<RunListing[]>("/runs"),
   load: (id: string) => call<RunResult>(`/runs/${encodeURIComponent(id)}`),
@@ -108,17 +127,41 @@ export const backtestApi = {
 export const pct = (n: number | null | undefined, d = 2) => (n == null ? "—" : `${(100 * n).toFixed(d)}%`);
 export const money = (n: number | null | undefined) =>
   n == null ? "—" : new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(n);
-export const isSpread = (s: Strategy | undefined) => s === "ratio_spread" || s === "backspread";
 
-export function strategyName(strategy: Strategy | undefined, structure?: Partial<Structure>) {
-  if (!isSpread(strategy)) return "Long strangle";
-  return `${structure?.option_type === "put" ? "Put" : "Call"} ${strategy === "backspread" ? "backspread" : "ratio spread"}`
-    + ` · buy ${structure?.long_count} / sell ${structure?.short_count}`;
+/** Signed contracts per unit for each leg, with counts and types filled in from the structure. */
+export function legsOf(spec: StrategySpec, structure: Structure) {
+  return spec.roles.map((r) => {
+    const count = r.count ?? (r.side > 0 ? structure.long_count : structure.short_count) ?? 1;
+    return { ...r, option_type: (r.option_type ?? structure.option_type ?? "call") as OptionType, count };
+  });
+}
+
+/** "Buy lower call" -> "Lower call"; a bare "Buy" (ratio spreads) -> "Calls". */
+export function legName(label: string, type: string, count: number) {
+  const name = label.replace(/^(Buy|Sell) ?/, "");
+  return name ? name[0].toUpperCase() + name.slice(1) : `${type[0].toUpperCase()}${type.slice(1)}${count === 1 ? "" : "s"}`;
+}
+
+export function strategyName(spec: StrategySpec | undefined, structure?: Partial<Structure> | null, fallback = "") {
+  if (!spec) return fallback.replaceAll("_", " ");
+  if (!spec.custom_counts) return spec.label;
+  return `${structure?.option_type === "put" ? "Put" : "Call"} ${spec.label.toLowerCase()} · buy ${structure?.long_count} / sell ${structure?.short_count}`;
+}
+
+/** The trade-entry columns a strategy's upload needs, mirroring packages.trade_columns. */
+export function entryColumns(spec: StrategySpec) {
+  if (spec.key === "strangle") return "trade_id, symbol, entry_at, exit_at, expiry_at, spot, call_contract, put_contract, call_strike, put_strike";
+  const legs = spec.roles.flatMap((r) => [`${r.name}_contract`, `${r.name}_strike`]);
+  const expiries = spec.time_spread ? spec.roles.map((r) => `${r.name}_expiry`) : ["expiry_at"];
+  return ["trade_id", "symbol", "entry_at", "exit_at", "spot", ...legs, ...expiries].join(", ");
 }
 
 export const SPLIT_NAMES: Record<string, string> = {
   all: "All trades", training: "Earlier trades · training", validation: "Later trades · validation",
   purged: "Crossing the cutoff · excluded from selection",
+};
+export const BASIS_NAMES: Record<StrategySpec["return_basis"], string> = {
+  max_loss: "maximum loss at expiry", capital: "reference capital", debit: "net debit paid",
 };
 export const EXIT_NAMES: Record<string, string> = {
   take_profit: "Profit target", stop_loss: "Stop loss", time_exit: "Final time exit", remaining_close: "Other leg closed",

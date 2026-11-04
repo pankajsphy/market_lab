@@ -1,14 +1,15 @@
-"""Two-leg option strategy backtests: run, save, reload, and record OpenD quotes.
+"""Option strategy backtests: run, save, reload, and record OpenD quotes.
 
 Thin over `options.backtest.service` and `options.backtest.recordings`, which
 carry the rules (from market_lab_sim, where these were a standalone server).
-Errors keep that server's mapping: a bad request is 400 with the reason, an
-unreachable gateway 503, a missing run or recording 404, and a second
-comparison while one runs is 409 -- the engines are CPU-bound and one at a
-time is plenty for a local app.
+Strategies come from `options.backtest.catalog`, which the page reads from
+`/strategies` to build its forms. Errors keep that server's mapping: a bad
+request is 400 with the reason, an unreachable gateway 503, a missing run or
+recording 404, and a second comparison while one runs is 409 -- the engines
+are CPU-bound and one at a time is plenty for a local app.
 
 Nothing here places an order: the OpenD calls are quote reads, and a
-"recording" samples two contracts' quotes to local CSVs.
+"recording" samples the chosen contracts' quotes to local CSVs.
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ from fastapi import APIRouter, Body, HTTPException, Query
 from fastapi.responses import FileResponse, PlainTextResponse
 
 from market_lab.forecasting.distribution.data.storage import json_safe
-from market_lab.options.backtest import service
+from market_lab.options.backtest import catalog, service
 
 router = APIRouter(prefix="/api/options/backtest", tags=["options-backtest"])
 
@@ -63,6 +64,12 @@ def _fail(exc: Exception):
 
 
 # ----------------------------------------------------------------- runs
+
+
+@router.get("/strategies")
+def strategies() -> dict:
+    return {"groups": list(catalog.GROUPS), "strategies": catalog.listing()}
+
 
 
 @router.post("/run")

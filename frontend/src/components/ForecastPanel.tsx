@@ -2,6 +2,9 @@ import { useEffect, useState } from "react";
 import { fetchForecastHistory, fetchForecastLatest } from "../api";
 import type { DirectionForecast, DirectionForecastHistory } from "../types";
 
+// Rendered inside the Saved forecasts page's `.sim` scope, so it uses that
+// page's classes (styles/sim.css) rather than carrying its own.
+
 type ForecastState = {
   symbol: string;
   latest: DirectionForecast | null;
@@ -58,42 +61,39 @@ export default function ForecastPanel({ symbol }: { symbol: string | null }) {
     .slice(0, 8);
 
   return (
-    <section className="forecast-panel" aria-label={`Daily direction forecast for ${symbol}`}>
-      <h2>{symbol} · next-bar direction forecast</h2>
-      <p className="hint">Experimental, currently uncalibrated baseline probabilities — not setup win rates or trading advice.</p>
+    <div aria-label={`Daily direction forecast for ${symbol}`}>
       {!current ? (
-        <p role="status">Loading forecast…</p>
+        <p className="s-hint" role="status">Loading forecast…</p>
       ) : (
         <>
-          {current.latestError && <p className="error" role="alert">Latest forecast unavailable: {current.latestError}</p>}
+          {current.latestError && <p className="s-message s-error" role="alert">Latest forecast unavailable: {current.latestError}</p>}
           {latest && (
             <>
               {noCall ? (
-                <p className="forecast-no-call" role="status">No call — {latest.no_call_reason || "probability unavailable"}</p>
+                <p className="s-message s-warning" role="status">No call — {latest.no_call_reason || "probability unavailable"}</p>
               ) : (
-                <div className="forecast-probabilities">
-                  <div><span className="hint">P(up)</span><strong>{percent(latest.p_up)}</strong></div>
-                  <div><span className="hint">P(not up)</span><strong>{percent(latest.p_not_up)}</strong></div>
+                <div className="s-metrics-grid s-two">
+                  <div className="s-metric"><small>P(up) next session</small><strong>{percent(latest.p_up)}</strong></div>
+                  <div className="s-metric"><small>P(not up)</small><strong>{percent(latest.p_not_up)}</strong></div>
                 </div>
               )}
-              <dl className="forecast-details">
-                <div><dt>Market · timeframe</dt><dd>{latest.market} · {latest.timeframe}</dd></div>
-                <div><dt>As of</dt><dd>{latest.as_of ?? "—"}</dd></div>
-                <div><dt>Target bar end</dt><dd>{latest.target_bar_end ?? "Pending calendar confirmation"}</dd></div>
-                <div><dt>Model</dt><dd>{latest.model_version ?? "—"}</dd></div>
-                <div><dt>Sample coverage</dt><dd>{latest.coverage === null ? "Not reported" : `${latest.coverage.toLocaleString()} training rows`}</dd></div>
-                <div><dt>Data freshness</dt><dd className={latest.data_freshness === "historical" ? "forecast-stale" : undefined}>
-                  {freshnessLabel(latest.data_freshness)}
-                </dd></div>
+              <dl>
+                <dt>Market · timeframe</dt><dd>{latest.market} · {latest.timeframe}</dd>
+                <dt>As of</dt><dd>{latest.as_of ?? "—"}</dd>
+                <dt>Target bar end</dt><dd>{latest.target_bar_end ?? "Pending calendar confirmation"}</dd>
+                <dt>Model</dt><dd>{latest.model_version ?? "—"}</dd>
+                <dt>Sample coverage</dt><dd>{latest.coverage === null ? "Not reported" : `${latest.coverage.toLocaleString()} training rows`}</dd>
+                <dt>Data freshness</dt>
+                <dd className={latest.data_freshness === "historical" ? "s-negative" : undefined}>{freshnessLabel(latest.data_freshness)}</dd>
               </dl>
             </>
           )}
-          <h3>Recent issued predictions</h3>
-          {current.historyError && <p className="error" role="alert">Forecast history unavailable: {current.historyError}</p>}
-          {!current.historyError && recent.length === 0 && <p className="hint">No issued predictions yet.</p>}
+          <h4>Recent issued predictions</h4>
+          {current.historyError && <p className="s-message s-error" role="alert">Forecast history unavailable: {current.historyError}</p>}
+          {!current.historyError && recent.length === 0 && <p className="s-hint">No issued predictions yet.</p>}
           {recent.length > 0 && (
-            <div className="forecast-history-scroll" role="region" aria-label="Recent forecast history" tabIndex={0}>
-              <table className="data-table">
+            <div className="s-table-scroll" role="region" aria-label="Recent forecast history" tabIndex={0}>
+              <table>
                 <thead><tr><th scope="col">As of</th><th scope="col">Target bar end</th><th scope="col">P(up)</th><th scope="col">Outcome</th></tr></thead>
                 <tbody>
                   {recent.map((item, index) => (
@@ -110,6 +110,6 @@ export default function ForecastPanel({ symbol }: { symbol: string | null }) {
           )}
         </>
       )}
-    </section>
+    </div>
   );
 }

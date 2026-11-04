@@ -30,7 +30,9 @@ class FakeClient:
     def get_option_chain(self, code, start, end):
         assert start == end
         self.fixture.chain_calls += 1
-        return 0, pd.DataFrame([{'code': f'{code}-{kind}-{strike}', 'stock_owner': code, 'strike_time': start,
+        # Codes carry the expiry except on the 23rd, so a calendar's two legs are different contracts.
+        suffix = '' if start == '2026-01-23' else '-' + start
+        return 0, pd.DataFrame([{'code': f'{code}-{kind}-{strike}{suffix}', 'stock_owner': code, 'strike_time': start,
                                'strike_price': strike, 'lot_size': 100, 'option_standard_type': 'STANDARD',
                                'suspension': False, 'option_type': kind} for kind in ['CALL', 'PUT'] for strike in [65, 68, 70, 72, 75]] +
                               [{'code': 'US.ADJUSTED', 'stock_owner': code, 'strike_time': start, 'strike_price': 72,
@@ -166,6 +168,61 @@ def test_recording_to_existing_replay_for_all_strategies(tmp_path, strategy, kin
         with pytest.raises(ValueError, match='Restore'):
             run_comparison(payload, recordings=captures)
 
+
+
+PACKAGES = {
+    'iron_condor': ({'long_put': 'US.AAPL-PUT-65', 'short_put': 'US.AAPL-PUT-68',
+                     'short_call': 'US.AAPL-CALL-72', 'long_call': 'US.AAPL-CALL-75'}, None),
+    'call_calendar': ({'short_front': 'US.AAPL-CALL-70', 'long_back': 'US.AAPL-CALL-70-2026-01-30'}, '2026-01-30'),
+}
+
+
+def package_selection(strategy):
+    legs, back = PACKAGES[strategy]
+    return {'symbol': 'AAPL', 'expiry': '2026-01-23', 'back_expiry': back, 'strategy': strategy, 'structure': {},
+            'legs': dict(legs), 'duration_minutes': 5, 'quantity': 1}
+
+
+@pytest.mark.parametrize('strategy', list(PACKAGES))
+def test_package_recordings_replay_through_the_package_engine(tmp_path, strategy):
+    f = GatewayFixture()
+    captures = Recordings(tmp_path, f.gateway, threaded=False)
+    preview = f.gateway.preview(package_selection(strategy))
+    assert [c['role'] for c in preview['contracts']] == list(PACKAGES[strategy][0])
+    assert preview['back_expiry'] == PACKAGES[strategy][1]
+    record = captures.start(package_selection(strategy))
+    assert record['quote_rows'] == len(PACKAGES[strategy][0]) and record['back_expiry'] == PACKAGES[strategy][1]
+    for _ in range(36):
+        f.clock += pd.Timedelta(seconds=10)
+        record = captures.tick(record['id'])
+    assert record['status'] == 'completed'
+    entries = pd.read_csv(tmp_path / record['id'] / 'entries.csv')
+    assert ('long_back_expiry' in entries) == (strategy == 'call_calendar')
+    summary, ledger = run_comparison({'mode': 'opend', 'recording_id': record['id'], 'strategy': strategy,
+                                      'structure': record['structure']}, recordings=captures)
+    assert summary['strategy'] == strategy and set(ledger.status) == {'closed'}
+    assert summary['return_basis_kind'] == ('debit' if strategy == 'call_calendar' else 'max_loss')
+
+
+@pytest.mark.parametrize('change, message', [
+    (lambda p: p['legs'].pop('long_call'), 'every leg'),
+    (lambda p: p['legs'].update(long_call='US.AAPL-PUT-75'), 'must be a call'),
+    (lambda p: p['legs'].update(short_put='US.AAPL-PUT-75'), 'short_put strike must be below'),
+])
+def test_package_recordings_refuse_legs_that_do_not_make_the_strategy(tmp_path, change, message):
+    f = GatewayFixture()
+    payload = package_selection('iron_condor')
+    change(payload)
+    with pytest.raises(ValueError, match=message):
+        Recordings(tmp_path, f.gateway, threaded=False).start(payload)
+
+
+def test_a_calendar_needs_a_later_back_expiry(tmp_path):
+    f = GatewayFixture()
+    payload = package_selection('call_calendar')
+    payload['back_expiry'] = '2026-01-23'
+    with pytest.raises(ValueError, match='later expiry'):
+        f.gateway.preview(payload)
 
 def test_early_stop_keeps_original_exit_and_restart_detects_interrupted(tmp_path):
     f = GatewayFixture()

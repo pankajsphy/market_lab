@@ -1,6 +1,6 @@
 # Ratio spreads and backspreads
 
-Open the local Options strategies page (`/options/backtest` or `/options`). Choose **Ratio spread** or **Backspread**, then **Calls** or **Puts**. Strangle remains available with its existing independent exits.
+Open the local Options strategies page (`/options/backtest`). Choose **Ratio spread** or **Backspread**, then **Calls** or **Puts**. Strangle remains available with its existing independent exits. Straddles, verticals, butterflies, condors and calendars are in [packages.md](packages.md).
 
 | Strategy | Default long leg | Default short leg | Intact-contract expiry loss |
 | --- | --- | --- | --- |
