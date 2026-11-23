@@ -1219,3 +1219,24 @@ export interface ForecastCatalog {
   symbols: { symbol: string; reports: ForecastReport[] }[];
   detail: string | null;
 }
+
+// -------------------------------------------------- accumulation report
+
+export interface AccumulationReading { value: number | null; percentile: number | null }
+
+/** /api/accumulation: price-volume flow over completed sessions, sector-relative return, short interest. */
+export interface AccumulationReport {
+  symbol: string;
+  market: "AU" | "US";
+  session: string;          // the last *completed* session the readings describe
+  close: number;
+  volume: number;
+  window: number;
+  sessions: number;
+  readings: Partial<Record<"clv" | "cmf" | "up_down_volume" | "volume_contraction" | "stock_return"
+    | "benchmark_return" | "relative_return", AccumulationReading>>;
+  benchmark: { symbol: string; name: string; sector: string | null; broad: boolean; available: boolean };
+  price: { date: string; close: number }[];
+  shorts: { available: boolean; source: "ASIC" | "moomoo"; detail?: string; lag?: string;
+            points?: { date: string; percent: number }[] };
+}

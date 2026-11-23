@@ -61,6 +61,7 @@ from .moomoo_routes import router as moomoo_router
 from .portfolio_routes import router as portfolio_router
 from .screener_routes import router as screener_router
 from .shorts_routes import router as shorts_router
+from .accumulation_routes import router as accumulation_router
 from .options_routes import router as options_router
 from .options_sim_routes import router as options_sim_router
 from .backtest_routes import router as backtest_router
@@ -122,6 +123,7 @@ app.include_router(claude_router)
 app.include_router(watchlist_router)
 app.include_router(wordcloud_router)
 app.include_router(shorts_router)
+app.include_router(accumulation_router)
 app.include_router(options_router)
 app.include_router(options_sim_router)
 app.include_router(waves_router)

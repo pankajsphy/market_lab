@@ -1,4 +1,5 @@
 import type {
+  AccumulationReport,
   ArchiveJob,
   ForecastCatalog,
   ArchiveStatus,
@@ -479,6 +480,13 @@ export function fetchWordCloud(
 ): Promise<WordCloudData> {
   const query = new URLSearchParams({ symbol, period, refresh: String(refresh) });
   return fetch(`/api/wordcloud?${query}`).then((res) => unwrap<WordCloudData>(res, "Word cloud"));
+}
+
+// -------------------------------------------------- accumulation report
+
+export function fetchAccumulation(symbol: string): Promise<AccumulationReport> {
+  const query = new URLSearchParams({ symbol });
+  return fetch(`/api/accumulation?${query}`).then((res) => unwrap<AccumulationReport>(res, "Accumulation"));
 }
 
 // -------------------------------------------------- ASIC short interest

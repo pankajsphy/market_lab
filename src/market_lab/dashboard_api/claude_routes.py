@@ -2251,10 +2251,19 @@ def _liquidity_pools(symbol: str) -> list[str]:
         return []
 
 
+
+def _accumulation(symbol: str) -> list[str]:
+    """Money flow, volume and sector-relative return -- the Research page's
+    Accumulation panel, as text (`accumulation_routes.brief_lines`)."""
+    from .accumulation_routes import brief_lines
+
+    return brief_lines(symbol)
+
 def _gather_research(symbol: str) -> list[str]:
     """The Analysis page's wider context: ladder, structural read, waves,
     combos, divergences, profile, key levels, channel/wedge, the ported
-    oscillator, edges, short interest, news, cloud, and prior research.
+    oscillator, edges, accumulation, short interest, news, cloud, and prior
+    research.
 
     Short interest sits between the edges and the news because that is what it
     is -- positioning, not price and not narrative. It is also the only block
@@ -2278,6 +2287,7 @@ def _gather_research(symbol: str) -> list[str]:
         + _options(symbol) + [""]
         + _flow(symbol) + [""]
         + _reference(symbol) + [""]
+        + _accumulation(symbol) + [""]
         + _shorts_block(symbol)
         + _quote_and_estimates_lines(symbol) + [""]
         + _news(symbol) + [""]

@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
 import ClaudeChat from "../components/ClaudeChat";
 import ResearchNotes from "../components/ResearchNotes";
+import AccumulationReport from "../components/AccumulationReport";
 import ShortInterest from "../components/ShortInterest";
 import TickerBrief from "../components/TickerBrief";
 import WaveEntries from "../components/WaveEntries";
@@ -121,6 +122,7 @@ export default function ResearchPage() {
             <aside className="research-side research-scroll">
               <WordCloud symbol={symbol} />
               <ShortInterest symbol={symbol} />
+              <AccumulationReport symbol={symbol} />
               <WaveEntries symbol={symbol} />
               <ResearchNotes symbol={symbol} refreshKey={notesKey} />
             </aside>

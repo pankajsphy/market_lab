@@ -1430,6 +1430,28 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* ------------------------------------------------------- Accumulation */
+.accumulation {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0.6rem 0.75rem;
+  margin-bottom: 0.75rem;
+}
+.accumulation-table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.accumulation-table th { text-align: left; font-weight: 500; color: var(--ink-soft); padding: 3px 0; }
+.accumulation-table td { padding: 3px 0 3px 8px; white-space: nowrap; }
+.accumulation-table td.num { text-align: right; }
+/* Where today sits in the stock's own past year: a dot on a 0-100 track. */
+.accumulation-meter { display: inline-flex; align-items: center; gap: 6px; }
+.accumulation-track { position: relative; display: inline-block; width: 64px; height: 4px; border-radius: 2px; background: var(--line); }
+.accumulation-track span {
+  position: absolute; top: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px;
+  border-radius: 50%; background: var(--primary);
+}
+.accumulation-chart { display: block; width: 100%; height: auto; margin-top: 0.5rem; }
+.accumulation-legend { display: flex; flex-wrap: wrap; gap: 0.9rem; margin-top: 0.25rem; }
+.accumulation-legend i { display: inline-block; width: 10px; height: 2px; margin-right: 5px; vertical-align: middle; }
+
 /* ------------------------------------------------------ Cached research */
 .research-notes {
   border: 1px solid var(--border);
