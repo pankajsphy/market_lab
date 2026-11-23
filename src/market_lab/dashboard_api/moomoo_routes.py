@@ -144,6 +144,11 @@ def _rows(df) -> list[dict]:
 def _trade(owner: Optional[str] = None):
     endpoint = _endpoint(owner)
     key = endpoint["owner"]
+    from market_lab.data.gateway import reachable
+
+    if not reachable(endpoint["host"], endpoint["port"]):
+        raise HTTPException(status_code=503, detail=(
+            f"OpenD for {key} is not running at {endpoint['host']}:{endpoint['port']} -- start it to use account data"))
     with _lock:
         if key not in _trade_ctxs:
             from moomoo import OpenSecTradeContext, SecurityFirm, TrdMarket
@@ -158,7 +163,16 @@ def _trade(owner: Optional[str] = None):
 
 
 def _quote():
+    """The shared quote context -- refused at once, as a 503, while OpenD is down.
+
+    Checked on every call, not just at creation: a context made while OpenD was
+    up keeps retrying after it stops, and requests through it hang meanwhile.
+    """
     global _quote_ctx
+    from market_lab.data.gateway import reachable
+
+    if not reachable(_HOST, _PORT):
+        raise HTTPException(status_code=503, detail=f"OpenD is not running at {_HOST}:{_PORT} -- start it to use moomoo data")
     with _lock:
         if _quote_ctx is None:
             from moomoo import OpenQuoteContext

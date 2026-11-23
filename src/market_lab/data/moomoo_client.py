@@ -137,6 +137,10 @@ class MoomooClient:
         self.close()
 
     def connect(self) -> None:
+        # The SDK would retry a dead gateway until each request times out; ask first.
+        from market_lab.data.gateway import require
+
+        require(self.host, self.port)
         self.quote_ctx = OpenQuoteContext(host=self.host, port=self.port)
 
     def close(self) -> None:
