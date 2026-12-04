@@ -5,6 +5,7 @@ import AnalysisPage from "./pages/AnalysisPage";
 import ResearchPage from "./pages/ResearchPage";
 import StopRiskPage from "./pages/StopRiskPage";
 import ForecastsPage from "./pages/ForecastsPage";
+import SwingPlansPage from "./pages/SwingPlansPage";
 import OptionsPage from "./pages/OptionsPage";
 import OptionsSimPage from "./pages/OptionsSimPage";
 import OptionsBacktestPage from "./pages/options-backtest/OptionsBacktestPage";
@@ -49,6 +50,7 @@ export default function App() {
                   <Route path="/research/stop-risk" element={<StopRiskPage />} />
                   <Route path="/analysis" element={<AnalysisPage />} />
                   <Route path="/forecasts" element={<ForecastsPage />} />
+                  <Route path="/swing" element={<SwingPlansPage />} />
                   <Route path="/tasks" element={<TasksPage />} />
                   <Route path="/tasks/new" element={<TaskBuilderPage />} />
                   <Route path="/tasks/:taskId" element={<TaskDetailPage />} />

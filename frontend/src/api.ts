@@ -1,5 +1,8 @@
 import type {
   AccumulationReport,
+  SwingJob,
+  SwingPlan,
+  SwingPlanSummary,
   ArchiveJob,
   ForecastCatalog,
   ArchiveStatus,
@@ -487,6 +490,37 @@ export function fetchWordCloud(
 export function fetchAccumulation(symbol: string): Promise<AccumulationReport> {
   const query = new URLSearchParams({ symbol });
   return fetch(`/api/accumulation?${query}`).then((res) => unwrap<AccumulationReport>(res, "Accumulation"));
+}
+
+// ------------------------------------------------------------ swing plans
+
+export function fetchSwingPlans(): Promise<{ plans: SwingPlanSummary[]; universe: string[]; job: SwingJob }> {
+  return fetch("/api/swing/plans").then((res) => unwrap(res, "Swing plans"));
+}
+
+export function fetchSwingPlan(id: number): Promise<SwingPlan> {
+  return fetch(`/api/swing/plans/${id}`).then((res) => unwrap<SwingPlan>(res, "Swing plan"));
+}
+
+export function fetchSwingHistory(symbol: string): Promise<{ symbol: string; plans: SwingPlanSummary[] }> {
+  return fetch(`/api/swing/history?${new URLSearchParams({ symbol })}`).then((res) => unwrap(res, "Plan history"));
+}
+
+export function fetchSwingJob(): Promise<SwingJob> {
+  return fetch("/api/swing/refresh").then((res) => unwrap<SwingJob>(res, "Refresh status"));
+}
+
+/** Queue plans for `symbols`, or for the whole universe when omitted. */
+export function refreshSwingPlans(symbols?: string[]): Promise<SwingJob> {
+  return fetch("/api/swing/refresh", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ symbols: symbols ?? null }),
+  }).then((res) => unwrap<SwingJob>(res, "Refresh"));
+}
+
+export function deleteSwingPlan(id: number): Promise<{ id: number; deleted: boolean }> {
+  return fetch(`/api/swing/plans/${id}`, { method: "DELETE" }).then((res) => unwrap(res, "Delete plan"));
 }
 
 // -------------------------------------------------- ASIC short interest

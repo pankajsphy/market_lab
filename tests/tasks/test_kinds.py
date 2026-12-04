@@ -190,12 +190,49 @@ def test_briefs_with_no_targets_is_insufficient():
     assert out.status == "insufficient_data"
 
 
+# ------------------------------------------------------------ swing plans
+
+
+def test_swing_plans_dry_run_writes_one(monkeypatch):
+    import market_lab.dashboard_api.swing_routes as sr
+
+    written = []
+
+    def fake_write(symbol):
+        written.append(symbol)
+        return sr.PlanResult(symbol, True, plan_id=7, title=f"{symbol} | basing", duration_ms=5)
+
+    monkeypatch.setattr(sr, "write_plan", fake_write)
+    out = kinds.SWING_PLANS.run(kinds.SwingPlansParams(source="tickers", tickers=["pls.ax", "ltr.ax"]),
+                                ctx(mode="dry_run"))
+    assert written == ["PLS.AX"] and out.status == "succeeded"
+    assert out.result["written"][0] == {"symbol": "PLS.AX", "plan_id": 7, "title": "PLS.AX | basing", "duration_ms": 5}
+
+
+def test_swing_plans_respect_the_limit_and_report_failures(monkeypatch):
+    import market_lab.dashboard_api.swing_routes as sr
+
+    monkeypatch.setattr(sr, "write_plan", lambda s: sr.PlanResult(s, s != "B", plan_id=1, title=s,
+                                                                   error=None if s != "B" else "no price history"))
+    out = kinds.SWING_PLANS.run(kinds.SwingPlansParams(source="tickers", tickers=["A", "B", "C"], limit=2), ctx())
+    assert out.result["targets"] == ["A", "B"]
+    assert out.status == "succeeded" and "1 failed" in out.summary
+
+
+def test_swing_plans_all_failed_is_failed(monkeypatch):
+    import market_lab.dashboard_api.swing_routes as sr
+
+    monkeypatch.setattr(sr, "write_plan", lambda s: sr.PlanResult(s, False, error="bridge timed out"))
+    out = kinds.SWING_PLANS.run(kinds.SwingPlansParams(source="tickers", tickers=["AAPL"]), ctx())
+    assert out.status == "failed" and "timed out" in out.summary
+
+
 def test_catalogue_exposes_schemas():
     from market_lab.tasks.service import kinds_catalogue
 
     cat = {k["name"]: k for k in kinds_catalogue()}
     assert set(cat) == {"refresh_option_marks", "option_vol_history", "squeeze_daily", "squeeze_weekly", "probability_sweep",
-                         "watchlist_briefs", "level_watch", "refresh_price_forecasts", "evaluate_price_forecasts"}
+                         "watchlist_briefs", "swing_plans", "level_watch", "refresh_price_forecasts", "evaluate_price_forecasts"}
     assert "rule" in cat["level_watch"]["params_schema"]["properties"]
     assert cat["level_watch"]["raises_alerts"] and not cat["probability_sweep"]["raises_alerts"]
 

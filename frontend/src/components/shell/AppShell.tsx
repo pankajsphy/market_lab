@@ -19,6 +19,7 @@ const NAV: NavEntry[] = [
   { to: "/options", label: "Options", icon: "◇", section: "Portfolio" },
   { to: "/research", label: "Research", icon: "✎", section: "Research" },
   { to: "/analysis", label: "Analysis", icon: "◷", section: "Research" },
+  { to: "/swing", label: "Swing plans", icon: "⤢", section: "Research" },
   { to: "/forecasts", label: "Forecasts", icon: "⌁", section: "Research" },
   { to: "/tasks", label: "Tasks", icon: "◴", section: "Operations" },
   { to: "/runs", label: "Runs", icon: "≡", section: "Operations" },

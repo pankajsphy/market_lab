@@ -267,6 +267,66 @@ BRIEFS = Kind(
     dry_run_note="Writes one brief, for the first ticker, and saves it as research.",
 )
 
+# ------------------------------------------------------------ swing plans
+
+
+class SwingPlansParams(BaseModel):
+    source: Literal["tickers", "held", "watchlist"] = "held"
+    tickers: list[str] | None = Field(None, description="Used when source is 'tickers'.")
+    limit: int = Field(10, ge=1, le=40, description="Each plan takes about a minute of the Claude CLI.")
+
+    _norm = field_validator("tickers")(lambda cls, v: _tickers(v))
+
+
+def swing_targets(params: SwingPlansParams) -> list[str]:
+    """The tickers a run writes plans for, capped at `limit`. Also what the page's Refresh all uses."""
+    return _brief_targets(BriefsParams(source=params.source, tickers=params.tickers))[: params.limit]
+
+
+def _run_swing_plans(params: SwingPlansParams, ctx: RunContext) -> Outcome:
+    from market_lab.dashboard_api.swing_routes import write_plan
+
+    targets = swing_targets(params)[: (1 if ctx.mode == "dry_run" else None)]
+    if not targets:
+        return Outcome("insufficient_data", f"no tickers to plan from source '{params.source}'")
+
+    written, failed = [], []
+    for symbol in targets:
+        if ctx.should_stop():
+            failed.append(f"{symbol}: stopped before it ran")
+            continue
+        ctx.progress(f"writing swing plan for {symbol}")
+        plan = write_plan(symbol)
+        if plan.saved:
+            written.append({"symbol": symbol, "plan_id": plan.plan_id, "title": plan.title,
+                            "duration_ms": plan.duration_ms})
+        else:
+            failed.append(f"{symbol}: {plan.error}")
+
+    payload = {"written": written, "failed": failed, "targets": targets}
+    if not written:
+        return Outcome("failed", f"no plans saved -- {failed[0] if failed else 'unknown'}", result=payload)
+    note = f"; {len(failed)} failed" if failed else ""
+    return Outcome("succeeded", f"wrote {len(written)} swing plan{'s' if len(written) != 1 else ''}{note}",
+                   inputs={"targets": targets}, result=payload)
+
+
+SWING_PLANS = Kind(
+    name="swing_plans",
+    label="Write daily swing plans",
+    summary="Measure levels, ATR and trend for a set of tickers after the close, and have Claude write a "
+            "swing plan for each -- shown on the Swing plans page.",
+    params_model=SwingPlansParams,
+    run=_run_swing_plans,
+    describe=lambda p: (f"Swing plans for {', '.join(p.tickers or [])}" if p.source == "tickers"
+                        else f"Swing plans for the {'held positions' if p.source == 'held' else 'watchlist'} "
+                             f"(up to {p.limit})"),
+    # After the ASX close (16:15) and its data settling; US names get the
+    # session that closed that morning Sydney time.
+    default_schedule={"type": "weekly_at", "time": "17:30", "tz": "Australia/Sydney", "weekdays": [0, 1, 2, 3, 4]},
+    dry_run_note="Writes one plan, for the first ticker, and saves it to the Swing plans page.",
+)
+
 # ---------------------------------------------------- volatility history
 
 
@@ -618,7 +678,7 @@ LEVEL_WATCH = Kind(
 # --------------------------------------------------------------- registry
 
 KINDS: dict[str, Kind] = {k.name: k for k in (REFRESH_MARKS, VOL_HISTORY, SQUEEZE_DAILY, SQUEEZE_WEEKLY,
-                                              SWEEP, BRIEFS, LEVEL_WATCH)}
+                                              SWEEP, BRIEFS, SWING_PLANS, LEVEL_WATCH)}
 
 # Imported after the task contract is defined; the runner stays in its own module.
 from .forecast_tasks import forecast_kinds

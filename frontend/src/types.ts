@@ -1240,3 +1240,63 @@ export interface AccumulationReport {
   shorts: { available: boolean; source: "ASIC" | "moomoo"; detail?: string; lag?: string;
             points?: { date: string; percent: number }[] };
 }
+
+// ---------------------------------------------------------- swing plans
+
+export interface SwingBand {
+  low: number;
+  high: number;
+  side: "resistance" | "support" | "pivot";
+  sources: string[];
+  families: number;
+  distance_atr: number | null;
+  distance_pct: number;
+}
+
+export interface SwingProfile {
+  session: string;
+  sessions: number;
+  decimals: number;
+  price: number;
+  prev_close: number;
+  change_pct: number;
+  day_high: number;
+  day_low: number;
+  streak: number;
+  atr: number;
+  atr_pct: number;
+  gap_share: number | null;
+  mas: Record<string, { value: number | null; slope: string; slope_pct: number | null; above: boolean | null }>;
+  rsi: number;
+  macd: { histogram: number | null; sign: string | null; sessions_since_flip: number | null };
+  volume: { last: number | null; avg20: number | null; avg50: number | null; ratio20: number | null };
+  range_52w: { high: number; high_date: string; low: number; low_date: string; position_pct: number | null };
+  box: { high: number; low: number; sessions: number };
+  beta: number | null;
+  ladder: { above: SwingBand[]; below: SwingBand[]; at: SwingBand[] };
+}
+
+export interface SwingPlanSummary {
+  id: number;
+  symbol: string;
+  session: string;
+  written_at: string;
+  price: number | null;
+  title: string;
+}
+
+export interface SwingPlan extends SwingPlanSummary {
+  text: string;
+  profile: SwingProfile;
+  duration_ms: number | null;
+}
+
+export interface SwingJob {
+  running: boolean;
+  queue: string[];
+  current: string | null;
+  done: { symbol: string; plan_id: number; title: string }[];
+  failed: { symbol: string; error: string }[];
+  started_at: string | null;
+  finished_at: string | null;
+}

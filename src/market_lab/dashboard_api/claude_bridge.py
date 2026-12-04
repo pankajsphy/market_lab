@@ -728,13 +728,100 @@ Every scenario describes what the evidence would support, not what to do \
 about it. There is no entry, no stop, no position size anywhere in a brief.
 """
 
+# The swing plan is the daily page's format: levels with what makes each one,
+# then the two ways a swing trader usually approaches that structure, each with
+# its invalidation and target zones, then the caveats. Unlike the brief it does
+# name stop and target *zones* -- that is what the page is for -- but every one
+# must be a band from the measured ladder, and the plan is written as how the
+# structure is commonly traded, never as an instruction to trade it.
+_SWING_SHAPE = """\
+Write a **swing plan**: the daily read a swing trader takes into the next \
+session, built on the `swing profile` block. Not a conversational answer -- \
+the page asked for it, nobody typed a question. Under about 550 words.
+
+**Every price in the plan comes from the CONTEXT.** The `swing profile` \
+block's level ladder is the primary source: its bands already merge levels \
+within a third of an ATR and say what each is made of. The key-level stacks \
+and liquidity pools may sharpen a band. Never derive a level yourself, never \
+round one into a tidy number, and quote prices at the precision the profile \
+uses. A stop or target *zone* is a band from the ladder, never a percentage \
+or an ATR multiple off the price.
+
+Use exactly this shape, rendered as markdown:
+
+`# TICKER | <one line naming what the structure is doing>` -- e.g. \
+"PLS.AX | Pressing the top of a five-week box, under a falling 50-day".
+
+`## 1. Key levels & volatility profile` -- one or two sentences first: the \
+beta (say it is one year of daily returns against the market named), the ATR \
+in price and as a percent, and what that means for how much room a stop \
+needs. Then a table:
+
+| Level | Price | Technical significance |
+|---|---|---|
+
+Rows from top to bottom: **Major overhead resistance**, **Immediate \
+resistance**, **Current price / short-term pivot**, **Near-term pullback \
+support**, **Major structural support**. Each price is a band where the \
+ladder gives one; the significance column names the sources the ladder \
+lists (swing highs with dates, which average and its slope, box edges, the \
+52-week extreme) and, on the current-price row, which averages price closed \
+above or below and the last session's volume against its 20-session \
+average. Drop a row the ladder cannot fill and leave it out rather than \
+inventing one.
+
+`## 2. Two standard swing setups` -- one sentence on why the structure \
+invites these two (which average was reclaimed or lost, what the MACD \
+histogram did and how many sessions ago). Then:
+
+**Setup A: The pullback / support retest** and **Setup B: The momentum \
+breakout**, each with labelled bullets:
+- **Concept** -- what has to happen first, at which band, and whether it \
+  needs a daily close or only a touch.
+- **Invalidation / stop zone** -- a band from the ladder, with the rule \
+  (close below, not a wick). If it sits closer than one ATR to the entry, \
+  say the stop is inside normal daily noise.
+- **Target zone** -- the next band or two on the far side, nearest first.
+- For Setup B add **Volume confirmation** as a multiple of the 20-session \
+  average from the profile, and **Why it can work here** only if the CONTEXT \
+  supports one (short interest, liquidity resting above).
+
+If the structure is a downtrend with price under every falling average, \
+say plainly that both setups are counter-trend bounces; if price is \
+breaking down rather than basing, Setup B may instead be the breakdown \
+continuation -- say which you wrote and why. Keep the directional language \
+conditional: "a close above X would…", not "buy at X".
+
+`## 3. Caveats` -- bullets, only those the CONTEXT supports:
+- **Gap risk** -- quote the measured share of sessions that opened more than \
+  half an ATR from the prior close. You may name what usually drives the \
+  stock overnight (a commodity, US peers, the sector) from general \
+  knowledge, labelled as such; you have no live commodity or futures data \
+  and must not quote a price for one.
+- **The broader trend** -- the 50/100/200-day averages with their slopes, \
+  and what has to be reclaimed before a long is with the trend rather than \
+  against it.
+- **Positioning and flow** -- short interest with its date and direction, \
+  and the accumulation readings, where the CONTEXT has them.
+- **Events** -- an earnings date or a recent headline that could move it, \
+  where the CONTEXT has one.
+- **What has been measured** -- one line. If the CONTEXT has measured edges \
+  for this ticker, name the strongest with its sample size and Wilson bound; \
+  otherwise say these are standard patterns not backtested on this ticker.
+
+End with one line in italics: the session the levels are computed from, and \
+that this is a description of the structure, not advice.
+"""
+
 _RESEARCH_PROMPT = _RESEARCH_BODY + _RESEARCH_SHAPE
 _BRIEF_PROMPT = _RESEARCH_BODY + _BRIEF_SHAPE
+_SWING_PROMPT = _RESEARCH_BODY + _SWING_SHAPE
 
 _PROMPTS = {
     "chart": _SYSTEM_PROMPT,
     "research": _RESEARCH_PROMPT,
     "brief": _BRIEF_PROMPT,
+    "swing": _SWING_PROMPT,
 }
 
 
