@@ -22,7 +22,13 @@
 # is nothing to detach until the login is done.
 #
 #   scripts/start_opend_pankaj.sh                  # uses the remembered login
+#   scripts/start_opend_pankaj.sh --ask            # prompt for the password
 #   scripts/start_opend_pankaj.sh other@email.com  # a different account
+#
+# Use --ask when OpenD says "Login failed, Password re-entry required to log
+# in": moomoo has expired the remembered password, and with
+# -login_by_remember OpenD exits on that instead of asking. Typing it once
+# re-remembers it, so the plain command works again afterwards.
 #
 # Once it says it is listening:
 #   curl 'localhost:8000/api/moomoo/health'          # Pankaj, the default
@@ -65,11 +71,26 @@ echo "  >> Australian phone number? The area code is +61."
 echo "  >> Ctrl-C stops it."
 echo
 
+ASK=0
+if [[ "${1:-}" == "--ask" ]]; then
+  ASK=1
+  shift
+fi
+
 ACCOUNT="${1:-pankajs.phy@gmail.com}"
 # -login_by_remember reuses the password OpenD already stored for this
 # account, which is what turns this from an interactive chore into a
-# one-command start.
+# one-command start. --ask leaves it off so OpenD prompts instead.
 ARGS=(-cfg_file="$CFG" -lang=en -login_account="$ACCOUNT" -login_by_remember=1)
+if [[ "$ASK" == 1 ]]; then
+  KEEP=()
+  for a in "${ARGS[@]}"; do
+    [[ "$a" == -login_by_remember=* ]] || KEEP+=("$a")
+  done
+  ARGS=("${KEEP[@]}")
+  echo "  >> --ask: OpenD will prompt for the password. Type it and press Enter."
+  echo
+fi
 
 cd "$OPEND_DIR"
 exec "$BIN" "${ARGS[@]}"
