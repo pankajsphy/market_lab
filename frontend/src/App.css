@@ -1278,6 +1278,21 @@
 
 .claude-input button:disabled { opacity: 0.5; cursor: default; }
 
+.claude-suggestions { display: flex; flex-wrap: wrap; gap: 6px; }
+.claude-suggestions button {
+  font: inherit;
+  font-size: 12px;
+  padding: 3px 10px;
+  border: 1px solid var(--border, rgba(128, 128, 128, 0.35));
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted, inherit);
+  cursor: pointer;
+}
+.claude-suggestions button:hover:not(:disabled) { background: var(--surface-hover); color: inherit; }
+.claude-suggestions button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.claude-suggestions button:disabled { opacity: 0.5; cursor: default; }
+
 /* Analysis page: fills the panel. */
 .claude-panel {
   flex: 1;
@@ -2161,6 +2176,11 @@
 }
 .swing-text .md { font-size: 13.5px; max-width: 78ch; }
 .swing-text .md h1 { font-size: 17px; text-wrap: balance; }
+.swing-chat { display: flex; flex-direction: column; gap: 8px; max-width: 920px; }
+.swing-chat h2 { font-size: 14px; margin: 4px 0 0; }
+.swing-chat .claude-chat { height: auto; }
+.swing-chat .claude-transcript { min-height: 140px; max-height: 70vh; }
+.swing-chat .claude-transcript .md table { font-size: 12.5px; }
 
 .swing-measured {
   background: var(--surface-sunk); border: 1px solid var(--line-soft); border-radius: var(--radius);

@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import {
   deleteSwingPlan, fetchSwingHistory, fetchSwingJob, fetchSwingPlan, fetchSwingPlans, refreshSwingPlans,
 } from "../api";
+import ClaudeChat from "../components/ClaudeChat";
 import Markdown from "../components/Markdown";
 import { Badge, EmptyState, Page, PageHeader, QuietNote } from "../components/ui/primitives";
 import { relative } from "./tasks/api";
@@ -20,6 +21,14 @@ import { useDocumentTitle } from "../useDocumentTitle";
 //
 // A plan is a snapshot of one session. The list marks a plan whose levels are
 // more than a day old, because yesterday's stop zone is not today's.
+
+/** Starter questions for the chat under a plan. They fill the box, not send it. */
+const CHAT_STARTERS = [
+  "Where does it stand against the plan right now?",
+  "It's at ",
+  "What should I watch into the close?",
+  "Has either setup triggered today?",
+];
 
 /** Older than this, a plan describes a session before the latest one. */
 const STALE_HOURS = 26;
@@ -323,6 +332,24 @@ export default function SwingPlansPage() {
                 <article className="swing-text"><Markdown>{plan.text}</Markdown></article>
                 <Measured p={plan.profile} />
               </div>
+              <section className="swing-chat" aria-labelledby="swing-chat-title">
+                <h2 id="swing-chat-title">Ask about this plan</h2>
+                <ClaudeChat
+                  mode="swing_chat"
+                  scope={`swing:${plan.id}`}
+                  symbol={plan.symbol}
+                  planId={plan.id}
+                  contextLabel={`${plan.symbol} · plan from the ${plan.session} session`}
+                  placeholder="What is price doing? e.g. “it fell to 2.31 but now 2.36”"
+                  suggestions={CHAT_STARTERS}
+                  emptyHint={
+                    "Ask what a move means for this plan while it happens. Each question is sent with the plan, " +
+                    "the exchange's clock and session phase, today's range, VWAP and volume against the same time " +
+                    "on earlier days, where price sits on the plan's levels, and your holding. ASX intraday data " +
+                    "is about 20 minutes late, so type the price you're seeing — Claude treats it as the latest."
+                  }
+                />
+              </section>
               <QuietNote>
                 The plan describes how this structure is commonly traded; it is not advice. Levels and ATR are
                 measured from daily bars, and the setups are standard patterns unless the plan names a measured edge.

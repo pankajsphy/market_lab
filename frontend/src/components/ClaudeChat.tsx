@@ -21,7 +21,14 @@ interface Props {
   /** "chart" (default) asks about the chart on screen. "research" asks about
    *  the ticker -- the backend gathers the timeframe ladder, the measured
    *  setup edges and the news instead of one chart's digest. */
-  mode?: "chart" | "research";
+  mode?: "chart" | "research" | "swing_chat";
+  /** "swing_chat": the plan the conversation is about. */
+  planId?: number | null;
+  /** Starter questions shown under the input. A click fills the box rather
+   *  than sending, so a price can be typed in first. */
+  suggestions?: string[];
+  /** Replaces the default empty-state hint. */
+  emptyHint?: string;
   /** Called once a turn finishes, successfully or not. The Analysis page uses
    *  it to reload the cached-research list, which the backend has just
    *  written to. */
@@ -39,7 +46,7 @@ interface Props {
 // echoes the session id back so follow-ups land in the same conversation.
 export default function ClaudeChat({
   symbol, ktype, lookbackDays, indicators, contextLabel, placeholder, scope,
-  mode = "chart", onTurnFinished,
+  mode = "chart", planId, suggestions, emptyHint, onTurnFinished,
 }: Props) {
   const [status, setStatus] = useState<ClaudeStatus | null>(null);
   const { turns, sessionId, setTurns, setSessionId, clear } = useClaudeConversation(scope);
@@ -47,6 +54,7 @@ export default function ClaudeChat({
   const [busy, setBusy] = useState(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
     fetchClaudeStatus().then(setStatus).catch(() => setStatus(null));
@@ -105,6 +113,7 @@ export default function ClaudeChat({
           ktype: ktype ?? null,
           lookback_days: lookbackDays ?? null,
           indicators: indicators ?? null,
+          plan_id: planId ?? null,
         },
         (event) => {
           if (event.type === "session") setSessionId(event.session_id);
@@ -127,7 +136,7 @@ export default function ClaudeChat({
     // `setTurns`/`setSessionId` are memoized on `scope`, so they must be
     // dependencies -- otherwise switching cards leaves this callback writing
     // into the previous chart's conversation.
-  }, [question, busy, sessionId, symbol, ktype, lookbackDays, indicators, mode, needsTicker, setTurns, setSessionId, onTurnFinished]);
+  }, [question, busy, sessionId, symbol, ktype, lookbackDays, indicators, mode, planId, needsTicker, setTurns, setSessionId, onTurnFinished]);
 
   if (status && !status.available) {
     return (
@@ -158,9 +167,9 @@ export default function ClaudeChat({
       <div className="claude-transcript" ref={scrollRef}>
         {turns.length === 0 && (
           <p className="hint">
-            {mode === "research"
+            {emptyHint ?? (mode === "research"
               ? "Ask about this ticker — “what's the structural read here?”, “do the timeframes agree?”, “which setup actually has an edge?”. Claude sees the daily/4h/1h/15min ladder, the break-and-retest chain (trendline break, the order block behind it, and whether it held), Elliott wave counts, SFP-at-liquidity combos, the daily volume profile, the setups measured on this name with their sample sizes, recent headlines and the word cloud."
-              : "Ask about this chart — “what's the structure here?”, “which level matters most?”, “what would invalidate a long?”. Claude sees the measured trend, RSI/ATR, structure events and the ranked S/R zones for this chart."}
+              : "Ask about this chart — “what's the structure here?”, “which level matters most?”, “what would invalidate a long?”. Claude sees the measured trend, RSI/ATR, structure events and the ranked S/R zones for this chart.")}
           </p>
         )}
         {turns.map((turn, i) => (
@@ -194,6 +203,7 @@ export default function ClaudeChat({
 
       <div className="claude-input">
         <textarea
+          ref={inputRef}
           value={question}
           placeholder={
             needsTicker
@@ -219,6 +229,23 @@ export default function ClaudeChat({
           {busy ? "…" : "Ask"}
         </button>
       </div>
+      {suggestions && suggestions.length > 0 && (
+        <div className="claude-suggestions" aria-label="Starter questions">
+          {suggestions.map((s) => (
+            <button key={s} type="button" disabled={busy} onClick={() => {
+              setQuestion(s);
+              // Caret at the end, so "It's at " is ready for the price.
+              requestAnimationFrame(() => {
+                const el = inputRef.current;
+                if (el) { el.focus(); el.setSelectionRange(s.length, s.length); }
+              });
+            }}>
+              {/* A trailing space means "type the rest": show it as an ellipsis. */}
+              {s.endsWith(" ") ? `${s.trimEnd()} …` : s}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

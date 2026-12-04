@@ -477,8 +477,10 @@ export interface ClaudeAskRequest {
    *  (timeframe ladder, measured setup edges, news); "brief" = the same
    *  context as research, returned as the standing structured read rather
    *  than a conversational answer. */
-  mode?: "chart" | "research" | "brief";
+  mode?: "chart" | "research" | "brief" | "swing_chat";
   session_id?: string | null;
+  /** "swing_chat": the plan being asked about. */
+  plan_id?: number | null;
   symbol?: string | null;
   ktype?: string | null;
   lookback_days?: number | null;

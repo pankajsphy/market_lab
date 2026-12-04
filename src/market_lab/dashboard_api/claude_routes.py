@@ -55,6 +55,9 @@ class AskRequest(BaseModel):
     ktype: Optional[str] = None
     lookback_days: Optional[int] = None
     indicators: Optional[list[str]] = None
+    # "swing_chat" only: the plan the conversation is about. Without one the
+    # latest plan for `symbol` is used.
+    plan_id: Optional[int] = None
 
 
 # The digest costs ~10s, nearly all of it in `build_sr_map` (it resamples the
@@ -2330,6 +2333,8 @@ _BRIEF_REQUEST = (
 
 def _prompt(req: AskRequest) -> str:
     """The user's question, prefixed with what they're looking at."""
+    if req.mode == "swing_chat":
+        return _swing_chat_prompt(req)
     if req.mode in ("research", "brief"):
         asked = _BRIEF_REQUEST if req.mode == "brief" else req.question
         if not req.symbol:
@@ -2373,6 +2378,37 @@ def _prompt(req: AskRequest) -> str:
         block += f"\n\nMEASURED: unavailable ({type(exc).__name__})"
 
     return f"{block}\n\n{req.question}"
+
+
+def _swing_chat_prompt(req: AskRequest) -> str:
+    """A question about a swing plan: the plan on the first turn, a fresh NOW block on every turn.
+
+    The first turn is the one without a session id -- a resumed session
+    (after an idle reap) restores its earlier turns, plan included.
+    """
+    from market_lab.core.accumulation import market
+
+    from . import swing_chat, swing_routes
+
+    plan = swing_routes.plans_db.get(req.plan_id) if req.plan_id else None
+    symbol = (plan["symbol"] if plan else (req.symbol or "")).strip().upper()
+    if not symbol:
+        return f"CONTEXT: no ticker selected, so no plan or measurements were gathered.\n\n{req.question}"
+    if plan is None:
+        latest = [p for p in swing_routes.plans_db.latest() if p["symbol"] == symbol]
+        plan = swing_routes.plans_db.get(latest[0]["id"]) if latest else None
+
+    market_name = swing_routes._MARKET[market(symbol)][1]
+    if plan is not None:
+        profile = plan["profile"]
+    else:
+        try:
+            profile, market_name = swing_routes.measure(symbol)
+        except Exception as exc:
+            logger.exception("swing chat: no plan and no profile for %s", symbol)
+            return f"CONTEXT: no plan for {symbol} and its price history failed ({type(exc).__name__}).\n\n{req.question}"
+    return swing_chat.prompt(symbol, req.question, plan=plan, profile=profile, market_name=market_name,
+                             first_turn=req.session_id is None)
 
 
 def _sse(events: Iterator[dict]) -> Iterator[str]:

@@ -68,6 +68,33 @@ the ticker to the end of the queue. The page shows plans as they finish.
 Every plan is kept. The list marks a plan more than a day old, and earlier
 plans for a ticker stay available from the selector above it.
 
+## Asking about a plan
+
+Under each plan, **Ask about this plan** is a chat for the session the plan
+was written for: "it fell to 2.31 but now 2.36", "what should I watch into
+the close?". Every question goes out with a NOW block that market_lab
+measures as it is asked (`src/market_lab/dashboard_api/swing_chat.py`):
+
+- the exchange's local time, the session phase and the minutes left to the
+  close. For the ASX that includes the closing auction (16:00–16:10, with the
+  match at 16:10–16:12) and a flag on Fridays.
+- today's open, high and low with their times, the last price, the session
+  VWAP and the range in ATRs, all from 5-minute bars.
+- volume so far against what the previous week's sessions had traded **by
+  the same clock time**, so "light afternoon volume" is a measurement.
+- where the last price sits on the plan's ladder, and which bands today's
+  range has traded into.
+- your open holding from the portfolio ledger.
+
+The first question in a thread also carries the plan text and its profile.
+Follow-ups carry only a fresh NOW block. ASX intraday bars come from yfinance
+and run about 20 minutes late, so type the price you see: the chat treats it
+as the latest. Answers lead with a verdict against the plan's bands. Where the
+next move decides things they add a small table: if price does X, what it
+means, and the next step for the plan. Any rule of thumb not measured on the
+ticker is labelled as one. Each plan keeps its own thread in the browser, and
+**Clear** starts a new one.
+
 ## The daily task
 
 Tasks → New → **Write daily swing plans**. Choose held positions, the
