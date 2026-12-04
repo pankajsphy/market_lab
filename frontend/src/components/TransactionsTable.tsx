@@ -272,8 +272,20 @@ export default function TransactionsTable({ ticker, owner, onChanged }: Props) {
               <tr key={row.id}>
                 <td>{row.trade_date}</td>
                 <td>{row.side === "BUY" ? "Buy" : "Sell"}</td>
-                <td>{row.shares}</td>
-                <td>{fmt(row.price)}</td>
+                <td>
+                  {row.shares}
+                  {row.split_factor != null && row.split_factor !== 1 && (
+                    <span className="hint" title="Recorded as executed. A later split or consolidation changed the share count; holdings use the adjusted figures.">
+                      {" "}→ {+(row.shares * row.split_factor).toFixed(4)} after split
+                    </span>
+                  )}
+                </td>
+                <td>
+                  {fmt(row.price)}
+                  {row.split_factor != null && row.split_factor !== 1 && (
+                    <span className="hint"> → {fmt(row.price / row.split_factor)}</span>
+                  )}
+                </td>
                 <td>{fmt(row.commission)}</td>
                 <td>{fmt(row.total_value)}</td>
                 <td className={gainClass(row.realized_gain)}>

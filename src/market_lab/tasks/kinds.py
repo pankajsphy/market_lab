@@ -208,7 +208,7 @@ def held_tickers() -> list[str]:
     from market_lab.portfolio.contracts import parse_option_symbol
     from market_lab.portfolio.db import PortfolioDB
 
-    trades = PortfolioDB().list_trades()
+    trades = PortfolioDB().list_trades(adjusted=True)
     if trades.empty:
         return []
     out: list[str] = []

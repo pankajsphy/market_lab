@@ -66,3 +66,13 @@ def _no_bar_downloads(monkeypatch):
 
     monkeypatch.setattr(sr, "daily_bars", refuse)
     monkeypatch.setattr(sr, "earnings_reports", lambda *a, **k: __import__("pandas").DataFrame(columns=["when"]))
+
+
+@pytest.fixture(autouse=True)
+def _no_live_split_lookup(monkeypatch):
+    """Holdings start a yfinance split lookup in the background; never from a test."""
+    import pandas as pd
+
+    from market_lab.portfolio import splits
+
+    monkeypatch.setattr(splits, "_yf_splits", lambda ticker: pd.Series(dtype=float))

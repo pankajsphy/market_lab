@@ -219,6 +219,54 @@ def delete_dividend(dividend_id: int) -> dict:
     return {"ok": True}
 
 
+# ---------------------------------------------------------------- splits
+class SplitIn(BaseModel):
+    ticker: str
+    ex_date: str
+    # New shares per old share: 0.2 for a 1-for-5 consolidation, 2 for a 2-for-1 split.
+    ratio: float
+    note: Optional[str] = None
+
+
+@router.get("/splits")
+def get_splits(ticker: Optional[str] = None) -> list[dict]:
+    """Splits and consolidations the ledger restates earlier trades by."""
+    return _db.list_splits(ticker=ticker).to_dict(orient="records")
+
+
+@router.post("/splits")
+def post_split(body: SplitIn) -> dict:
+    from market_lab.portfolio.splits import describe
+
+    try:
+        dt.date.fromisoformat(body.ex_date)
+        split_id = _db.upsert_split(ticker=body.ticker, ex_date=body.ex_date, ratio=body.ratio,
+                                    source="manual", note=body.note or describe(body.ratio))
+        # A split that leaves a later sell short of shares is a wrong ratio or date.
+        service.replay_each_owner(_db.list_trades(adjusted=True))
+    except OversellError as exc:
+        _db.delete_split(split_id)
+        raise HTTPException(status_code=400, detail=f"that split would leave a later sale short: {exc}") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"id": split_id}
+
+
+@router.delete("/splits/{split_id}")
+def delete_split(split_id: int) -> dict:
+    if not _db.delete_split(split_id):
+        raise HTTPException(status_code=404, detail="no such split")
+    return {"ok": True}
+
+
+@router.post("/splits/sync")
+def sync_splits() -> dict:
+    """Look up every traded ticker's split history on yfinance now and record what is missing."""
+    from market_lab.portfolio.splits import sync_from_yfinance
+
+    return {"added": sync_from_yfinance(_db)}
+
+
 # ------------------------------------------------------------------ cash
 @router.get("/cash/owners")
 def get_cash_owners() -> list[str]:
@@ -471,7 +519,7 @@ def import_from_broker(body: ImportRequest) -> dict:
                     owner=body.owner, broker=RECONCILABLE_BROKER,
                 )
             )
-        service.replay_each_owner(_db.list_trades())
+        service.replay_each_owner(_db.list_trades(adjusted=True))
     except Exception as exc:
         for trade_id in written:
             try:

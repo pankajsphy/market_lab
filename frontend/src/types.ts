@@ -97,6 +97,9 @@ export interface Transaction {
   // null for BUY rows -- only a SELL realizes a gain.
   realized_gain: number | null;
   realized_gain_pct: number | null;
+  // Combined ratio of the splits/consolidations after this trade (1 when none).
+  // Shares and price stay as executed; the ledger replays shares × factor.
+  split_factor?: number;
 }
 
 export interface Dividend {

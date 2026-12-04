@@ -158,6 +158,24 @@ class PortfolioDB:
                 )
                 """
             )
+            # Share splits and consolidations. Trades are kept exactly as
+            # executed; the ledger converts the ones before an ex-date into
+            # post-action shares (see `apply_splits`). ratio = new shares per
+            # old share: 0.2 for a 1-for-5 consolidation, 2.0 for a 2-for-1 split.
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS splits (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ticker TEXT NOT NULL,
+                    ex_date TEXT NOT NULL,
+                    ratio REAL NOT NULL CHECK(ratio > 0),
+                    source TEXT NOT NULL DEFAULT 'manual',
+                    note TEXT,
+                    created_at TEXT NOT NULL,
+                    UNIQUE(ticker, ex_date)
+                )
+                """
+            )
             # Runs after the CREATE above, so a fresh database already has the
             # column and this is a no-op; only pre-split files are altered.
             self._migrate_cash_owner(conn)
@@ -315,7 +333,14 @@ class PortfolioDB:
                 raise KeyError(f"No trade with id {trade_id}")
         self._backup()
 
-    def list_trades(self, ticker: Optional[str] = None, owner: Optional[str] = None) -> pd.DataFrame:
+    def list_trades(self, ticker: Optional[str] = None, owner: Optional[str] = None, *,
+                    adjusted: bool = False) -> pd.DataFrame:
+        """Trades as executed, or with `adjusted=True` restated for splits (`apply_splits`).
+
+        Anything that replays positions wants `adjusted=True`; anything that
+        shows or edits the recorded trade, or compares it with the broker's
+        fills, wants the default.
+        """
         query = (
             "SELECT id, ticker, side, trade_date, shares, price, commission, note, owner, "
             "broker, created_at, updated_at FROM trades"
@@ -332,7 +357,8 @@ class PortfolioDB:
         params: tuple = tuple(params_list)
         query += " ORDER BY trade_date, id"
         with self._get_conn() as conn:
-            return pd.read_sql_query(query, conn, params=params)
+            df = pd.read_sql_query(query, conn, params=params)
+        return self.apply_splits(df) if adjusted else df
 
     # ------------------------------------------------------------- dividends
     def insert_dividend(
@@ -395,6 +421,66 @@ class PortfolioDB:
         query += " ORDER BY pay_date, id"
         with self._get_conn() as conn:
             return pd.read_sql_query(query, conn, params=params)
+
+    # ---------------------------------------------------------------- splits
+    def list_splits(self, ticker: Optional[str] = None) -> pd.DataFrame:
+        query = "SELECT id, ticker, ex_date, ratio, source, note, created_at FROM splits"
+        params: tuple = ()
+        if ticker:
+            query += " WHERE ticker = ?"
+            params = (ticker.strip().upper(),)
+        query += " ORDER BY ticker, ex_date"
+        with self._get_conn() as conn:
+            return pd.read_sql_query(query, conn, params=params)
+
+    def upsert_split(self, *, ticker: str, ex_date: str, ratio: float, source: str = "manual",
+                     note: Optional[str] = None) -> int:
+        """Record a split or consolidation; re-recording the same ticker and ex-date updates it."""
+        if ratio <= 0:
+            raise ValueError("ratio must be positive (0.2 for a 1-for-5 consolidation)")
+        ticker = ticker.strip().upper()
+        with self._get_conn() as conn:
+            conn.execute(
+                "INSERT INTO splits(ticker, ex_date, ratio, source, note, created_at) VALUES (?, ?, ?, ?, ?, ?)"
+                " ON CONFLICT(ticker, ex_date) DO UPDATE SET ratio = excluded.ratio, source = excluded.source,"
+                " note = excluded.note",
+                (ticker, ex_date, float(ratio), source, note, self._now()),
+            )
+            row = conn.execute("SELECT id FROM splits WHERE ticker = ? AND ex_date = ?", (ticker, ex_date)).fetchone()
+        return int(row[0])
+
+    def delete_split(self, split_id: int) -> bool:
+        with self._get_conn() as conn:
+            return conn.execute("DELETE FROM splits WHERE id = ?", (split_id,)).rowcount > 0
+
+    def apply_splits(self, trades: pd.DataFrame) -> pd.DataFrame:
+        """`trades` restated in post-split shares, for the ledger.
+
+        A trade dated before a split's ex-date has its shares multiplied by
+        the ratio and its price divided by it, so its value, cost basis and
+        realised gain are unchanged -- only the share count moves onto the
+        same basis as today's quotes and later trades. Several splits on one
+        ticker compound. Rows the split touched carry `split_factor` (the
+        combined ratio) so a view can say so; others have 1.0.
+
+        Never written back: the trades table keeps what was executed, which
+        is what the broker reconciliation compares against.
+        """
+        out = trades.copy()
+        out["split_factor"] = 1.0
+        if out.empty:
+            return out
+        splits = self.list_splits()
+        if splits.empty:
+            return out
+        for row in splits.itertuples():
+            mask = (out["ticker"].str.upper() == row.ticker) & (out["trade_date"].astype(str) < row.ex_date)
+            if not mask.any():
+                continue
+            out.loc[mask, "shares"] = (out.loc[mask, "shares"] * row.ratio).round(6)
+            out.loc[mask, "price"] = out.loc[mask, "price"] / row.ratio
+            out.loc[mask, "split_factor"] = out.loc[mask, "split_factor"] * row.ratio
+        return out
 
     # ------------------------------------------------------------------ cash
     def insert_cash(
@@ -482,7 +568,7 @@ class PortfolioDB:
         """
         from . import ledger
 
-        by_ticker = ledger.group_trades_by_ticker(self.list_trades())
+        by_ticker = ledger.group_trades_by_ticker(self.list_trades(adjusted=True))
         open_positions = [p for p in ledger.compute_holdings(by_ticker) if p.status == "Open"]
         return pd.DataFrame(
             [

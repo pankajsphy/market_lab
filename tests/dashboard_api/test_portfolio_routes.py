@@ -678,3 +678,22 @@ def test_a_market_neither_feed_covers_still_says_so(client):
     body = resp.json()
     assert body["covered"] is False
     assert body["detail"]
+
+
+def test_split_routes_add_list_and_delete(client, _tmp_db):
+    _tmp_db.insert_trade(ticker="ZIP.AX", side="BUY", trade_date="2026-11-20", shares=1000, price=1.69)
+    resp = client.post("/api/portfolio/splits", json={"ticker": "zip.ax", "ex_date": "2026-11-23", "ratio": 0.2})
+    assert resp.status_code == 200
+    listed = client.get("/api/portfolio/splits").json()
+    assert listed[0]["ticker"] == "ZIP.AX" and listed[0]["note"] == "1-for-5 consolidation"
+    holding = [h for h in client.get("/api/portfolio/holdings").json() if h["ticker"] == "ZIP.AX"][0]
+    assert holding["shares"] == 200
+    assert client.delete(f"/api/portfolio/splits/{listed[0]['id']}").status_code == 200
+
+
+def test_a_split_that_strands_a_later_sale_is_refused(client, _tmp_db):
+    _tmp_db.insert_trade(ticker="ZIP.AX", side="BUY", trade_date="2026-11-20", shares=1000, price=1.69)
+    _tmp_db.insert_trade(ticker="ZIP.AX", side="SELL", trade_date="2026-12-01", shares=900, price=1.80)
+    resp = client.post("/api/portfolio/splits", json={"ticker": "ZIP.AX", "ex_date": "2026-11-23", "ratio": 0.2})
+    assert resp.status_code == 400 and "short" in resp.json()["detail"]
+    assert client.get("/api/portfolio/splits").json() == []

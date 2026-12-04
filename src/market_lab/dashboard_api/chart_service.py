@@ -151,7 +151,7 @@ def _list_trades(symbol: str):
     global _portfolio_db
     if _portfolio_db is None:
         _portfolio_db = PortfolioDB()
-    return _portfolio_db.list_trades(ticker=symbol)
+    return _portfolio_db.list_trades(ticker=symbol, adjusted=True)
 
 
 # `sfp_liquidity_combo` is here as well as in the structure overlays on

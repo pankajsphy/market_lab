@@ -70,7 +70,12 @@ def list_holdings(db: PortfolioDB, owner: Optional[str] = None) -> list[dict]:
     same ticker are two positions with their own cost bases; merging them
     would invent an average cost neither of them paid.
     """
-    trades_df = db.list_trades(owner=owner)
+    # Picks up a split or consolidation the ledger has not recorded yet; runs
+    # off the request, at most twice a day, so this read never waits on it.
+    from market_lab.portfolio.splits import sync_in_background
+
+    sync_in_background(db)
+    trades_df = db.list_trades(owner=owner, adjusted=True)
     positions = []
     for who, part in ([] if trades_df.empty else trades_df.groupby("owner")):
         for position in ledger.compute_holdings(ledger.group_trades_by_ticker(part)):
@@ -222,7 +227,7 @@ def get_performance_figure(
     raw dollar value, not return) -- callers wanting % return can compute
     it client-side from the first point if needed.
     """
-    trades_df = db.list_trades()
+    trades_df = db.list_trades(adjusted=True)
     by_ticker = ledger.group_trades_by_ticker(trades_df)
     earliest_trade_date = trades_df["trade_date"].min() if not trades_df.empty else None
 
@@ -275,10 +280,14 @@ def get_performance_figure(
 def list_transactions(
     db: PortfolioDB, ticker: Optional[str] = None, owner: Optional[str] = None
 ) -> list[dict]:
+    # Shown as recorded, so an edit starts from what was executed; replayed
+    # split-adjusted, so a sell after a consolidation is not an oversell.
     df = db.list_trades(ticker=ticker, owner=owner)
     if df.empty:
         return []
-    by_ticker = ledger.group_trades_by_ticker(df)
+    adjusted = db.apply_splits(df)
+    factor_by_id = dict(zip(adjusted["id"], adjusted["split_factor"]))
+    by_ticker = ledger.group_trades_by_ticker(adjusted)
     replayed_by_id = {}
     for trades in by_ticker.values():
         rows, _ = ledger.replay_ticker(trades)
@@ -294,6 +303,7 @@ def list_transactions(
                 "total_value": replayed.total_value,
                 "realized_gain": replayed.realized_gain,
                 "realized_gain_pct": replayed.realized_gain_pct,
+                "split_factor": float(factor_by_id.get(record["id"], 1.0)),
             }
         )
     return result
@@ -332,7 +342,7 @@ def add_transaction(
             }
         ]
     )
-    ledger.replay_ticker(ledger.trades_from_dataframe(pd.concat([existing, candidate], ignore_index=True)))
+    ledger.replay_ticker(ledger.trades_from_dataframe(db.apply_splits(pd.concat([existing, candidate], ignore_index=True))))
 
     return db.insert_trade(
         ticker=ticker, side=side, trade_date=trade_date, shares=shares, price=price,
@@ -359,7 +369,7 @@ def update_transaction(db: PortfolioDB, trade_id: int, **fields) -> None:
         hypothetical.loc[row_mask, key] = value
     # Per owner, so reassigning a row between people is validated on both
     # books -- the move can strand a sell in the book it left.
-    replay_each_owner(hypothetical)
+    replay_each_owner(db.apply_splits(hypothetical))
 
     db.update_trade(trade_id, **fields)
 
@@ -373,7 +383,7 @@ def delete_transaction(db: PortfolioDB, trade_id: int) -> None:
     # longer has the shares it needs) -- validate the deletion the same
     # way an edit is validated, before it's persisted.
     remaining = all_trades[all_trades["id"] != trade_id]
-    replay_each_owner(remaining)
+    replay_each_owner(db.apply_splits(remaining))
 
     db.delete_trade(trade_id)
 

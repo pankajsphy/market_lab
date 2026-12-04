@@ -218,7 +218,7 @@ def _option_holdings() -> list[dict]:
     from market_lab.portfolio import ledger
     from market_lab.portfolio.db import PortfolioDB
 
-    trades = PortfolioDB().list_trades()
+    trades = PortfolioDB().list_trades(adjusted=True)
     if trades.empty:
         return []
 
