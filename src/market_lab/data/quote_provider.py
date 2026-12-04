@@ -12,9 +12,17 @@ from typing import Dict, List, Optional
 import requests
 
 
+def _futu_endpoint() -> tuple[str, int]:
+    """FUTU_OPEND_HOST/PORT when set; otherwise whichever OpenD is up (data.gateway)."""
+    if os.getenv("FUTU_OPEND_PORT"):
+        return os.getenv("FUTU_OPEND_HOST", "127.0.0.1"), int(os.environ["FUTU_OPEND_PORT"])
+    from market_lab.data.gateway import quote_endpoint
+
+    return quote_endpoint()
+
+
 def futu_connection_status() -> Dict[str, object]:
-    host = os.getenv("FUTU_OPEND_HOST", "127.0.0.1")
-    port = int(os.getenv("FUTU_OPEND_PORT", "11111"))
+    host, port = _futu_endpoint()
     return {
         "host": host,
         "port": port,
@@ -55,8 +63,8 @@ def _extract_price_from_df(df) -> Optional[float]:
 
 def fetch_prices_futu(tickers: List[str], host: Optional[str] = None, port: Optional[int] = None) -> Dict[str, Optional[float]]:
     prices: Dict[str, Optional[float]] = {t: None for t in tickers}
-    host = host or os.getenv("FUTU_OPEND_HOST", "127.0.0.1")
-    port = port or int(os.getenv("FUTU_OPEND_PORT", "11111"))
+    if not host or not port:
+        host, port = _futu_endpoint()
 
     if not _is_port_open(host, port):
         return prices

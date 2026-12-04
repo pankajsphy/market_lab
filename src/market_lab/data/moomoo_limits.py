@@ -176,6 +176,11 @@ class SubscriptionLedger:
         with self._lock:
             self._live.pop(Subscription(code=code, subtype=subtype), None)
 
+    def clear(self) -> None:
+        """Forget every subscription -- the gateway session that held them is gone."""
+        with self._lock:
+            self._live.clear()
+
     def live(self) -> list[Subscription]:
         with self._lock:
             return list(self._live)

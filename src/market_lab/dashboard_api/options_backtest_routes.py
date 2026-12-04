@@ -38,9 +38,10 @@ def _opend():
         if _recordings is None:
             from market_lab.options.backtest.recordings import OpenDData, Recordings
 
-            from .moomoo_routes import _HOST, _PORT
+            from market_lab.data.gateway import quote_endpoint
 
-            _gateway = OpenDData({"host": _HOST, "port": _PORT})
+            host, port = quote_endpoint()
+            _gateway = OpenDData({"host": host, "port": port})
             _recordings = Recordings(service.ROOT / "recordings", _gateway)
         return _gateway, _recordings
 

@@ -217,7 +217,10 @@ def refresh(symbols: list[str] | None = None, expiries: int | None = None,
         from moomoo import OpenQuoteContext
 
         def open_context():
-            return OpenQuoteContext(host="127.0.0.1", port=11111)
+            from market_lab.data.gateway import quote_endpoint
+
+            host, port = quote_endpoint()
+            return OpenQuoteContext(host=host, port=port)
 
     ctx = open_context()
     try:

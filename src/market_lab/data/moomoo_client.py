@@ -124,7 +124,10 @@ def _session_kwargs(ktype: str, session: str) -> dict:
 class MoomooClient:
     """Small convenience client wrapping OpenQuoteContext."""
 
-    def __init__(self, host: str = "127.0.0.1", port: int = 11111):
+    def __init__(self, host: str | None = None, port: int | None = None):
+        # None means "whichever OpenD is up" (data.gateway.quote_endpoint),
+        # resolved at connect time; an explicit host/port is used as given.
+        self._auto = host is None or port is None
         self.host = host
         self.port = port
         self.quote_ctx: OpenQuoteContext | None = None
@@ -140,7 +143,12 @@ class MoomooClient:
         # The SDK would retry a dead gateway until each request times out; ask first.
         from market_lab.data.gateway import require
 
-        require(self.host, self.port)
+        if self._auto:
+            from market_lab.data.gateway import require_quote
+
+            self.host, self.port = require_quote()
+        else:
+            require(self.host, self.port)
         self.quote_ctx = OpenQuoteContext(host=self.host, port=self.port)
 
     def close(self) -> None:

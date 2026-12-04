@@ -690,7 +690,10 @@ def run_measurement(symbols: list[str], *, fetch: bool = True, volume: bool = Tr
     if fetch:
         from moomoo import OpenQuoteContext
 
-        ctx = OpenQuoteContext(host="127.0.0.1", port=11111)
+        from market_lab.data.gateway import quote_endpoint
+
+        host, port = quote_endpoint()
+        ctx = OpenQuoteContext(host=host, port=port)
         try:
             for i, s in enumerate(symbols, 1):
                 if should_stop and should_stop():

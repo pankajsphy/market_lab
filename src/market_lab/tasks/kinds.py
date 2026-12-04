@@ -366,7 +366,10 @@ def _run_vol_history(params: VolHistoryParams, ctx: RunContext) -> Outcome:
 
     store = VolHistoryStore()
     done, failed, no_options = [], [], []
-    quote = OpenQuoteContext(host="127.0.0.1", port=11111)
+    from market_lab.data.gateway import quote_endpoint
+
+    host, port = quote_endpoint()
+    quote = OpenQuoteContext(host=host, port=port)
     try:
         for i, symbol in enumerate(targets):
             if ctx.should_stop():
@@ -497,7 +500,10 @@ def _run_squeeze_daily(params: SqueezeDailyParams, ctx: RunContext) -> Outcome:
     dry = ctx.mode == "dry_run"
     store = SqueezeStore()
     watch = [t.ticker for t in load_watchlist()]
-    quote = OpenQuoteContext(host="127.0.0.1", port=11111)
+    from market_lab.data.gateway import quote_endpoint
+
+    host, port = quote_endpoint()
+    quote = OpenQuoteContext(host=host, port=port)
     try:
         ctx.progress("market squeeze screen")
         market = screen_market(quote, max(params.market_top, 1))

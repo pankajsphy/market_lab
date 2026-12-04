@@ -7,7 +7,6 @@ every position currently held in a PortfolioDB instance.
 
 from __future__ import annotations
 
-import os
 from typing import Dict, List, Optional
 
 import pandas as pd
@@ -41,8 +40,8 @@ def _open_quote_ctx(host: Optional[str] = None, port: Optional[int] = None):
             "Start OpenD and retry."
         )
     from futu import OpenQuoteContext
-    h = host or os.getenv("FUTU_OPEND_HOST", "127.0.0.1")
-    p = port or int(os.getenv("FUTU_OPEND_PORT", "11111"))
+    h = host or status["host"]
+    p = port or status["port"]
     return OpenQuoteContext(host=h, port=p)
 
 

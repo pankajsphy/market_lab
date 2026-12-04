@@ -112,6 +112,7 @@ def _endpoint(owner: Optional[str]) -> dict:
 _lock = threading.Lock()
 _trade_ctxs: dict[str, Any] = {}
 _quote_ctx: Any = None
+_quote_endpoint: tuple[str, int] | None = None   # which gateway _quote_ctx talks to
 
 # Subscriptions outlive the request that made them; see `/orderbook`.
 _subscriptions = SubscriptionLedger()
@@ -163,21 +164,35 @@ def _trade(owner: Optional[str] = None):
 
 
 def _quote():
-    """The shared quote context -- refused at once, as a 503, while OpenD is down.
+    """The shared quote context -- refused at once, as a 503, while no OpenD is up.
 
+    Market data does not depend on whose login it is, so this uses the first
+    gateway listening (`gateway.quote_endpoint`): the default, else an owner's.
     Checked on every call, not just at creation: a context made while OpenD was
-    up keeps retrying after it stops, and requests through it hang meanwhile.
+    up keeps retrying after it stops, and requests through it hang meanwhile --
+    so when the gateway it was made on goes away, it is replaced.
     """
-    global _quote_ctx
-    from market_lab.data.gateway import reachable
+    global _quote_ctx, _quote_endpoint
+    from market_lab.data.gateway import GatewayUnavailable, require_quote
 
-    if not reachable(_HOST, _PORT):
-        raise HTTPException(status_code=503, detail=f"OpenD is not running at {_HOST}:{_PORT} -- start it to use moomoo data")
+    try:
+        endpoint = require_quote()
+    except GatewayUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     with _lock:
+        if _quote_ctx is not None and _quote_endpoint != endpoint:
+            try:
+                _quote_ctx.close()
+            except Exception:
+                pass
+            _quote_ctx = None
+            # Subscriptions belonged to the old gateway's session.
+            _subscriptions.clear()
         if _quote_ctx is None:
             from moomoo import OpenQuoteContext
 
-            _quote_ctx = OpenQuoteContext(host=_HOST, port=_PORT)
+            _quote_ctx = OpenQuoteContext(host=endpoint[0], port=endpoint[1])
+            _quote_endpoint = endpoint
         return _quote_ctx
 
 

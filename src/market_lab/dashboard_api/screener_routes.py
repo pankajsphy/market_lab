@@ -161,7 +161,10 @@ def _squeeze_run(source: str, k: int) -> None:
     from market_lab.watchlist import load_watchlist
 
     started = time.time()
-    ctx = OpenQuoteContext(host="127.0.0.1", port=11111)
+    from market_lab.data.gateway import quote_endpoint
+
+    host, port = quote_endpoint()
+    ctx = OpenQuoteContext(host=host, port=port)
     try:
         if source == "market":
             rows = screen_market(ctx, k)
