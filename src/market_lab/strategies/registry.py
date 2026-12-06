@@ -51,6 +51,7 @@ from market_lab.strategies.setups.swing import (
     order_block_retest,
     rsi_divergence_reversal,
     sfp_liquidity_combo,
+    smc_inducement_entry,
     smc_order_block,
     sr_map_flip_retest,
     sr_map_reaction,
@@ -282,6 +283,32 @@ SETUP_REGISTRY: dict[str, SetupDefinition] = {
             "docs/market_concepts_gap_analysis.md); registered so the claim stays measurable."
         ),
         horizons=("intraday", "swing"),
+    ),
+    "smc_inducement_entry": SetupDefinition(
+        name="SMC Inducement Entry",
+        detect_fn=smc_inducement_entry.detect,
+        family="library",
+        notes=(
+            "BigBeluga SMC Course lessons 02-05: in a confirmed 20-bar swing trend, wait for the first "
+            "pullback low after the BOS (the inducement) to be traded through, a reaction that holds "
+            "beyond the protected level, then an internal (3-bar) break back with the trend. "
+            "smc_first_pullback_entry is the deliberate baseline (the course's 'Entry A'). "
+            "Measured on 63 watchlist tickers (5y daily): 64% wins with the course's stop and weak-high "
+            "target, but at a median planned R:R of 0.7 that is +0.06R; at 1 ATR:1 ATR it is 49% vs the "
+            "baseline's 52%. Waiting improves the hit rate, not the expectancy (docs/smc_course_gap_analysis.md)."
+        ),
+        horizons=("swing", "position"),
+    ),
+    "smc_first_pullback_entry": SetupDefinition(
+        name="SMC First Pullback Entry",
+        detect_fn=smc_inducement_entry.detect_first_pullback,
+        family="library",
+        notes=(
+            "The baseline for smc_inducement_entry: a limit at the first pullback low after the swing BOS "
+            "-- what SMC Course lesson 05 says gets stopped out. With the course's stop 0.1 ATR under the low, 95% "
+            "are (381 trades, 5y daily); the rest are rare 20R+ outliers. Registered so the claim stays measurable."
+        ),
+        horizons=("swing", "position"),
     ),
     "smc_order_block": SetupDefinition(
         name="SMC Order Block",

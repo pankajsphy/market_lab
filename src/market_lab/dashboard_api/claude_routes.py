@@ -205,6 +205,13 @@ def _measured(symbol: str, ktype: str, lookback_days: int) -> list[str]:
         logger.exception("claude digest: liquidity pools failed for %s", symbol)
 
     try:
+        # On the chart's own timeframe: Lesson 10 judges a level with closes
+        # from the timeframe it was drawn on.
+        out.extend(_smc_read_lines(df, label=f", {ktype}"))
+    except Exception:
+        logger.exception("claude digest: SMC course read failed for %s", symbol)
+
+    try:
         out.extend(_quote_and_estimates_lines(symbol))
     except Exception:
         logger.exception("claude digest: quote/estimates failed for %s", symbol)
@@ -1135,7 +1142,9 @@ def _narrative_lines(df, swings=None, *, label: str = "", news_dates=None) -> li
 
     if setup.invalidation is not None:
         out.append(
-            f"  invalidation: protected {'low' if setup.direction == 'bullish' else 'high'}"
+            # "Strong swing", not "protected": the SMC course read uses
+            # "protected" for Lesson 03's level, which is a different one.
+            f"  invalidation: strong swing {'low' if setup.direction == 'bullish' else 'high'}"
             f" {setup.invalidation:.4f} ({setup.invalidation_date:%Y-%m-%d});"
             " a close beyond it ends the premise"
         )
@@ -2255,6 +2264,133 @@ def _liquidity_pools(symbol: str) -> list[str]:
 
 
 
+def _smc_read_lines(df, *, label: str = ", daily") -> list[str]:
+    """Structure and liquidity in the order BigBeluga's SMC Course asks about them.
+
+    Lesson 01's three questions -- structure for direction, liquidity for the
+    target, zone for the entry -- with the first two answered by
+    `core.smc_course`: 20-bar swing and 3-bar internal structure, the
+    protected level that moves only on a BOS, the phase, the inducement, the
+    dealing range and its premium/discount, and the pools split internal and
+    external. "Protected" here is Lesson 03's level; the structural read's
+    invalidation is a different one and is labelled "strong swing".
+    """
+    from market_lab.core import smc_course as smc
+    from market_lab.core.indicators import atr as compute_atr
+    from market_lab.core.swing_profile import decimals
+
+    df = df.rename(columns=str.lower)
+    if len(df) < 2 * smc.SWING_LOOKBACK + 2:
+        return []
+    r = smc.read(df)
+    close = float(df["close"].iloc[-1])
+    d = decimals(close)
+    a = float(compute_atr(df, 14).iloc[-1])
+
+    def f(v) -> str:
+        return f"{v:.{d}f}"
+
+    def day(i) -> str:
+        return f"{df.index[int(i)]:%Y-%m-%d}"
+
+    row = r.swing.frame.iloc[-1]
+    bias = int(row["bias"])
+    out = [f"SMC course read{label} (BigBeluga SMC Course lessons 02-11: 20-bar swing and 3-bar internal"
+           " structure, every break judged on a close):"]
+    if bias == 0:
+        return out + ["- swing structure: no swing break yet in this window"]
+
+    up = bias == 1
+    word = "up" if up else "down"
+    last = r.swing.events[-1]
+    if row["confirmed"]:
+        bos = next(e for e in reversed(r.swing.events) if e.kind == "BOS")
+        out.append(f"- swing bias: {word}, confirmed by a BOS on {bos.date:%Y-%m-%d}"
+                   f" (close {'above' if up else 'below'} {f(bos.level)})")
+    else:
+        what = "a failed CHoCH flipped it back" if last.kind == "CHoCH_failed" else "CHoCH"
+        out.append(f"- swing bias: {word}, NOT confirmed -- {what} on {last.date:%Y-%m-%d} (close"
+                   f" {'above' if up else 'below'} {f(last.level)}) with no BOS {word} since; a hypothesis until one"
+                   " prints (lesson 03)")
+    side = "low" if up else "high"
+    dist = abs(close - float(row["protected"])) / a if a else None
+    out.append(f"- protected {side} {f(row['protected'])} ({day(row['protected_bar'])})"
+               + (f", {dist:.1f} ATR from the close" if dist is not None else "")
+               + f" -- a close {'below' if up else 'above'} it is a CHoCH; a wick through it is only a warning."
+               " It moves only on a new BOS.")
+    out.append(f"- weak {'high' if up else 'low'} {f(row['weak'])} ({day(row['weak_bar'])}) -- the latest"
+               f" {'high' if up else 'low'} not yet broken, the first draw")
+
+    irow = r.internal.frame.iloc[-1]
+    if r.internal.events:
+        ie = r.internal.events[-1]
+        ib = {1: "up", -1: "down"}.get(int(irow["bias"]), "none")
+        out.append(f"- internal structure: {ib}; last internal {ie.kind} {ie.direction} on {ie.date:%Y-%m-%d}"
+                   " (timing only -- an internal break never changes the swing bias)")
+
+    p = r.phase
+    if p["efficiency"] is not None:
+        give = f"; {p['giveback'] * 100:.0f}% of the leg from the protected level given back" if p["giveback"] is not None else ""
+        out.append(f"- phase: {p['phase']} (efficiency {p['efficiency'] * 100:.0f}% over {smc.PHASE_WINDOW} bars,"
+                   f" {p['efficiency_range'] * 100:.0f}% over {smc.RANGE_WINDOW}{give}). Thresholds are"
+                   f" market_lab's -- expansion >= {smc.EXPANSION_ER:.0%}, range <= {smc.RANGE_ER:.0%} with no swing"
+                   " event for 30 bars; the course gives none")
+
+    ind = r.inducement
+    if ind is None:
+        out.append(f"- inducement: none yet -- no internal pullback {side} since the swing break (an expansion;"
+                   " lesson 05 accepts the missed entry rather than chasing)")
+    else:
+        eq = f", with {ind.equal_count} equal {side}(s)" if ind.equal_count else ""
+        state = (f"taken on {day(ind.taken_bar)} -- the course's entry now wants a reaction that holds beyond the"
+                 f" protected {side}, then an internal break {word}") if ind.taken_bar is not None else (
+                 "resting -- the obvious early level; the course waits for it to be traded through first")
+        out.append(f"- inducement: the first internal pullback {side} after the swing break, {f(ind.price)}"
+                   f" ({day(ind.bar)}){eq}: {state}")
+
+    rng = r.dealing_range
+    if rng:
+        good = "discount" if up else "premium"
+        out.append(f"- dealing range {f(rng['low'])}-{f(rng['high'])} (protected to weak), equilibrium"
+                   f" {f(rng['equilibrium'])}; the close sits {rng['position_pct']:.0f}% up it = {rng['zone']}."
+                   f" The course takes {'longs' if up else 'shorts'} from {good}; its own BTC count (74 pullbacks)"
+                   " found depth did not predict continuation -- it sets entry price and reward-to-risk")
+
+    def pool(pl) -> str:
+        size = f" x{pl.pool_size}" if pl.pool_size > 1 else ""
+        return f"{f(pl.price)}{size}"
+
+    ext, inn = r.pools["external"], r.pools["internal"]
+    if ext:
+        above = sorted((x for x in ext if x.price > close), key=lambda x: x.price)[:2]
+        below = sorted((x for x in ext if x.price < close), key=lambda x: -x.price)[:2]
+        out.append("- external liquidity (20-bar swings at or beyond the range): above "
+                   + (", ".join(pool(x) for x in above) or "none") + "; below "
+                   + (", ".join(pool(x) for x in below) or "none"))
+    if inn:
+        above = sorted((x for x in inn if x.price > close), key=lambda x: x.price)[:3]
+        below = sorted((x for x in inn if x.price < close), key=lambda x: -x.price)[:3]
+        out.append("- internal liquidity (3-bar swings inside the range): above "
+                   + (", ".join(pool(x) for x in above) or "none") + "; below "
+                   + (", ".join(pool(x) for x in below) or "none"))
+    return out
+
+
+def _smc_read(symbol: str) -> list[str]:
+    """The SMC course read on the daily frame (`_smc_read_lines`)."""
+    from .chart_service import _fetch_ohlcv_with_timeout
+
+    try:
+        df = _fetch_ohlcv_with_timeout(symbol, "daily", 730)
+        if df is None or df.empty:
+            return []
+        df.columns = [str(c).lower() for c in df.columns]
+        return _smc_read_lines(df)
+    except Exception:
+        logger.exception("research: SMC course read failed for %s", symbol)
+        return ["SMC course read: unavailable"]
+
+
 def _accumulation(symbol: str) -> list[str]:
     """Money flow, volume and sector-relative return -- the Research page's
     Accumulation panel, as text (`accumulation_routes.brief_lines`)."""
@@ -2284,6 +2420,7 @@ def _gather_research(symbol: str) -> list[str]:
         + _vwap_band_profile(symbol) + [""]
         + _key_levels(symbol) + [""]
         + _liquidity_pools(symbol) + [""]
+        + _smc_read(symbol) + [""]
         + _channel(symbol) + [""]
         + _nwo(symbol) + [""]
         + _edges(symbol) + [""]

@@ -71,6 +71,7 @@ def context(symbol: str, profile: dict, market_name: str) -> list[str]:
         swing_profile.lines(profile, market_name=market_name),
         cr._key_levels(symbol),
         cr._liquidity_pools(symbol),
+        cr._smc_read(symbol),
         cr._accumulation(symbol),
         cr._shorts(symbol),
         cr._edges(symbol),

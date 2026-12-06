@@ -497,3 +497,63 @@ def test_a_long_is_priced_at_the_top_of_its_zone():
             assert level.price == pytest.approx(level.metadata["zone_high"])
         else:
             assert level.price == pytest.approx(level.metadata["zone_low"])
+
+
+# ---------------------------------------------------------------------------
+# smc_inducement_entry (BigBeluga SMC Course lessons 02-05)
+
+
+def _smc_course_path():
+    """BOS up (protected 12.8), a pullback whose first low (13.3) is the
+    inducement, a dip through it to 13.2 that holds above 12.8, then an
+    internal break back up -- the lesson 05 'Entry B' sequence."""
+    from tests.core.test_smc_course import PATH, bars
+
+    df = bars(PATH[:30] + [14.2, 13.4, 14.5, 15.5, 16.5, 17.5, 18.5, 19.5, 20.5])
+    return df, compute_atr(df, window=5)
+
+
+def test_smc_inducement_entry_waits_for_the_inducement_and_the_internal_break():
+    from market_lab.strategies.setups.swing import smc_inducement_entry
+
+    df, atr = _smc_course_path()
+    levels = smc_inducement_entry.detect(df, atr, swing_lookback=2, internal_lookback=1)
+    assert len(levels) == 1
+    level = levels[0]
+    # Dated at the internal break's close (bar 33), not at the inducement or the dip.
+    assert level.timestamp == df.index[33] and level.price == 15.5 and level.direction == "long"
+    m = level.metadata
+    assert (m["inducement"], m["protected"], m["target"]) == (13.3, 12.8, 19.2)
+    assert m["stop"] < m["reaction"] == pytest.approx(13.2)
+    assert "discount" in level.confluences
+
+
+def test_smc_first_pullback_entry_is_a_limit_at_the_inducement_once_confirmed():
+    from market_lab.strategies.setups.swing import smc_inducement_entry
+
+    df, atr = _smc_course_path()
+    levels = smc_inducement_entry.detect_first_pullback(df, atr, swing_lookback=2, internal_lookback=1)
+    latest = levels[-1]
+    # The pivot at bar 27 is only known at bar 28 (one internal bar to its right).
+    assert latest.timestamp == df.index[28] and latest.price == 13.3
+    assert latest.metadata["stop"] < 13.3 and latest.metadata["target"] == 19.2
+
+
+def test_smc_inducement_entry_skips_a_reaction_that_breaks_the_protected_low():
+    from market_lab.strategies.setups.swing import smc_inducement_entry
+    from tests.core.test_smc_course import PATH, bars
+
+    # Same shape, but the dip wicks to 12.5 -- under the 12.8 protected low --
+    # while closing above it: structure holds, the entry's premise does not.
+    df = bars(PATH[:30] + [14.2, 13.4, 14.5, 15.5, 16.5, 17.5], wicks={31: (12.5, None)})
+    atr = compute_atr(df, window=5)
+    assert smc_inducement_entry.detect(df, atr, swing_lookback=2, internal_lookback=1) == []
+
+
+def test_smc_structural_stop_and_target_fns_read_the_levels_metadata():
+    from market_lab.strategies.setups.swing import smc_inducement_entry
+
+    df, atr = _smc_course_path()
+    level = smc_inducement_entry.detect(df, atr, swing_lookback=2, internal_lookback=1)[0]
+    assert smc_inducement_entry.structural_stop_fn(df, atr, level, 15.5) == level.metadata["stop"]
+    assert smc_inducement_entry.structural_target_fn(df, atr, level, 15.5) == 19.2

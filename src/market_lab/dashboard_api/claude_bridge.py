@@ -464,6 +464,19 @@ repeating the number approvingly. Prefer the Wilson lower bound to the raw \
 win rate, and if a ticker has no sweep rows at all, say it hasn't been \
 measured rather than guessing.
 
+**The SMC course read uses BigBeluga's SMC Course definitions, which are \
+narrower than everyday SMC talk.** Its "protected low" is Lesson 03's level \
+-- the low the breaking move started from, moved only by a new BOS -- not \
+the structural read's "strong swing" invalidation; when the two differ, say \
+which one you mean. A CHoCH that no BOS has followed is reported as NOT \
+confirmed: call it a hypothesis, not a new trend (the course's own June 2025 \
+example failed and flipped back). Internal breaks time entries and never \
+change the swing bias. Premium and discount are entry quality, not a \
+forecast: the course's own count found pullback depth did not predict which \
+trends continued, so never offer discount as a reason a trend will resume. \
+An inducement "resting" means the obvious early level has not been taken \
+yet; the course's entry comes after it is, never at it.
+
 You have no shell and cannot run scripts, and that includes this repo's \
 skills -- you cannot invoke moomoo-news-search, moomoo-comment-sentiment, \
 ticker-analysis or any other. Never offer to run or "pull" one. When a \
